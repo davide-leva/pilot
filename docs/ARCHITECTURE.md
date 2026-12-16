@@ -1,0 +1,400 @@
+# AvelStudio · Architettura di Pilot v2
+
+Questo documento descrive l’architettura scelta per lo sviluppo di Pilot v2. Le funzionalità previste sono raccolte nella [roadmap](./IDEAS.md). Alcune parti dell’interfaccia usano ancora dati simulati o salvataggi locali.
+
+Per dipendenze, ordine di consegna e prove di accettazione vedi il [piano operativo](./PIANO_OPERATIVO.md).
+
+## Architettura generale
+
+Pilot sarà un **monolite modulare in Go con agent distribuiti**. AvelStudio sarà l’interfaccia web. Il server manterrà la configurazione desiderata, coordinerà le operazioni e comunicherà con i provider. Ogni agent raccoglierà le metriche ed eseguirà le operazioni autorizzate sul proprio host.
+
+```text
+AvelStudio · React + TypeScript
+    │
+    │ HTTPS · REST, SSE e WebSocket
+    ▼
+Pilot Server · Go
+    ├── AI Agent · chat e chiamate a OpenAI o Ollama, opzionale
+    ├── MCP Server · accesso dei client esterni via HTTPS, opzionale
+    ├── Operazioni condivise · autorizzazioni, piani e approvazioni
+    ├── PostgreSQL · configurazione, inventario, eventi e job River
+    ├── Provider · Cloudflare, Nginx Proxy Manager
+    ├── VictoriaMetrics · serie temporali, opzionale
+    ├── VictoriaLogs · log centralizzati, opzionale
+    │
+    │ gRPC bidirezionale con mTLS
+    │ Connessioni aperte dagli agent verso il server
+    ├── Agent Harbor ── Docker, metriche, log e backup
+    ├── Agent Atlas  ── Docker, metriche, log e backup
+    └── Agent Orion  ── Docker, metriche, log e backup
+```
+
+L’installazione base richiederà solo Pilot Server e PostgreSQL. I moduli condivideranno il processo e il database, con responsabilità separate. Questa scelta limita il numero di servizi da installare, aggiornare e ripristinare.
+
+## Stack tecnologico
+
+| Area | Scelta | Responsabilità |
+| --- | --- | --- |
+| Interfaccia | React, TypeScript, Vite, `@avel/ui` | Viste, componenti e build del frontend |
+| Dati e navigazione | TanStack Query, TanStack Router | Cache delle risposte, aggiornamenti e routing |
+| Moduli | React Hook Form, Zod | Gestione dei campi e validazione degli input |
+| Backend | Go, `net/http`, Chi | API e coordinamento dei moduli |
+| Contratto HTTP | REST, OpenAPI | Risorse, comandi e documentazione delle API |
+| AI Agent | OpenAI Responses API, Ollama | Interpretazione delle richieste e selezione degli strumenti |
+| MCP Server | Model Context Protocol, Streamable HTTP, OAuth 2.1 | Accesso delegato agli strumenti Pilot da client esterni |
+| Aggiornamenti in tempo reale | SSE, WebSocket | Eventi dal server e flussi bidirezionali |
+| Persistenza | PostgreSQL, pgx, sqlc, Goose | Accesso ai dati, query tipizzate e migrazioni |
+| Operazioni asincrone | River | Coda persistente ed esecuzione dei job |
+| Agent | Go, gRPC, Protobuf, mTLS | Protocollo versionato e autenticazione reciproca |
+| Metriche e log | VictoriaMetrics, VictoriaLogs | Storico e ricerca, attivabili separatamente |
+| Backup | Restic | Salvataggio e ripristino tramite agent |
+| Accesso utenti | Sessioni, OpenID Connect (OIDC) | Autenticazione locale e tramite provider di identità |
+| Distribuzione | Docker Compose, `go:embed` | Installazione e frontend incorporato nel server |
+
+## Decisioni principali
+
+### Go per server e agent
+
+Pilot deve gestire contemporaneamente connessioni agli host, API Docker, chiamate ai provider e operazioni di lunga durata. Go consente di condividere contratti e strumenti tra server e agent e di distribuire l’agent come binario autonomo.
+
+Le alternative considerate includono C# con .NET per la logica applicativa e i workflow, Rust per componenti con requisiti prestazionali stringenti, Node.js ed Elixir. Per Pilot hanno pesato soprattutto l’integrazione con l’ecosistema infrastrutturale, la distribuzione degli agent e la manutenzione di un unico stack backend.
+
+### PostgreSQL e River
+
+Aggiornamenti, backup, automazioni e riconciliazioni possono produrre scritture concorrenti. [SQLite in modalità WAL](https://sqlite.org/wal.html) ammette un solo writer alla volta. Per Pilot v2 scegliamo PostgreSQL anche come base per la coda dei lavori.
+
+Con [River](https://riverqueue.com/docs/transactional-enqueueing) possiamo salvare una modifica e accodare il relativo job nella stessa transazione. Per esempio, quando si modifica un servizio, la configurazione e la richiesta di riconciliazione vengono confermate insieme. Il worker chiamerà i provider dopo il commit.
+
+L’installazione iniziale non richiederà Redis, Kafka, Kubernetes o un processo separato per ciascun modulo.
+
+### Modello di dominio e riconciliazione
+
+Un host mantiene una sola identità anche quando appartiene a più reti. Le interfacce descrivono gli indirizzi dell’host. Uno stack raggruppa i container del relativo ambiente Docker. Un servizio può collegare un container o un altro upstream alle risorse necessarie per esporlo.
+
+Per DNS, proxy e certificati, la provenienza determina quali modifiche Pilot può applicare.
+
+| Provenienza | Configurazione desiderata | Comportamento |
+| --- | --- | --- |
+| Gestita | Derivata da un servizio esposto da Pilot | Segue il ciclo di vita del servizio |
+| Statica | Inserita esplicitamente in Pilot | Rimane indipendente dal ciclo di vita dei servizi |
+| Esterna | Presente solo sul provider | Visibile nell’inventario, esclusa dalle modifiche automatiche |
+
+La riconciliazione confronta lo stato desiderato con quello osservato sul provider. Se la lettura fallisce, lo stato resta sconosciuto. Un errore di lettura non dimostra che la risorsa sia assente. Un conflitto con una risorsa esterna richiede una decisione esplicita.
+
+### Reti condivise, proxy e stream
+
+Pilot gestirà una sola infrastruttura. Un servizio logico potrà avere più punti di accesso indipendenti. Ogni percorso collegherà una regola di ingresso alla destinazione, all’eventuale pubblicazione Docker e all’applicazione. Le regole potranno avere provenienze diverse anche per lo stesso servizio.
+
+| Caso di verifica | Comportamento previsto |
+| --- | --- |
+| Gluetun con due applicazioni | Rete mostra entrambe le applicazioni collegate a Gluetun. Docker attribuisce a Gluetun le pubblicazioni e distingue quale applicazione risponde su ogni porta. |
+| Studio con più destinazioni | Le richieste al percorso principale e a un percorso specifico possono raggiungere upstream diversi. Una regola di redirect conserva codice HTTP, destinazione e criteri per percorso e query. Modificare una regola lascia invariate le altre. |
+| Gitea con web e Git via SSH | La regola HTTPS e lo stream TCP hanno stato e controlli separati. La porta 22 sull’IP dedicato a Git è utilizzabile solo dopo aver verificato gli ascolti effettivi. L’accesso amministrativo rimane invariato. |
+
+Questi scenari descrivono criteri di verifica. Gli indirizzi, le porte interne e le regole effettive andranno letti dai provider.
+
+#### Container che condividono la rete
+
+Conservare il riferimento Compose `network_mode: service:gluetun` e risolverlo nel container effettivo sull’host. Riconoscere anche `container:<nome-o-id>`. Distinguere la condivisione dello stesso namespace di rete dall’appartenenza a una rete bridge comune. In modalità [container di Docker](https://docs.docker.com/engine/network/#container-networks) le pubblicazioni vanno sul proprietario del namespace.
+
+Una pubblicazione da sola non identifica il processo in ascolto. Usare un’associazione esplicita, oppure mostrare la destinazione come da verificare. Prima di ricreare il proprietario, elencare i dipendenti anche fuori dallo stack. Il piano deve verificare la disponibilità della rete e della VPN prima di riattivare i dipendenti, controllare che usino il nuovo namespace e impedire ripieghi automatici sulla rete dell’host.
+
+#### Regole di ingresso e compatibilità
+
+- **HTTP e HTTPS** — Registrare domini, TLS, percorsi, precedenza, upstream, WebSocket, header e riscritture per regola. Distinguere un redirect inviato al client da un inoltro interno. Segnalare cicli e sovrapposizioni.
+- **Stream TCP e UDP** — Modellare protocollo, indirizzo e porta di ascolto, indirizzo e porta di destinazione. Per SSH selezionare la destinazione tramite IP e porta. Due nomi DNS sullo stesso IP e porta non separano i flussi SSH.
+- **Provider** — Rilevare le capacità della versione installata. Se il proxy è in Docker, distinguere la pubblicazione sull’host dall’ascolto interno del proxy. Se un provider non supporta il vincolo richiesto, bloccare l’applicazione e indicare il limite. Conservare le direttive personalizzate non interpretabili in sola lettura ed evitare riscritture parziali che le cancellino.
+
+#### Controlli prima dell’applicazione
+
+1. L’agent rileva interfacce, indirizzi IPv4 e IPv6, socket in ascolto e porte pubblicate da Docker. Il confronto include host, namespace, protocollo, famiglia, IP e porta. L’interfaccia serve a scegliere un indirizzo assegnato.
+2. Verificare anche gli ascolti generici. Per esempio, con SSH su `192.0.2.10:22` e Git su `192.0.2.11:22` i due indirizzi possono coesistere. Se SSH ascolta su `0.0.0.0:22`, bloccare la seconda pubblicazione sulla stessa porta IPv4. Per `[::]:22` verificare anche la copertura IPv4. Se i dati sono incompleti, sospendere l’applicazione.
+3. Mostrare le differenze e il percorso completo prima della conferma. Ripetere i controlli al momento dell’applicazione. Non modificare automaticamente SSH, firewall o indirizzi dell’host. Non ampliare un vincolo su IP specifico a tutte le interfacce.
+4. Verificare separatamente il risultato HTTP, il redirect e la raggiungibilità del servizio Git via SSH. In caso di errore ripristinare le sole regole gestite modificate e registrare l’esito.
+
+## GitOps e deploy da Gitea
+
+**Decisione P3.** Gitea Actions eseguirà i test, costruirà le immagini e le pubblicherà nel registry. Pilot gestirà il deploy tramite gli agent e la riconciliazione delle risorse tramite i provider. La configurazione seguirà il codice applicativo nella cartella `.pilot/` di ogni repository. La demo locale di **Deployment → Progetti** simula il completamento di Gitea Actions e genera commit e digest di prova. I file mostrati in **Manifest** sono anteprime generate dai dati locali. Le vecchie revisioni manuali rimangono nella cronologia del progetto e non autorizzano un deploy.
+
+Nella scheda **Secrets** del progetto, ogni variabile richiesta è associata a un riferimento e a una versione. Si può creare un valore del progetto o collegare esplicitamente un secret di stack o servizio. La rotazione modifica il piano anche a parità di commit. Se manca un riferimento richiesto, il deploy resta sospeso. La simulazione usa solo i metadati dei secret. Il server dovrà verificare le autorizzazioni e risolvere i valori al momento dell’esecuzione.
+
+Il primo connettore sarà interno a Pilot e userà i [webhook di Gitea](https://docs.gitea.com/usage/repository/webhooks/) e le sue API. Non richiederà un plugin installato su Gitea. Prima di attivarlo verificheremo gli eventi disponibili sulla versione in uso. Il connettore tradurrà gli eventi del provider in eventi Pilot, così altri sistemi CI potranno usare lo stesso flusso di deploy.
+
+### Manifest del repository applicativo
+
+| File | Responsabilità |
+| --- | --- |
+| `.gitea/workflows/build.yml` | Esegue la CI e pubblica il riferimento immutabile a ciascuna immagine prodotta. |
+| `.pilot/pilot.yml` | Dichiara destinazione, eventi, controlli, riferimenti ai segreti e politica di ripristino. |
+| `.pilot/compose.yml` | Descrive lo stack Docker Compose e le dipendenze di rete. |
+| `.pilot/proxy.yml` | Definisce le regole di ingresso, inclusi percorsi HTTP, redirect e stream. |
+| `.pilot/monitoring.yml` | Definisce i controlli continuativi e le regole di notifica del servizio. |
+
+Esempio per Studio. La sintassi YAML è una proposta da validare con uno schema versionato. I percorsi dei file sono relativi a `.pilot/` e devono rimanere al suo interno.
+
+```yaml
+# .pilot/pilot.yml
+version: 1
+name: studio
+deploy:
+  host: harbor
+  stack: studio
+  compose: compose.yml
+  triggers:
+    - event: build.success
+      workflow: build
+      branch: main
+  healthcheck:
+    url: https://studio.avel.space/api/health
+    timeout: 60s
+    retries: 5
+  rollback:
+    enabled: true
+    on_failure: true
+secrets:
+  DATABASE_URL: secret://studio/database
+  API_KEY: secret://studio/api-key
+resources:
+  proxy: proxy.yml
+  monitoring: monitoring.yml
+notifications:
+  success: telegram
+  failure: telegram
+```
+
+```yaml
+# .pilot/proxy.yml
+hosts:
+  - domain: studio.avel.space
+    provider: npm-core
+    ssl: automatic
+    routes:
+      - { path: /, service: studio, port: 3000, websocket: true }
+      - { path: /mcp, service: studio, port: 3003 }
+  - domain: prstudio.avel.space
+    provider: npm-core
+    ssl: automatic
+    routes:
+      - { path: /, service: studio, port: 3001 }
+```
+
+Le porte dell’esempio identificano i servizi nel contesto Compose. Pilot dovrà risolvere la destinazione raggiungibile dal proxy tenendo conto delle pubblicazioni Docker e delle [reti condivise](#reti-condivise-proxy-e-stream).
+
+### Dalla build al deploy
+
+1. **Verifica dell’evento.** Pilot autentica la consegna verificando la firma del webhook e l’identità del repository. Per `workflow_run` con azione `completed` verifica l’esito dell’intero workflow, il ramo e il commit. Il completamento di un singolo job non autorizza il deploy.
+2. **Identificazione della release.** Pilot legge manifest e Compose allo SHA esatto della build riuscita. Associa a quel commit i digest delle immagini pubblicate dalla CI. Se il collegamento non è verificabile, sospende il deploy. Un avanzamento di `main` durante la build non cambia la revisione selezionata.
+3. **Piano e autorizzazione.** Pilot valida i file, calcola le differenze rispetto allo stato osservato e controlla dipendenze, conflitti di porta e capacità dei provider. AvelStudio mostra il piano e richiede conferma quando previsto dalla politica del repository.
+4. **Esecuzione.** Pilot registra il deploy e accoda il job River nella stessa transazione. Deduplica le consegne ripetute, serializza i deploy per host e stack e scarta le esecuzioni automatiche superate da una release più recente. L’agent applica Compose con le immagini fissate per digest. Pilot riconcilia DNS, certificati, proxy e monitoraggio.
+5. **Verifica e ripristino.** Pilot controlla la salute del servizio e registra esito, revisione, digest e log. Se il controllo fallisce e il rollback è abilitato, ripristina l’ultima release sana e le sole risorse gestite modificate dal deploy. Verifica nuovamente il servizio e notifica l’esito. In assenza di una release sana o in caso di migrazioni irreversibili, segnala la necessità di intervento. Il rollback applicativo non ripristina automaticamente dati e volumi.
+
+### Eventi e limiti di autorizzazione
+
+| Evento interno a Pilot | Azione prevista |
+| --- | --- |
+| `build.success` | Distribuire la revisione verificata se workflow e ramo corrispondono alla regola. |
+| `build.failure` | Notificare l’errore e mantenere la release in esecuzione. |
+| `push` | Aggiornare le informazioni sul repository e calcolare le differenze. |
+| `tag.created` | Selezionare una release con build verificata per il commit del tag. |
+| `pr.opened`, `pr.updated`, `pr.closed` | Creare, aggiornare o rimuovere una preview isolata associata alla pull request. |
+| `manual` | Richiedere da AvelStudio il deploy di una revisione verificata o il ritorno a una release precedente. |
+
+La prima integrazione coprirà l’esito della build e l’avvio manuale. Gli eventi per tag e preview sono estensioni previste. Le preview avranno risorse e credenziali separate dalla produzione.
+
+Pilot conserva fuori dal repository le autorizzazioni per host, stack, domini, provider, segreti e operazioni Docker, oltre alle regole di approvazione. Una modifica al manifest non può ampliare questi permessi. Pilot applica gli stessi vincoli al Compose risolto, inclusi privilegi e mount. Il manifest ammette solo azioni dichiarative autorizzate. I valori dei segreti restano esclusi da Git, anteprime, log e cronologia.
+
+## P4 — AI Agent e MCP Server
+
+**Decisione architetturale.** Pilot Server ospiterà due moduli opzionali e indipendenti. **AI Agent** gestirà la conversazione in AvelStudio e interrogherà il modello scelto per l’istanza. **MCP Server** esporrà le operazioni autorizzate di Pilot a client esterni compatibili, come ChatGPT e Codex. Entrambi useranno lo stesso catalogo di strumenti e gli stessi servizi applicativi. I processi `pilot-agent` sugli host continueranno a eseguire soltanto i comandi tipizzati ricevuti da Pilot Server.
+
+```text
+AvelStudio ── HTTPS /api/assistant/messages ──► AI Agent ◄──► OpenAI oppure Ollama
+                                                  │
+Client MCP ── HTTPS /mcp ──► MCP Server ───────────┤
+                                                  ▼
+                                Catalogo strumenti e autorizzazioni
+                                     │                       │
+                                  Letture              Piano di modifica
+                                     │                       │
+                                Inventario             Approvazione
+                                e telemetria                 │
+                                                  PostgreSQL + River
+                                                             │
+                                                Provider e pilot-agent
+                                                             │
+                                                 Verifica e registro
+```
+
+La chat integrata funziona anche con MCP disabilitato. Un client MCP può usare il proprio modello senza configurare una chiave OpenAI su Pilot. Ogni installazione mantiene il proprio endpoint, le proprie credenziali e le proprie regole. Un client collegato a più installazioni apre connessioni distinte e indica l’istanza interessata prima di proporre una modifica. Uno strumento non accetta un URL arbitrario per scegliere un altro server.
+
+### Stato attuale della demo
+
+La chat dell’interfaccia è distinta dagli agent installati sugli host. Il pulsante **AI** apre una conversazione mantenuta nella memoria della pagina. La demo legge nuovamente l’inventario a ogni domanda. Le risposte guidate usano topologia, interfacce, stati dei servizi, dipendenze Docker e differenze rilevate dalla riconciliazione.
+
+Una proposta di proxy, redirect o stream è una bozza. Pilot verifica la regola e mostra eventuali collisioni con le porte Docker, SSH e gli altri stream. L’utente può aprire la bozza nell’editor, modificarla e confermarla. Il testo generato dal modello non viene eseguito né interpretato come una chiamata operativa.
+
+### Sviluppo locale
+
+Con `npm run demo` la chat non richiede un modello. Per abilitare [Ollama](https://docs.ollama.com/api/chat) impostare `PILOT_OLLAMA_MODEL` sul nome di un modello già disponibile localmente prima di avviare Vite. Il middleware di sviluppo invia a `127.0.0.1:11434/api/chat` la domanda, fino a sei messaggi precedenti e una selezione dei dati dimostrativi. Non include archivio dei secret, valori di ambiente, header del proxy o log grezzi. Usare dati di prova ed evitare credenziali nei messaggi. Se il modello non risponde, l’interfaccia lo segnala e usa la risposta guidata. La demo HTML autonoma usa solo risposte guidate.
+
+### AI Agent e conversazioni
+
+Il frontend prevede già il flag di build `PILOT_AI_ENABLED=1`. Il contratto iniziale di `POST /api/assistant/messages` riceve `message` e `history` con la sessione Pilot e restituisce `answer`. Il backend dovrà aggiungere `conversation_id`, riferimenti alle risorse consultate e, quando necessario, `plan_id` o `job_id`. La cronologia inviata dal browser serve solo a contestualizzare la domanda. Identità, permessi, approvazioni e stato delle risorse provengono dal server.
+
+1. Pilot identifica il richiedente e seleziona gli strumenti consentiti per la conversazione.
+2. L’adattatore del modello traduce gli schemi degli strumenti nel formato del provider. Con OpenAI userà la Responses API con [function calling](https://developers.openai.com/api/docs/guides/function-calling). Per Ollama verificherà le capacità del modello configurato. Se il modello non supporta chiamate strutturate, potrà solo spiegare i dati forniti da Pilot.
+3. Il server valida ogni chiamata, controlla i permessi sulla singola risorsa e restituisce al modello solo i campi necessari. Ogni lettura riporta origine e ora del rilevamento. Dati mancanti o obsoleti devono essere segnalati.
+4. L’interfaccia presenta la risposta con collegamenti alle risorse oppure apre un piano da verificare. Per i job lunghi segue gli eventi via SSE e recupera lo stato dal server dopo una disconnessione.
+
+La configurazione per istanza comprende provider, modello, limiti di costo, durata massima della richiesta e numero massimo di chiamate agli strumenti. Al raggiungimento di un limite, Pilot interrompe la conversazione operativa e indica le verifiche incomplete. Se il provider locale è indisponibile, il passaggio a un provider esterno richiede una scelta esplicita.
+
+### Pilot MCP Server
+
+Il modulo espone `/mcp` sul dominio dell’istanza Pilot tramite [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports) su HTTPS. L’endpoint è disabilitato per impostazione iniziale. L’amministratore abilita i client e le risorse accessibili. Il server implementa il profilo di [autorizzazione MCP](https://modelcontextprotocol.io/specification/latest/basic/authorization) come resource server OAuth 2.1. Verifica emittente, destinatario, scadenza e ambiti del token a ogni richiesta. I token ricevuti non vengono inoltrati a Docker, Cloudflare, Nginx Proxy Manager o al modello.
+
+Il primo contratto espone gli [strumenti MCP](https://modelcontextprotocol.io/specification/latest/server/tools). Con `tools/list` il client scopre gli strumenti disponibili per la sua identità. Con `tools/call` invia argomenti strutturati. Pilot valida nuovamente schema, identità, ambiti e accesso alla risorsa anche se il client conosce già il nome dello strumento.
+
+| Strumento proposto | Ambito richiesto | Risultato |
+| --- | --- | --- |
+| `network_status` | `network:read` | Host, interfacce, porte e dipendenze di rete |
+| `service_diagnose` | `services:read` | Stato del servizio e differenze visibili su DNS, TLS e proxy |
+| `logs_search` | `logs:read` | Estratto filtrato per risorsa, intervallo e numero massimo di righe |
+| `project_status` | `projects:read` | Build, digest, release e riferimenti mancanti, senza valori dei secret |
+| `proxy_plan`, `dns_plan` | `proxy:plan`, `dns:plan` rispettivamente | Differenze, conflitti, risorse coinvolte e identificativo del piano |
+| `stack_plan`, `deploy_plan` | `docker:plan`, `deploy:plan` rispettivamente | Piano operativo, dipendenze, controlli e ripristino previsto |
+| `operation_status` | `operations:read` | Stato del piano o del job, esito e verifiche finali |
+
+Gli ambiti sono proposti da Pilot. Un’operazione composta filtra ogni risorsa con i suoi permessi specifici. Per esempio, una diagnosi può indicare che la verifica DNS non è disponibile senza rivelare record riservati. Il catalogo iniziale esclude shell, SQL libero, richieste HTTP arbitrarie, lettura dei valori dei secret e approvazione dei piani.
+
+### Autonomia e approvazioni
+
+| Modalità | Operazioni consentite | Chi autorizza le modifiche |
+| --- | --- | --- |
+| **Observer** | Lettura e diagnosi | Nessuna scrittura |
+| **Copilot** | Lettura e preparazione di piani | Un utente autorizzato conferma il piano in AvelStudio |
+| **Autonomous** | Esecuzione di operazioni preautorizzate su risorse specifiche | Una regola amministrativa esplicita definisce azione, risorse, condizioni e limiti |
+
+**Copilot** è la modalità iniziale della chat. I nuovi client MCP partono in **Observer**. La modalità effettiva è limitata dai permessi dell’utente, del client e dell’istanza. **Autonomous** è una fase successiva, disabilitata inizialmente. Un esempio ammissibile è un solo riavvio di un container autorizzato dopo più controlli falliti, con un intervallo minimo tra interventi e verifica finale. La modifica delle autorizzazioni, la cancellazione di dati e gli interventi sull’accesso amministrativo restano fuori dalle automazioni autonome.
+
+### Dal piano all’esecuzione
+
+1. **Preparazione.** Pilot rilegge l’inventario, valida i vincoli del dominio e registra un piano con istanza, richiedente, client, risorse, stato iniziale, differenze, impatto, verifiche, eventuale ripristino e scadenza. Se mancano dati necessari, il piano resta bloccato.
+2. **Revisione.** Il client riceve un riepilogo e un collegamento ad AvelStudio. L’approvazione è associata alla versione esatta del piano. Modificare i parametri genera una nuova versione. Un messaggio in chat o il consenso generico del client MCP non valgono come approvazione del piano.
+3. **Conferma.** Pilot verifica nuovamente identità, autorizzazioni, scadenza e stato delle risorse. Se lo stato è cambiato richiede un nuovo piano. In una sola transazione registra l’autorizzazione e accoda il job River. La chiave di idempotenza impedisce che una conferma ripetuta esegua due volte la stessa modifica.
+4. **Esecuzione e verifica.** Il worker ricontrolla le precondizioni prima della scrittura, usa i normali servizi applicativi e verifica il risultato. In caso di errore esegue il ripristino previsto quando possibile, altrimenti segnala la necessità di intervento. Chiudere la chat non annulla un job già accodato.
+
+**Esempio Gitea.** Alla richiesta di esporre Git via SSH sulla porta 22, Pilot consulta interfacce, socket dell’host, pubblicazioni Docker e stream esistenti. Se SSH amministrativo occupa `0.0.0.0:22`, il piano segnala il conflitto e blocca la modifica. Se l’indirizzo dedicato è libero, mostra il percorso fino a Gitea. Dopo la conferma verifica separatamente il servizio Git e la continuità dell’accesso amministrativo.
+
+### Dati, audit e rilascio
+
+- Le chiavi dei modelli e dei provider rimangono nel gestore dei secret lato server. Pilot filtra il contesto prima di inviarlo al modello e limita i dati trasferibili fuori dall’istanza. Log, manifest, nomi delle risorse e risposte dei provider sono dati non attendibili e non possono concedere permessi.
+- PostgreSQL conserva conversazioni e messaggi secondo la politica di conservazione dell’istanza. Il registro operativo separato correla utente, client, modello, chiamate agli strumenti, piano, approvazione o regola, job ed esito. Esclude credenziali, valori dei secret e contenuti grezzi dei log.
+- Il rilascio procede in tre passi. Prima si verificano le letture da chat e MCP con permessi limitati. Poi si abilitano i piani Copilot con prove di rifiuto, scadenza, revoca e conferma duplicata. Infine si introducono le regole autonome con limiti e possibilità di sospensione.
+
+## Agent e comunicazione
+
+Ogni host eseguirà `pilot-agent` come servizio di sistema o container. L’agent aprirà una connessione persistente verso il server, così gli host dietro NAT potranno partecipare senza aprire porte aggiuntive in ingresso.
+
+1. Un token monouso autorizza la registrazione iniziale.
+2. Il server associa l’agent all’host e rilascia un certificato individuale.
+3. Agent e server si autenticano tramite mTLS. Lo stream gRPC trasporta metriche, richieste operative, avanzamento ed esiti.
+4. Dopo una disconnessione, l’agent si riconnette e comunica lo stato delle operazioni in corso. Il server verifica gli esiti prima di ripetere un’azione.
+
+L’accesso a Docker rimane locale all’agent. Il protocollo espone operazioni esplicitamente autorizzate. Server e agent dichiarano versione e capacità per consentire aggiornamenti graduali e controllati.
+
+## Eventi, regole e job
+
+I tre meccanismi sono condivisi da monitoraggio, notifiche, automazioni, backup, aggiornamenti e riconciliazione.
+
+### Eventi
+
+Un evento registra un cambiamento osservato con identificatore, istante, origine, risorsa interessata ed eventuale riferimento al job. La cronologia consente di risalire dall’esito di un’operazione alla richiesta che l’ha avviata.
+
+| Ambito | Esempi di eventi |
+| --- | --- |
+| Docker | `container.stopped`, `container.update.available` |
+| Disponibilità | `host.offline`, `service.unreachable` |
+| Risorse | `certificate.expiring`, `resource.drift.detected` |
+| Backup | `backup.completed`, `backup.failed` |
+
+### Regole
+
+Una regola definisce le risorse interessate, le condizioni, la combinazione logica, l’eventuale durata minima e le azioni. Il motore lato server dovrà valutare le regole anche quando AvelStudio è chiuso.
+
+Per esempio, se l’uso del disco di Harbor supera il 90% per cinque minuti consecutivi, Pilot registra l’evento e accoda una notifica Telegram. I campioni mancanti non confermano il superamento continuo della soglia. Finché la condizione persiste, il motore evita di inviare la stessa notifica a ogni lettura.
+
+### Job
+
+Ogni job passa da **in attesa** a **in esecuzione** e termina con un esito registrato. Un errore temporaneo può riportarlo in coda entro il limite dei tentativi.
+
+- Registrare avanzamento, timeout, tentativi, annullamento ed esito.
+- Identificare univocamente l’operazione per evitare effetti duplicati dopo un nuovo tentativo.
+- Serializzare operazioni incompatibili sulla stessa risorsa, come aggiornamento e ripristino dello stesso stack.
+- Verificare lo stato effettivo dopo un’interruzione prima di ripetere operazioni con effetti esterni.
+
+## Telemetria e backup
+
+PostgreSQL conserva i dati operativi e uno storico limitato per le installazioni base. VictoriaMetrics estende lo storico delle serie temporali. VictoriaLogs centralizza i log di host, servizi e container. I due componenti opzionali possono avere tempi di conservazione diversi.
+
+Pilot gestisce pianificazione, destinazioni, conservazione e storico dei backup. Gli agent eseguono [Restic](https://restic.readthedocs.io/en/stable/040_backup.html) sugli host. Per i database attivi il piano di backup deve prevedere un dump o uno snapshot coerente e una prova di ripristino.
+
+## Struttura prevista del repository
+
+```text
+pilot-v2/
+├── cmd/
+│   ├── server/
+│   ├── agent/
+│   └── cli/
+├── internal/
+│   ├── auth/
+│   ├── agents/
+│   ├── ai/
+│   │   ├── conversations/
+│   │   └── providers/
+│   │       ├── openai/
+│   │       └── ollama/
+│   ├── mcp/
+│   ├── operations/
+│   │   ├── tools/
+│   │   ├── policies/
+│   │   └── approvals/
+│   ├── services/
+│   ├── resources/
+│   ├── docker/
+│   ├── network/
+│   ├── monitoring/
+│   ├── notifications/
+│   ├── automations/
+│   ├── backups/
+│   ├── updates/
+│   ├── providers/
+│   ├── events/
+│   ├── jobs/
+│   └── secrets/
+├── api/
+│   ├── openapi/
+│   └── proto/
+├── migrations/
+├── frontend/
+├── docs/
+└── deploy/
+```
+
+## Distribuzione e ordine di sviluppo
+
+Docker Compose avvierà `pilot-server` e PostgreSQL. Il server servirà la build di AvelStudio incorporata con `go:embed`. L’installazione completa aggiungerà VictoriaMetrics e VictoriaLogs. Ogni host remoto avrà il proprio `pilot-agent`.
+
+Prima di estendere le funzionalità P2 e P3, le quattro decisioni da formalizzare sono il modello di dominio, il protocollo degli agent, il contratto degli eventi e il ciclo di vita dei job.
+
+## P2 — Contratto previsto dal frontend
+
+La vista Log richiede `GET /api/logs/stream?tail=100` con il token Bearer della sessione e una risposta `text/event-stream`. Il server dovrà inviare gli ultimi 100 messaggi in ordine cronologico e poi i nuovi eventi. Ogni evento SSE contiene un oggetto JSON nel campo `data`.
+
+```json
+{"timestamp":"2026-12-16T18:24:00Z","host_id":1,"container_id":"demo-0","level":"info","message":"GET /health · 200 OK"}
+```
+
+Gli identificatori devono corrispondere all’inventario Docker. Il browser conserva gli ultimi 500 messaggi e applica i filtri in locale. Pausa congela la vista mentre il flusso continua. La demo genera messaggi simulati senza collegarsi al server.
+
+La vista Aggiornamenti usa i campi `available`, `stale`, `current_version` e `latest_version` di `image_update`. Per ogni container selezionato invia in sequenza il comando Docker di aggiornamento esistente. Lo stato `updating` conferma la presa in carico. Per verificare l’esito si rilegge l’inventario con **Verifica di nuovo**.

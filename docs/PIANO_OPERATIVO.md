@@ -1,0 +1,80 @@
+# Pilot v2 · Piano operativo
+
+Proposta di sviluppo per una singola infrastruttura con più host. Le sigle identificano blocchi di lavoro e le dipendenze indicano cosa serve per collaudarli. I blocchi attraversano server, agent e AvelStudio. Ogni blocco si può consegnare e verificare separatamente.
+
+## Stato attuale
+
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. Il prossimo blocco è B04, il motore operativo condiviso.
+
+**Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
+
+## Blocchi operativi
+
+### 1. Dal primo accesso all’inventario reale
+
+| ID | Lavoro da consegnare | Dipende da | Prova di accettazione |
+| --- | --- | --- | --- |
+| B01 | Server Go, PostgreSQL, migrazioni, Compose, build web incorporata, primo amministratore, sessioni e contratto OpenAPI | — | Installazione da zero, login, rifiuto di una sessione scaduta e riavvio senza perdere dati. |
+| B02 | Identità di host, agent, interfacce e ambienti Docker. Registrazione monouso, certificato individuale, stream gRPC uscente, versione, capacità e heartbeat | B01 | Un token riutilizzato viene rifiutato. Dopo una disconnessione l’agent riprende la propria identità. |
+| B03 | Snapshot datati di rete e Docker, metriche essenziali, inventario container, ispezione filtrata, stack Compose, viste Rete, Host e Docker | B02 | Un host con due interfacce compare una sola volta. Un errore Docker lascia visibili rete e ultimo inventario con data e stato di validità. |
+
+### 2. Operare e osservare
+
+| ID | Lavoro da consegnare | Dipende da | Prova di accettazione |
+| --- | --- | --- | --- |
+| B04 | Motore operativo comune. Permessi, piano versionato, conferma, job River, eventi, audit, avanzamento, timeout, annullamento e ripresa | B01 | Con un esecutore di prova, due conferme producono un solo job. Un piano obsoleto viene rifiutato. Dopo un’interruzione si verifica l’esito prima di riprovare. |
+| B05 | Secrets lato server, cifratura con chiave separata dal database, riferimenti, associazioni, accessi e rotazione. Collegare Deployment → Secrets | B04 | Ruotare un valore di prova, verificare quali servizi lo usano e controllare che il valore sia assente da risposte di lettura, log, piani e audit. |
+| B06 | Reti condivise, namespace, dipendenze tra stack, socket e pubblicazioni. Avvio, arresto e riavvio di container e stack con esiti per elemento | B03, B04 | Riavviare un container isolato. Con Gluetun e due applicazioni, distinguere proprietario e utilizzatori e bloccare operazioni se le dipendenze sono incerte. |
+| B07 | Log P2 di host, container e servizi via SSE, filtri, pausa e riconnessione. Storico esteso opzionale con VictoriaLogs | B03 | Ricevere gli ultimi 100 messaggi e poi quelli nuovi. Verificare filtro per container, sessione scaduta e interruzione del flusso. Il filtro per servizio si completa con B09. |
+| B08 | Aggiornamenti P2, verifica immagini e freschezza dei dati, selezione, esecuzione sequenziale e nuova ispezione | B05, B06 | Distinguere presa in carico ed esito per container. Dopo la ricreazione di Gluetun verificare VPN e nuovo namespace prima di riattivare i dipendenti. Nessun ripiego sulla rete host. |
+
+### 3. Dal servizio al dominio
+
+| ID | Lavoro da consegnare | Dipende da | Prova di accettazione |
+| --- | --- | --- | --- |
+| B09 | Servizi, upstream Docker o esterni, inventario Cloudflare e Nginx Proxy Manager, record DNS, certificati e proxy. Dashboard con attività e stato parziale | B03, B05 | Collegare un servizio a un container e distinguere risorse gestite, statiche ed esterne. Un provider in errore restituisce stato sconosciuto. |
+| B10 | Riconciliazione, differenze, conflitti, modifica delle risorse statiche, esposizione dei servizi, TLS, percorsi, redirect e stream TCP/UDP | B06, B09 | Superare i [casi Studio e Gitea](./ARCHITECTURE.md#reti-condivise-proxy-e-stream). Ripetere il piano a stato convergente produce zero scritture. |
+| B11 | Monitoraggio, manutenzione, storico, traffico per interfaccia, regole persistenti e notifiche. VictoriaMetrics opzionale | B03, B04, B05, B09 | Con browser chiuso una soglia persistente genera una sola notifica. Campioni mancanti interrompono la continuità. Verificare manutenzione e rientro. |
+
+Per B10 provare prima una singola regola HTTPS. Poi modificare un percorso di Studio preservando gli altri e verificare il redirect con query. Per Gitea verificare separatamente HTTPS e Git via SSH. Un ascolto generico incompatibile sulla porta 22, dati incompleti o un provider incapace di vincolare l’IP bloccano la modifica. Verificare di nuovo al momento dell’applicazione e preservare l’accesso amministrativo.
+
+### 4. Deployment, AI e MCP
+
+| ID | Lavoro da consegnare | Dipende da | Prova di accettazione |
+| --- | --- | --- | --- |
+| B12 | Deployment → Progetti. Repository e permessi, webhook Gitea firmati, esito workflow, manifest e Compose allo SHA verificato, digest, riferimenti ai secret e anteprima | B05, B09 | Un evento duplicato identifica una sola release. Una build fallita, un digest non verificabile o un mount non autorizzato impediscono il deploy. |
+| B13 | Deploy manuale e da build autorizzata, serializzazione per host e stack, riconciliazione, verifiche, storico e ripristino della release sana se consentito | B08, B10, B11, B12 | Un nuovo commit sul ramo lascia invariata la release selezionata. Simulare un controllo fallito e verificare sia il recupero sia il caso di migrazione irreversibile con intervento manuale. |
+| B14 | Catalogo comune di strumenti di lettura, chat lato server, conversazioni, OpenAI/Ollama, MCP Observer con accesso delegato e contesto filtrato | B03, B05 | Chat e client MCP restituiscono lo stesso stato dell’host a parità di permessi. Negare accessi fuori ambito e indicare quando i dati sono vecchi. Aggiungere strumenti man mano che i moduli sono pronti. |
+| B15 | Copilot per chat e MCP. Proposte tramite B04, revisione in AvelStudio, conferma puntuale, job ed esito tracciabile | B06, B14 | Proporre un riavvio, rifiutarlo e verificare zero effetti. Provare scadenza, revoca e doppia conferma. Abilitare proposte su proxy e deploy solo con B10 e B13 rispettivamente. |
+
+## Sequenza di consegna proposta
+
+1. **Vedere un host reale** con B01–B03. B04 può procedere in parallelo dopo B01.
+2. **Eseguire e verificare un riavvio** con B04 e B06, osservandolo dai log di B07. B05 sblocca le integrazioni con credenziali.
+3. **Aggiornare un container ed esporre un servizio**. B08 e B09 possono procedere separatamente. Dopo B09 si possono dividere riconciliazione, monitoraggio e acquisizione delle release tra B10, B11 e B12.
+4. **Distribuire da Gitea** con B13. La prima dimostrazione parte da una build riuscita e termina con un servizio raggiungibile e una release identificabile.
+5. **Delegare all’assistente** con B14 e B15. La lettura dello stato di un host può essere anticipata appena disponibili B03 e B05.
+
+## Primo ciclo di lavoro
+
+- [x] **B01.1** Creare server, migrazioni, configurazione Compose e controlli di disponibilità. Provare un avvio pulito e un secondo avvio sullo stesso volume.
+- [x] **B01.2** Descrivere in OpenAPI login, sessione, errori e letture del primo inventario. Confrontare le risposte con i formati attesi da `frontend/src/api.js`, inclusa l’ispezione Docker.
+- [x] **B01.3** Servire la build reale e collegare il login. Rendere esplicite le funzionalità ancora indisponibili. La dashboard oggi richiede anche dati di provider e servizi che arriveranno con B09.
+- [x] **B02.1** Definire in Protobuf registrazione, identità, capacità, heartbeat e snapshot. Provare due agent con nomi host uguali e certificati distinti.
+- [x] **B02.2** Collegare un agent di prova, interrompere lo stream e verificare riconnessione e scadenza dello stato online.
+- [x] **B03.1** Collegare le letture di `/api/network/nodes`, `/api/agents/metrics`, `/api/docker-envs` e dei relativi container. Confrontare il risultato con l’host di prova.
+- [x] **B03.2** Eseguire il percorso da browser con demo disabilitata. Provare anche inventario vuoto, Docker indisponibile e host disconnesso.
+
+## Criterio di completamento comune
+
+Per ogni blocco aggiornare i contratti interessati, verificare permessi e gestione degli errori, eseguire test di integrazione e provare il flusso in AvelStudio senza dati simulati. Per le scritture controllare anche lo stato effettivo dopo l’operazione e correlarlo a richiesta, autore e job. Conservare la demo separata. Aggiornare le caselle della [roadmap](./IDEAS.md) solo dopo queste verifiche.
+
+## Perimetro rinviato
+
+Restano nel [backlog senza priorità](./IDEAS.md#idee-senza-priorità-assegnata) backup, automazioni visuali, storage, cronologia unificata, gestione avanzata di provider e agent, impostazioni, catalogo, multiutenza e aggiornamenti automatici con rollback. Registrazione tecnica, credenziali dei provider ed eventi interni servono già ai blocchi iniziali. Il ripristino di una release GitOps riguarda solo applicazione e risorse gestite, con esclusione dei dati e dei volumi.
+
+Restano separate le [dieci idee future](./IDEAS.md#idee-future). I controlli mirati per Gluetun, Studio e Gitea rientrano nei blocchi attivi. Tag e preview delle pull request, accesso OIDC e modalità AI autonoma restano estensioni successive alla prima consegna dei rispettivi moduli.
+
+## Verifica del primo ciclo
+
+B01–B03 sono stati provati su un host Linux con più interfacce e uno stack Compose. L’identità dell’host rimane unica e gli ID dei container corrispondono all’elenco Docker. La suite di integrazione usa PostgreSQL temporaneo per verificare inventario vuoto, conservazione dell’ultima lettura, perdita di contatto e filtri dell’ispezione. Le prove nel browser usano il server reale per l’inventario e risposte simulate per gli stati di errore. Vedi le [istruzioni di avvio e i limiti](../README.md#inventario-in-sola-lettura).

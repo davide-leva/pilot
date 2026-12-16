@@ -1,0 +1,53 @@
+# Pilot v2
+
+[Architettura](docs/ARCHITECTURE.md) · [Piano operativo](docs/PIANO_OPERATIVO.md) · [OpenAPI](api/openapi/pilot.yaml)
+
+## Avvio locale
+
+Servono Docker Compose, Go compatibile con `go.mod`, Node.js con npm, Make e OpenSSL. Installare le dipendenze del frontend con accesso al registro di `@avel/ui`. La build web precede la compilazione Go perché il server incorpora `frontend/dist`.
+
+```sh
+npm ci --prefix frontend
+if [ ! -e .env ]; then
+  (umask 077
+   printf 'POSTGRES_PASSWORD=%s\nPILOT_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 12)" > .env)
+fi
+make up
+curl -fsS http://127.0.0.1:8090/api/health
+```
+
+Aprire [Pilot](http://127.0.0.1:8090). Per modificare il frontend con aggiornamento automatico eseguire anche `npm run dev --prefix frontend` e aprire [Vite](http://127.0.0.1:5173). Vite inoltra le richieste API alla porta 8090. È possibile cambiare destinazione con `PILOT_API`.
+
+- **Demo locale** apre il login del server reale. Il primo utente è `admin`. La password iniziale è il valore di `PILOT_ADMIN_PASSWORD` in `.env`. Cambiare questa variabile dopo l’inizializzazione lascia invariata la password già salvata.
+- **Server reale** riporta alla demo. La scelta vale per la scheda corrente. Il cambio di modalità ricarica la pagina e conserva i dati demo salvati nel browser. Il file HTML offline resta in modalità demo.
+- La sessione dura 12 ore. Esci e il ritorno alla demo richiedono la revoca al server e rimuovono il token locale. Se il server è irraggiungibile il token può restare valido sul server fino alla scadenza.
+- La versione reale B03 mostra gli agent, la rete, gli host e Docker in sola lettura. I dati demo rimangono separati.
+
+`make up` ricompila frontend e server e aggiorna i container. `docker compose down` ferma il progetto mantenendo il volume PostgreSQL. Il server è pubblicato solo su loopback. Questa configurazione HTTP è destinata allo sviluppo locale.
+
+## Collaudo
+
+`make test` compila il progetto, esegue i test Go su un PostgreSQL temporaneo isolato e avvia i test del frontend. Il test di integrazione verifica anche doppia inizializzazione, credenziali errate, scadenza e revoca delle sessioni.
+
+## Collegare un agent locale
+
+1. Eseguire `make up` e accedere al server reale. **Collega agent** genera un codice valido dieci minuti per una sola registrazione. Trattarlo come una credenziale. Nascondere il codice lo rimuove dalla vista, ma rimane valido fino all’uso o alla scadenza.
+2. Dalla root del progetto eseguire `./deploy/pilot-agent -register`. Incollare il codice su richiesta. Il processo resta in primo piano. Per leggere Docker usa il socket locale già accessibile al processo. Senza socket continua a raccogliere le metriche dell’host.
+3. Per interromperlo usare Ctrl+C. Per riconnettersi eseguire `./deploy/pilot-agent` dalla stessa directory. Proteggere il file `.pilot-agent/identity.json` e non copiarlo su altri host. Per un percorso diverso usare `-identity /percorso/identity.json`.
+4. L’interfaccia aggiorna la lista ogni 5 secondi. Il server considera offline un agent dopo 30 secondi senza heartbeat. L’agent invia un heartbeat ogni 10 secondi e ritenta dopo un’interruzione.
+
+La porta gRPC 8091 è esposta su loopback. Per gli host remoti occorre predisporre un percorso di rete verso il server e specificare `-server indirizzo:8091`. Il codice contiene il certificato pubblico della CA e il token. Il primo scambio usa TLS con verifica del server. La connessione operativa usa anche il certificato individuale dell’agent. Il volume Docker `agentca` conserva la CA privata e va preservato insieme a `pgdata`. I certificati degli agent durano un anno. Rinnovo automatico, revoca da interfaccia e installazione come servizio non sono inclusi in B02.
+
+Il [protocollo v1](api/proto/agent.proto) trasporta anche gli snapshot B03. Gli agent B02 possono continuare a inviare il solo heartbeat. I file Go generati sono inclusi nel progetto. Per rigenerarli con `protoc`, `protoc-gen-go` e `protoc-gen-go-grpc` nel PATH usare il comando seguente.
+
+```sh
+protoc --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. api/proto/agent.proto
+```
+
+## Inventario in sola lettura
+
+Dalla panoramica reale selezionare il nome dell’host oppure aprire **Infrastruttura → Rete** e **Infrastruttura → Docker**. Le viste si aggiornano ogni 15 secondi quando la scheda è visibile. L’agent invia un campione ogni 10 secondi. Il grafico del traffico e la CPU dei container richiedono due letture. Lo storico dell’host copre due ore.
+
+L’agent Linux legge le interfacce locali, i contatori di rete, le informazioni di sistema e l’uso della partizione radice. Per Docker interroga con GET il socket Unix `/var/run/docker.sock`. L’accesso al socket è privilegiato anche quando il client esegue solo letture. Il server non monta il socket. Sono esclusi variabili d’ambiente, comandi, log degli healthcheck e label diverse da progetto e servizio Compose. Le ispezioni comprendono percorsi dei mount e indirizzi di rete.
+
+Se la lista Docker non è leggibile, Pilot segnala l’indisponibilità e conserva l’ultimo elenco valido con la sua data. Una risposta valida vuota invece svuota l’elenco. Le statistiche e le ispezioni individuali sono facoltative. Il limite corrente è di 3 MiB per l’inventario Docker filtrato. L’agent non esegue comandi di gestione.
