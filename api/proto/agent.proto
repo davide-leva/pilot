@@ -1,0 +1,64 @@
+syntax = "proto3";
+package pilot.v1;
+option go_package = "pilot/api/proto;pb";
+
+service Agents {
+  rpc Register(Registration) returns (Identity);
+  rpc Connect(stream Heartbeat) returns (stream Receipt);
+}
+message Registration {
+  string token = 1;
+  string hostname = 2;
+  bytes csr_der = 3;
+}
+message Identity {
+  int64 host_id = 1;
+  string agent_id = 2;
+  bytes certificate_der = 3;
+}
+message Heartbeat {
+  string version = 1;
+  repeated string capabilities = 2;
+  Snapshot snapshot = 3;
+}
+message Receipt {
+  int64 host_id = 1;
+  string agent_id = 2;
+}
+message Snapshot {
+  int64 collected_unix_ms = 1;
+  repeated NetworkInterface interfaces = 2;
+  repeated DockerEnvironment docker_environments = 3;
+  string platform = 4;
+  string platform_version = 5;
+  string kernel = 6;
+  string arch = 7;
+  uint64 uptime = 8;
+  uint32 logical_count = 9;
+  optional double cpu_percent = 10;
+  Capacity memory = 11;
+  Capacity root = 12;
+}
+message NetworkInterface {
+  string local_id = 1;
+  string name = 2;
+  repeated string addresses = 3;
+  bool physical = 4;
+  bool link_up = 5;
+  string hardware_addr = 6;
+  int32 mtu = 7;
+  uint64 received = 8;
+  uint64 sent = 9;
+}
+message DockerEnvironment {
+  bool available = 3;
+  // JSON array restricted to inventory.Container, decoded and filtered again on the server.
+  bytes containers_json = 4;
+  string local_id = 1;
+  string name = 2;
+}
+message Capacity {
+  uint64 total = 1;
+  uint64 used = 2;
+  string filesystem = 3;
+}
