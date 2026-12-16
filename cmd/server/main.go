@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"pilot/internal/agents"
+	"pilot/internal/operations"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -36,6 +37,13 @@ func main() {
 	if err = server.Bootstrap(ctx, db, os.Getenv("PILOT_ADMIN_PASSWORD")); err != nil {
 		log.Fatal(err)
 	}
+	engine, err := operations.New(ctx, db)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err = engine.Start(context.Background()); err != nil {
+		log.Fatal(err)
+	}
 	web, err := fs.Sub(pilot.Assets, "frontend/dist")
 	if err != nil {
 		log.Fatal(err)
@@ -49,7 +57,7 @@ func main() {
 		log.Fatal(err)
 	}
 	go func() { log.Fatal(rpc.Serve(listener)) }()
-	s := http.Server{Addr: ":8090", Handler: server.Router(db, web, hub), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	s := http.Server{Addr: ":8090", Handler: server.Router(db, web, hub, engine), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Print("Pilot in ascolto su :8090")
 	log.Fatal(s.ListenAndServe())
 }

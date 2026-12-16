@@ -2,18 +2,14 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-	"pilot"
+	"pilot/internal/testdb"
 )
 
 func call(t *testing.T, h http.Handler, method, path, body, token string, want int) map[string]any {
@@ -37,7 +33,7 @@ func call(t *testing.T, h http.Handler, method, path, body, token string, want i
 }
 
 func TestInvalidRequests(t *testing.T) {
-	h := Router(nil, fstest.MapFS{}, nil)
+	h := Router(nil, fstest.MapFS{}, nil, nil)
 	call(t, h, "GET", "session", "", "", 401)
 	call(t, h, "POST", "login", "{}", "", 400)
 	call(t, h, "POST", "login", strings.Repeat("x", 5000), "", 400)
@@ -45,33 +41,15 @@ func TestInvalidRequests(t *testing.T) {
 }
 
 func TestSessions(t *testing.T) {
-	url := os.Getenv("PILOT_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("Set PILOT_TEST_DATABASE_URL to an empty test database")
-	}
-	db, err := sql.Open("pgx", url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
+	db := testdb.Open(t)
+	var err error
 	ctx := context.Background()
-	if _, err = db.Exec("CREATE TEMP TABLE pilot_test_anchor(id int); SET search_path TO pg_temp"); err != nil {
-		t.Fatal(err)
-	}
-	goose.SetBaseFS(pilot.Assets)
-	if err = goose.SetDialect("postgres"); err != nil {
-		t.Fatal(err)
-	}
-	if err = goose.Up(db, "migrations"); err != nil {
-		t.Fatal(err)
-	}
 	for _, password := range []string{"test-password-1", "test-password-2"} {
 		if err = Bootstrap(ctx, db, password); err != nil {
 			t.Fatal(err)
 		}
 	}
-	h := Router(db, fstest.MapFS{}, nil)
+	h := Router(db, fstest.MapFS{}, nil, nil)
 	call(t, h, "GET", "health", "", "", 200)
 	call(t, h, "POST", "login", `{"username":"admin","password":"test-password-2"}`, "", 401)
 	login := func() string {

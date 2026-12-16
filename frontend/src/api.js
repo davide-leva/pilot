@@ -503,3 +503,13 @@ export async function askAssistant(message, history, context) {
 
 export const agents = () => request('agents')
 export const inviteAgent = () => request('agents/invitations', 'POST', {})
+
+export const operations = () => request('operations')
+export const prepareCheck = (host_id) =>
+  request('operations', 'POST', { host_id, action: 'host.inventory.check' })
+export const decidePlan = ({ id, version }, cancel = false) =>
+  request(
+    'operations/' + encodeURIComponent(id) + (cancel ? '/cancel' : '/confirm'),
+    'POST',
+    { version },
+  )

@@ -2,46 +2,32 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
-	"github.com/pressly/goose/v3"
-	"pilot"
 	pb "pilot/api/proto"
 	"pilot/internal/inventory"
+	"pilot/internal/testdb"
 )
 
 func TestInventory(t *testing.T) {
-	url := os.Getenv("PILOT_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("requires temporary PostgreSQL")
-	}
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	db, err := sql.Open("pgx", url)
-	check(err)
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec("CREATE TEMP TABLE anchor(id int); SET search_path TO pg_temp")
-	check(err)
-	goose.SetBaseFS(pilot.Assets)
-	check(goose.SetDialect("postgres"))
-	check(goose.Up(db, "migrations"))
+	db := testdb.Open(t)
+	var err error
 	ctx := context.Background()
 	check(Bootstrap(ctx, db, "test-password-3"))
-	h := Router(db, fstest.MapFS{}, nil)
+	h := Router(db, fstest.MapFS{}, nil, nil)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
 	list := func(path string) []map[string]any {
 		t.Helper()

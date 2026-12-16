@@ -77,6 +77,7 @@ const groups = demo
           ['network', 'Rete', Network],
         ],
       ],
+      ['Operazioni', [['operations', 'Piani e job', Activity]]],
     ]
 export function Header({
   auth,

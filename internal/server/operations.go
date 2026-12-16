@@ -1,0 +1,66 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"pilot/internal/operations"
+)
+
+type userKey struct{}
+
+func (a api) operations(r chi.Router, e *operations.Engine) {
+	r.Get("/operations", a.authorized(func(w http.ResponseWriter, r *http.Request) {
+		rows, err := e.List(r.Context(), r.Context().Value(userKey{}).(int64))
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		w.Write(rows)
+	}))
+	for _, path := range []string{"/operations", "/operations/{id}/confirm", "/operations/{id}/cancel"} {
+		r.Post(path, a.authorized(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			user := ctx.Value(userKey{}).(int64)
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+			dec.DisallowUnknownFields()
+			var p operations.Plan
+			var err error
+			if path == "/operations" {
+				var body struct {
+					Host   int64  `json:"host_id"`
+					Action string `json:"action"`
+				}
+				if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || body.Host <= 0 || body.Action == "" {
+					fail(w, 400, "Piano non valido")
+					return
+				}
+				p, err = e.Prepare(ctx, user, body.Host, body.Action)
+			} else {
+				var body struct {
+					Version string `json:"version"`
+				}
+				if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || body.Version == "" {
+					fail(w, 400, "Versione richiesta")
+					return
+				}
+				p, err = e.Decide(ctx, user, chi.URLParam(r, "id"), body.Version, path == "/operations/{id}/cancel")
+			}
+			switch {
+			case err == nil:
+				json.NewEncoder(w).Encode(p)
+			case errors.Is(err, operations.ErrForbidden):
+				fail(w, 403, err.Error())
+			case errors.Is(err, operations.ErrMissing):
+				fail(w, 404, err.Error())
+			case errors.Is(err, operations.ErrConflict), errors.Is(err, operations.ErrBusy), errors.Is(err, operations.ErrOffline):
+				fail(w, 409, err.Error())
+			default:
+				unavailable(w)
+			}
+		}))
+	}
+}

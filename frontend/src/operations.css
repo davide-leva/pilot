@@ -1,0 +1,54 @@
+.plans {
+  max-width: 860px;
+  display: grid;
+  gap: 18px;
+  padding-bottom: 48px;
+}
+.plans .heading {
+  margin-bottom: 0;
+}
+.plans h2,
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.plan-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.plan-row .pilot-picker {
+  flex: 1;
+  min-width: min(100%, 220px);
+}
+.plan {
+  padding: clamp(16px, 3vw, 26px);
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plans > h2 {
+  margin-top: 12px;
+}
+.plan summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 500;
+}
+.plan-event {
+  display: grid;
+  gap: 3px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+.plan-event small {
+  color: var(--muted);
+}
+.plan progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--blue);
+}

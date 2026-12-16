@@ -51,3 +51,12 @@ Dalla panoramica reale selezionare il nome dell’host oppure aprire **Infrastru
 L’agent Linux legge le interfacce locali, i contatori di rete, le informazioni di sistema e l’uso della partizione radice. Per Docker interroga con GET il socket Unix `/var/run/docker.sock`. L’accesso al socket è privilegiato anche quando il client esegue solo letture. Il server non monta il socket. Sono esclusi variabili d’ambiente, comandi, log degli healthcheck e label diverse da progetto e servizio Compose. Le ispezioni comprendono percorsi dei mount e indirizzi di rete.
 
 Se la lista Docker non è leggibile, Pilot segnala l’indisponibilità e conserva l’ultimo elenco valido con la sua data. Una risposta valida vuota invece svuota l’elenco. Le statistiche e le ispezioni individuali sono facoltative. Il limite corrente è di 3 MiB per l’inventario Docker filtrato. L’agent non esegue comandi di gestione.
+
+## Piani e job
+
+Sul server reale aprire **Operazioni → Piani e job**, scegliere un host online e premere **Prepara piano**. La prima operazione disponibile, `host.inventory.check`, confronta l’identità dell’agent, l’indirizzo e le interfacce con un campione ricevuto dopo la conferma. La verifica registra l’esito in Pilot senza impartire comandi all’host.
+
+- Il piano è immutabile e scade dopo dieci minuti. Prepararne uno nuovo se cambia lo stato di partenza. La conferma richiede la versione completa del piano e una sessione amministrativa valida.
+- Pilot accoda un solo job River per piano e consente una sola verifica attiva per host. Il job continua anche chiudendo il browser. Un piano in attesa può essere annullato, così come un job fino alla registrazione della verifica.
+- Il worker attende fino a 25 secondi per tentativo, con tre tentativi al massimo. Dopo un’interruzione controlla prima se l’esito è già registrato. La cronologia mostra l’autore e l’avanzamento delle ultime 50 operazioni dell’utente.
+- Il server applica le migrazioni River all’avvio dopo le migrazioni applicative. River usa lo stesso PostgreSQL e gira nel processo di Pilot. I test di integrazione creano e rimuovono schemi isolati nel database temporaneo.

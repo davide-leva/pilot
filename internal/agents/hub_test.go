@@ -3,42 +3,27 @@ package agents
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net"
-	"os"
 	"testing"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"pilot"
 	pb "pilot/api/proto"
+	"pilot/internal/testdb"
 )
 
 func TestEnrollmentAndHeartbeat(t *testing.T) {
-	url := os.Getenv("PILOT_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("requires temporary PostgreSQL")
-	}
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	db, err := sql.Open("pgx", url)
-	check(err)
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec("CREATE TEMP TABLE anchor(id int); SET search_path TO pg_temp")
-	check(err)
-	goose.SetBaseFS(pilot.Assets)
-	check(goose.SetDialect("postgres"))
-	check(goose.Up(db, "migrations"))
+	db := testdb.Open(t)
+	var err error
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	path := t.TempDir() + "/ca.json"

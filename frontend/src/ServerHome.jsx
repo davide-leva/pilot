@@ -192,6 +192,11 @@ function AgentList() {
                 {new Date(row.last_seen).toLocaleString('it-IT')}
               </p>
             )}
+            {row.capabilities.includes('inventory.v1') && (
+              <a className="host-link" href={'#/operations/' + row.host_id}>
+                Verifica inventario
+              </a>
+            )}
           </article>
         ))
       )}

@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net/http"
 	"pilot/internal/agents"
+	"pilot/internal/operations"
 	"strings"
 	"time"
 
@@ -40,7 +41,7 @@ type api struct {
 	slots chan struct{}
 }
 
-func Router(db *sql.DB, web fs.FS, hub *agents.Hub) http.Handler {
+func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine) http.Handler {
 	a := api{db, make(chan struct{}, 2)}
 	r := chi.NewRouter()
 	r.Route("/api", func(r chi.Router) {
@@ -62,6 +63,9 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub) http.Handler {
 		})
 		r.Post("/login", a.login)
 		a.inventory(r)
+		if engine != nil {
+			a.operations(r, engine)
+		}
 		r.Get("/session", a.session)
 		if hub != nil {
 			r.Get("/agents", a.authorized(func(w http.ResponseWriter, r *http.Request) {
@@ -174,15 +178,16 @@ func (a api) authorized(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		digest := sha256.Sum256([]byte(token))
-		var valid bool
-		if err := a.db.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now())", digest[:]).Scan(&valid); err != nil {
+		var user int64
+		err := a.db.QueryRowContext(r.Context(), "SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at>now()", digest[:]).Scan(&user)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			unavailable(w)
 			return
 		}
-		if !valid {
+		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 401, "Sessione scaduta")
 			return
 		}
-		next(w, r)
+		next(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
 	}
 }
