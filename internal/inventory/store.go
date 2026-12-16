@@ -25,7 +25,7 @@ func metrics(s *pb.Snapshot) (string, object) {
 	address := ""
 	best := 0
 	for _, p := range s.Interfaces {
-		ports = append(ports, object{"name": p.Name, "physical": p.Physical, "addrs": append([]string{}, p.Addresses...), "mtu": p.Mtu, "hardware_addr": p.HardwareAddr, "link_up": p.LinkUp})
+		ports = append(ports, object{"name": p.Name, "category": p.Category, "technology": p.Technology, "routes": append([]string{}, p.Routes...), "physical": p.Physical, "addrs": append([]string{}, p.Addresses...), "mtu": p.Mtu, "hardware_addr": p.HardwareAddr, "link_up": p.LinkUp})
 		counters = append(counters, object{"name": p.Name, "bytes_recv": p.Received, "bytes_sent": p.Sent})
 		for _, raw := range p.Addresses {
 			prefix, err := netip.ParsePrefix(raw)

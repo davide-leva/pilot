@@ -396,6 +396,9 @@ type NetworkInterface struct {
 	Mtu           int32                  `protobuf:"varint,7,opt,name=mtu,proto3" json:"mtu,omitempty"`
 	Received      uint64                 `protobuf:"varint,8,opt,name=received,proto3" json:"received,omitempty"`
 	Sent          uint64                 `protobuf:"varint,9,opt,name=sent,proto3" json:"sent,omitempty"`
+	Category      string                 `protobuf:"bytes,10,opt,name=category,proto3" json:"category,omitempty"`
+	Technology    string                 `protobuf:"bytes,11,opt,name=technology,proto3" json:"technology,omitempty"`
+	Routes        []string               `protobuf:"bytes,12,rep,name=routes,proto3" json:"routes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -491,6 +494,27 @@ func (x *NetworkInterface) GetSent() uint64 {
 		return x.Sent
 	}
 	return 0
+}
+
+func (x *NetworkInterface) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *NetworkInterface) GetTechnology() string {
+	if x != nil {
+		return x.Technology
+	}
+	return ""
+}
+
+func (x *NetworkInterface) GetRoutes() []string {
+	if x != nil {
+		return x.Routes
+	}
+	return nil
 }
 
 type DockerEnvironment struct {
@@ -659,7 +683,7 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"cpuPercent\x88\x01\x01\x12*\n" +
 	"\x06memory\x18\v \x01(\v2\x12.pilot.v1.CapacityR\x06memory\x12&\n" +
 	"\x04root\x18\f \x01(\v2\x12.pilot.v1.CapacityR\x04rootB\x0e\n" +
-	"\f_cpu_percent\"\xfb\x01\n" +
+	"\f_cpu_percent\"\xcf\x02\n" +
 	"\x10NetworkInterface\x12\x19\n" +
 	"\blocal_id\x18\x01 \x01(\tR\alocalId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
@@ -669,7 +693,13 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\rhardware_addr\x18\x06 \x01(\tR\fhardwareAddr\x12\x10\n" +
 	"\x03mtu\x18\a \x01(\x05R\x03mtu\x12\x1a\n" +
 	"\breceived\x18\b \x01(\x04R\breceived\x12\x12\n" +
-	"\x04sent\x18\t \x01(\x04R\x04sent\"\x89\x01\n" +
+	"\x04sent\x18\t \x01(\x04R\x04sent\x12\x1a\n" +
+	"\bcategory\x18\n" +
+	" \x01(\tR\bcategory\x12\x1e\n" +
+	"\n" +
+	"technology\x18\v \x01(\tR\n" +
+	"technology\x12\x16\n" +
+	"\x06routes\x18\f \x03(\tR\x06routes\"\x89\x01\n" +
 	"\x11DockerEnvironment\x12\x1c\n" +
 	"\tavailable\x18\x03 \x01(\bR\tavailable\x12'\n" +
 	"\x0fcontainers_json\x18\x04 \x01(\fR\x0econtainersJson\x12\x19\n" +

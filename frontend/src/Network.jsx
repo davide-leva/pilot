@@ -20,6 +20,13 @@ import { NetworkTools, Tabs } from './NetworkTools'
 import { SharedNetworks } from './Management'
 import { NetworkFilter } from './NetworkFilter'
 import { networkViews, filterGraph } from './subnets'
+import {
+  defaults,
+  discoveredPorts,
+  discoveredViews,
+  visibleTopology,
+} from './discovery'
+import { DiscoveryFilter } from './DiscoveryFilter'
 import { topology } from './network'
 import { bytes, percent } from './dockerData'
 import { Artwork } from './Artwork'
@@ -87,19 +94,45 @@ function Details({ item, select, unavailable, views, active, choose }) {
           <h3>Reti dell’host · {views.length}</h3>
           {views.map((v) => (
             <button
-              key={v.cidr}
+              key={v.key}
               className="membership"
               aria-pressed={active === v}
-              onClick={() => choose(v.cidr)}
+              onClick={() => choose(v.key)}
             >
               <Network />
               <span>
                 {v.name}
                 <code>{v.members.get(item.id).join(', ')}</code>
+                {v.tunnel && (
+                  <small>
+                    {v.port.technology} ·{' '}
+                    {v.port.link_up
+                      ? 'Interfaccia attiva'
+                      : 'Interfaccia inattiva'}
+                  </small>
+                )}
               </span>
               <ChevronRight />
             </button>
           ))}
+          {views
+            .filter(
+              (v) =>
+                v.tunnel &&
+                v.port.host === item.id &&
+                (!active || active === v),
+            )
+            .map((v) => (
+              <details className="vpn-routes" key={v.key} open={active === v}>
+                <summary>
+                  {v.name} · Rotte {v.family === 'ipv4' ? 'IPv4' : 'IPv6'} (
+                  {v.routes.length})
+                </summary>
+                {v.routes.map((route) => (
+                  <code key={route}>{route}</code>
+                ))}
+              </details>
+            ))}
         </section>
       )}
       {item.envs.map((env) => {
@@ -413,15 +446,31 @@ export function NetworkPage({
     () => topology(data.network || [], data.docker, data.services),
     [data],
   )
+  const filterKey = 'pilot.network.filters.v1'
+  const [filters, setFilters] = useState(() => ({
+    ...defaults,
+    ...JSON.parse(localStorage.getItem(filterKey) || '{}'),
+  }))
+  const ports = useMemo(
+    () => discoveredPorts(full, data.interfaces, filters),
+    [full, data.interfaces, filters],
+  )
   const views = useMemo(
     () =>
-      networkViews(full, data.interfaces, manual).map((v) =>
-        demo && !v.manual && demoNames[v.cidr]
-          ? { ...v, name: demoNames[v.cidr] }
-          : v,
-      ),
-    [full, data.interfaces, manual],
+      demo
+        ? networkViews(full, data.interfaces, manual).map((v) => ({
+            ...v,
+            key: v.cidr,
+            name: (!v.manual && demoNames[v.cidr]) || v.name,
+          }))
+        : discoveredViews(ports, manual, filters),
+    [full, data.interfaces, manual, ports, filters],
   )
+  function apply(next) {
+    localStorage.setItem(filterKey, JSON.stringify(next))
+    setFilters(next)
+    setSubnet('')
+  }
   const tab =
     ['interfaces', 'traffic'].includes(section) ||
     (demo && section === 'shared')
@@ -431,29 +480,39 @@ export function NetworkPage({
     location.hash = next === 'map' ? '/network' : '/network/' + next
   }
   const active =
-    views.find((v) => v.cidr === subnet) ||
+    views.find((v) => v.key === subnet) ||
     (['interfaces', 'traffic'].includes(tab) ? views[0] : undefined)
   function changeTab(next) {
     if (!active && !['map', 'shared'].includes(next) && views.length)
-      setSubnet(views[0].cidr)
+      setSubnet(views[0].key)
     setTab(next)
   }
-  const graph = useMemo(() => filterGraph(full, active), [full, active])
+  const graph = useMemo(
+    () =>
+      active || demo ? filterGraph(full, active) : visibleTopology(full, views),
+    [full, active, views],
+  )
   function choose(cidr) {
     if (!cidr) setTab('map')
-    const next = views.find((v) => v.cidr === cidr)
+    const next = views.find((v) => v.key === cidr)
     if (current && (!next || next.members.has(current.id))) select(current.id)
     else select(undefined)
     setSubnet(cidr)
   }
   function update(view, entry) {
-    if (!view && views.some((v) => v.cidr === entry.cidr))
+    if (demo && !view && views.some((v) => v.cidr === entry.cidr))
       throw Error('Rete già presente. Selezionala e usa Personalizza rete.')
-    const next = manual.filter((v) => v.cidr !== view?.cidr)
-    if (entry) next.push(entry)
+    const next = manual.filter((v) => v !== view?.manual)
+    if (entry) {
+      if (!demo) {
+        entry.key = view?.key || crypto.randomUUID()
+        entry.source = view?.port ? 'agent' : 'manual'
+      }
+      next.push(entry)
+    }
     localStorage.setItem(storageKey, JSON.stringify(next))
     setManual(next)
-    setSubnet(entry?.cidr || '')
+    setSubnet(entry?.key || entry?.cidr || '')
   }
   const current =
     graph.nodes.find((n) => n.id === id) ||
@@ -494,6 +553,11 @@ export function NetworkPage({
           nodes={full.nodes}
           choose={choose}
           update={update}
+          filters={
+            !demo && (
+              <DiscoveryFilter ports={ports} filters={filters} apply={apply} />
+            )
+          }
         />
       )}
       {tab === 'shared' ? (
@@ -504,7 +568,7 @@ export function NetworkPage({
         )
       ) : tab !== 'map' ? (
         <NetworkTools
-          key={active?.cidr}
+          key={active?.key}
           tab={tab}
           view={active}
           nodes={full.nodes}
@@ -513,7 +577,7 @@ export function NetworkPage({
       ) : current ? (
         <div className="network-layout">
           <MapPanel
-            key={active?.cidr || 'all'}
+            key={active?.key || 'all'}
             graph={graph}
             current={current}
             select={select}

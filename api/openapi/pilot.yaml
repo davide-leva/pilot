@@ -479,6 +479,16 @@ components:
                         type: boolean
                       link_up:
                         type: boolean
+                      category:
+                        type: string
+                        description: Categoria rilevata dall’agent Linux
+                      technology:
+                        type: string
+                      routes:
+                        type: array
+                        description: Destinazioni unicast associate al tunnel
+                        items:
+                          type: string
                       hardware_addr:
                         type: string
                       mtu:

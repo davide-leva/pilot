@@ -46,8 +46,8 @@ function NetworkDialog({ view, nodes, close, save }) {
       <DialogContent>
         <DialogTitle>{view ? 'Personalizza rete' : 'Nuova rete'}</DialogTitle>
         <DialogDescription>
-          Queste impostazioni della mappa restano in questo browser. Gli host
-          con un indirizzo nella sottorete vengono inclusi automaticamente.
+          Queste impostazioni della mappa restano in questo browser. Puoi
+          associare altri host indicando i loro indirizzi.
         </DialogDescription>
         <form onSubmit={submit} className="subnet-form">
           <label>
@@ -76,7 +76,14 @@ function NetworkDialog({ view, nodes, close, save }) {
               Tipo
               <Picker
                 name="type"
-                defaultValue={view?.manual?.type}
+                defaultValue={
+                  view?.manual?.type ||
+                  (view?.tunnel
+                    ? 'VPN'
+                    : view?.port?.category === 'docker'
+                      ? 'Docker'
+                      : 'LAN')
+                }
                 options={['LAN', 'VLAN', 'VPN', 'Docker', 'VCN', 'WAN'].map(
                   (t) => [t, t],
                 )}
@@ -145,7 +152,14 @@ function NetworkDialog({ view, nodes, close, save }) {
   )
 }
 
-export function NetworkFilter({ views, active, nodes, choose, update }) {
+export function NetworkFilter({
+  views,
+  active,
+  nodes,
+  choose,
+  update,
+  filters,
+}) {
   const [editing, edit] = useState()
   return (
     <div className="subnet-toolbar">
@@ -161,15 +175,23 @@ export function NetworkFilter({ views, active, nodes, choose, update }) {
         </button>
         {views.map((v) => (
           <button
-            key={v.cidr}
+            key={v.key}
             aria-pressed={active === v}
-            onClick={() => choose(v.cidr)}
+            onClick={() => choose(v.key)}
           >
             <Network />
             <span>
               {v.name}
               <small>
-                {v.name !== v.cidr ? v.cidr + ' · ' : ''}
+                {v.port
+                  ? (v.tunnel
+                      ? v.port.technology +
+                        ' · ' +
+                        v.members.get(v.port.host)[0]
+                      : v.port.label + ' · ' + v.port.name) + ' · '
+                  : v.name !== v.cidr
+                    ? v.cidr + ' · '
+                    : ''}
                 {v.members.size} {v.members.size === 1 ? 'nodo' : 'nodi'}
               </small>
             </span>
@@ -177,6 +199,7 @@ export function NetworkFilter({ views, active, nodes, choose, update }) {
         ))}
       </div>
       <div className="line">
+        {filters}
         {active && (
           <Button
             variant="secondary"

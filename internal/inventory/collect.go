@@ -3,7 +3,6 @@ package inventory
 import (
 	"context"
 	"net"
-	"os"
 	"runtime"
 	"time"
 
@@ -36,21 +35,16 @@ func (c *Collector) Collect(ctx context.Context) *pb.Snapshot {
 	}
 	counters, _ := gnet.IOCountersWithContext(ctx, true)
 	ports, _ := net.Interfaces()
-	for _, port := range ports {
-		_, err := os.Stat("/sys/class/net/" + port.Name + "/device")
-		p := &pb.NetworkInterface{LocalId: port.Name, Name: port.Name, Physical: err == nil, LinkUp: port.Flags&net.FlagUp != 0, HardwareAddr: port.HardwareAddr.String(), Mtu: int32(port.MTU)}
-		addrs, _ := port.Addrs()
-		for _, addr := range addrs {
-			p.Addresses = append(p.Addresses, addr.String())
-		}
+	s.Interfaces = networkMetadata(ports)
+	for _, p := range s.Interfaces {
 		for _, c := range counters {
-			if c.Name == port.Name {
+			if c.Name == p.Name {
 				p.Received = c.BytesRecv
 				p.Sent = c.BytesSent
 				break
 			}
 		}
-		s.Interfaces = append(s.Interfaces, p)
+
 	}
 	s.DockerEnvironments = []*pb.DockerEnvironment{c.docker(ctx, "/var/run/docker.sock")}
 	return s

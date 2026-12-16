@@ -79,6 +79,12 @@ Restano separate le [dieci idee future](./IDEAS.md#idee-future). I controlli mir
 
 B01–B03 sono stati provati su un host Linux con più interfacce e uno stack Compose. L’identità dell’host rimane unica e gli ID dei container corrispondono all’elenco Docker. La suite di integrazione usa PostgreSQL temporaneo per verificare inventario vuoto, conservazione dell’ultima lettura, perdita di contatto e filtri dell’ispezione. Le prove nel browser usano il server reale per l’inventario e risposte simulate per gli stati di errore. Vedi le [istruzioni di avvio e i limiti](../README.md#inventario-in-sola-lettura).
 
+## B03.1 · Rilevamento automatico delle reti
+
+- [x] Classificare le interfacce Linux e separare indirizzi locali e rotte dei tunnel.
+- [x] Mostrare automaticamente le reti fisiche e VPN IPv4 con VLAN e bond attivi. Rendere selezionabili IPv6 e adattatori virtuali.
+- [x] Conservare le preferenze nel browser e separare reti con prefissi uguali su host o interfacce differenti.
+
 ## B04 · Motore operativo
 
 - [x] Conferme concorrenti della stessa versione producono un solo job River. La transazione include conferma, evento e accodamento.

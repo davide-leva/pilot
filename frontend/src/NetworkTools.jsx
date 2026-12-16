@@ -34,12 +34,15 @@ function portsOf(node, view, data) {
     node,
     ip,
 
-    port: ports.find((p) =>
-      p.addrs?.some((a) => {
-        const raw = a.split('/')[0]
-        return ipaddr.isValid(raw) && ipaddr.parse(raw).toString() === ip
-      }),
-    ),
+    port:
+      view.port?.host === node.id
+        ? view.port
+        : ports.find((p) =>
+            p.addrs?.some((a) => {
+              const raw = a.split('/')[0]
+              return ipaddr.isValid(raw) && ipaddr.parse(raw).toString() === ip
+            }),
+          ),
   }))
 }
 function Traffic({ ports, updated }) {
@@ -219,11 +222,13 @@ export function NetworkTools({ tab, view, nodes, data }) {
           <code>{ip}</code>
           <span>
             {port?.name || 'Manuale o inventario'}{' '}
-            {port?.physical
-              ? '· Fisica'
-              : port?.physical === false
-                ? '· Virtuale'
-                : ''}
+            {port?.technology
+              ? '· ' + port.technology
+              : port?.physical
+                ? '· Fisica'
+                : port?.physical === false
+                  ? '· Virtuale'
+                  : ''}
           </span>
           <span>{port?.hardware_addr || '—'}</span>
           <span>MTU {port?.mtu || '—'}</span>

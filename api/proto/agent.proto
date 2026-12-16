@@ -49,6 +49,9 @@ message NetworkInterface {
   int32 mtu = 7;
   uint64 received = 8;
   uint64 sent = 9;
+  string category = 10;
+  string technology = 11;
+  repeated string routes = 12;
 }
 message DockerEnvironment {
   bool available = 3;

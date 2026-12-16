@@ -94,7 +94,7 @@ func Stream(parent context.Context, conn *grpc.ClientConn) error {
 	first := true
 	for {
 		watchdog := time.AfterFunc(15*time.Second, cancel)
-		err = stream.Send(&pb.Heartbeat{Version: "0.3.0", Capabilities: []string{"heartbeat.v1", "inventory.v1"}, Snapshot: collector.Collect(ctx)})
+		err = stream.Send(&pb.Heartbeat{Version: "0.3.1", Capabilities: []string{"heartbeat.v1", "inventory.v1", "network.v1"}, Snapshot: collector.Collect(ctx)})
 		if err != nil {
 			watchdog.Stop()
 			return err

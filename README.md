@@ -60,3 +60,11 @@ Sul server reale aprire **Operazioni → Piani e job**, scegliere un host online
 - Pilot accoda un solo job River per piano e consente una sola verifica attiva per host. Il job continua anche chiudendo il browser. Un piano in attesa può essere annullato, così come un job fino alla registrazione della verifica.
 - Il worker attende fino a 25 secondi per tentativo, con tre tentativi al massimo. Dopo un’interruzione controlla prima se l’esito è già registrato. La cronologia mostra l’autore e l’avanzamento delle ultime 50 operazioni dell’utente.
 - Il server applica le migrazioni River all’avvio dopo le migrazioni applicative. River usa lo stesso PostgreSQL e gira nel processo di Pilot. I test di integrazione creano e rimuovono schemi isolati nel database temporaneo.
+
+## Rilevamento automatico delle reti
+
+Nella modalità reale, **Infrastruttura → Rete** mostra automaticamente le reti IPv4 attive su Ethernet, Wi-Fi, VPN, tunnel, VLAN e bond. **Filtri** consente di abilitare IPv6, adattatori inattivi e virtuali, correggere la classificazione di un’interfaccia o nasconderla. Le preferenze valgono per il browser corrente. Le interfacce senza indirizzo rimangono consultabili nella classificazione. Gli indirizzi link-local, multicast e non specificati sono esclusi dalla mappa.
+
+L’agent Linux 0.3.1 legge il tipo di collegamento e le rotte tramite Netlink. Le destinazioni unicast dei tunnel sono mostrate nel dettaglio della rete, separate dagli indirizzi locali. Lo stato attivo indica lo stato dell’interfaccia. La raggiungibilità del peer VPN non viene verificata. I bridge Docker sono riconosciuti tramite tipo e convenzioni di nome. Per un bridge con nome personalizzato si può scegliere la categoria manualmente.
+
+Pilot separa le reti rilevate per host, interfaccia e prefisso. Per le VPN raggruppa gli indirizzi del tunnel per famiglia IP. Gli host che condividono un CIDR rimangono distinti finché non vengono associati esplicitamente con **Personalizza rete**. Le preferenze di visibilità non modificano l’inventario raccolto dall’agent.
