@@ -69,7 +69,6 @@ export default function HostConsole({ host, charts, error }) {
       fontFamily:
         font + ', "SFMono-Regular", Consolas, "Liberation Mono", monospace',
       fontSize: 14,
-      lineHeight: 1.28,
       cursorBlink: true,
       scrollback: 3000,
       theme: {
