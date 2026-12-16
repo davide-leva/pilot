@@ -7,9 +7,11 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	pb "pilot/api/proto"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestDockerReadOnly(t *testing.T) {
@@ -54,5 +56,49 @@ func TestDockerReadOnly(t *testing.T) {
 	}
 	if c.docker(ctx, path+".missing").Available {
 		t.Fatal("missing socket marked available")
+	}
+}
+
+func TestDockerCommandGuard(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "docker.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := member("a", "demo", "bridge")
+	var writes atomic.Int64
+	s := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /containers/json":
+			fmt.Fprintf(w, `[{"Id":"%s","Names":["/demo"],"State":"running","HostConfig":{"NetworkMode":"bridge"}}]`, c.ID)
+		case "GET /containers/" + c.ID + "/json":
+			json.NewEncoder(w).Encode(c.Detail)
+		case "POST /containers/" + c.ID + "/restart":
+			writes.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	})}
+	go s.Serve(l)
+	defer s.Close()
+	cmd := &pb.DockerCommand{Id: c.ID, Operation: "plan", Action: "docker.restart", Mode: c.Mode, Started: "before"}
+	run := func() bool { return Execute(context.Background(), path, cmd).Success }
+	if run() {
+		t.Fatal("expired command")
+	}
+	cmd.Expires = time.Now().Add(time.Minute).Unix()
+	cmd.Started = "changed"
+	if run() {
+		t.Fatal("inventory changed")
+	}
+	cmd.Started = "before"
+	cmd.Action = "docker.remove"
+	if run() {
+		t.Fatal("unapproved command")
+	}
+	cmd.Action = "docker.restart"
+	if !run() || writes.Load() != 1 {
+		t.Fatal("expected exactly one restart")
 	}
 }

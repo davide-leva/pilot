@@ -19,6 +19,8 @@ import {
 } from 'lucide-react'
 import { inspectContainer, demo } from './api'
 import { containerRow, bytes, percent } from './dockerData'
+import { DockerControls } from './DockerControls'
+import { sharedNetworks } from './management'
 import { Fact } from './HostPage'
 import './container.css'
 
@@ -132,11 +134,12 @@ export function ContainerPage({
               )}
             </div>
             <p>{info?.image || row?.image}</p>
-            {demo &&
-              (container?.ports?.some((p) => p.app) ||
-                /^(service|container):/.test(container?.network_mode)) && (
+            {container &&
+              sharedNetworks({ containers: result.rows }).some(
+                (g) => g.owner === container || g.members.includes(container),
+              ) && (
                 <a href="#/network/shared" className="host-link">
-                  Rete condivisa · {container.network_mode}
+                  Rete condivisa · Vedi dipendenze
                 </a>
               )}
           </div>
@@ -146,6 +149,9 @@ export function ContainerPage({
           Aggiorna
         </Button>
       </div>
+      {!demo && container && (
+        <DockerControls host={host} rows={[container]} loading={loading} />
+      )}
       {!current ? (
         <p>Caricamento container…</p>
       ) : result.error ? (

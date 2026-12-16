@@ -17,10 +17,15 @@ const states = {
   obsolete: 'Obsoleto',
   failed: 'Fallito',
 }
+const commands = {
+  'docker.start': 'Avvio',
+  'docker.stop': 'Arresto',
+  'docker.restart': 'Riavvio',
+}
 const active = ['queued', 'running', 'retrying', 'verified']
 const date = (value) => new Date(value).toLocaleString('it-IT')
 
-export function Operations({ initialHost }) {
+export function Operations({ initialHost, planId }) {
   const [hosts, setHosts] = useState([])
   const [selected, select] = useState(initialHost)
   const [rows, setRows] = useState(null)
@@ -37,6 +42,10 @@ export function Operations({ initialHost }) {
         const [nodes, items] = await Promise.all([agents(), operations()])
         if (!live) return
         setHosts(nodes.filter((h) => h.capabilities.includes('inventory.v1')))
+        if (planId)
+          items.sort(
+            (a, b) => Number(b.id === planId) - Number(a.id === planId),
+          )
         setRows(items)
         setLoadError('')
         if (items.some((p) => active.includes(p.state))) delay = 1200
@@ -51,7 +60,7 @@ export function Operations({ initialHost }) {
       live = false
       clearTimeout(timer)
     }
-  }, [version])
+  }, [version, planId])
   async function submit(action) {
     if (busy) return
     setBusy(true)
@@ -74,7 +83,8 @@ export function Operations({ initialHost }) {
         <div>
           <h1>Piani e job</h1>
           <p>
-            Prepara una verifica e controlla il piano prima di autorizzarla.
+            Controlla le destinazioni e gli effetti prima di confermare un
+            piano.
           </p>
         </div>
       </div>
@@ -122,8 +132,14 @@ export function Operations({ initialHost }) {
         const running = active.includes(p.state)
         return (
           <article className="panel plan" key={p.id}>
+            {p.id === planId && (
+              <strong className="server-note">Piano selezionato</strong>
+            )}
             <div className="plan-row">
-              <h2>{p.hostname} · Verifica inventario</h2>
+              <h2>
+                {p.hostname} · {commands[p.action] || 'Verifica inventario'}
+                {p.docker?.stack && ' · ' + p.docker.stack}
+              </h2>
               <Badge
                 tone={
                   p.state === 'completed'
@@ -145,12 +161,44 @@ export function Operations({ initialHost }) {
             <p className="server-note">
               Piano {p.version.slice(0, 8)} · {date(p.created_at)}
               {p.job_id && ' · Job #' + p.job_id}
-              {p.attempt > 0 && ' · Tentativo ' + p.attempt + '/3'}
+              {p.attempt > 0 &&
+                ' · Tentativo ' + p.attempt + (p.docker ? '' : '/3')}
             </p>
+            {p.docker && (
+              <ol>
+                {p.docker.steps.map((step, i) => (
+                  <li className="plan-row" key={step.id}>
+                    <span>
+                      {i + 1}. {step.name} · {step.id.slice(0, 12)}
+                      {step.owner && ' · Rete di ' + step.owner.slice(0, 12)}
+                    </span>
+                    <strong>
+                      {p.results[i] === 'completed'
+                        ? 'Verificato'
+                        : p.results[i] === 'unknown'
+                          ? 'Da verificare'
+                          : p.results[i] === 'failed'
+                            ? 'Fallito'
+                            : running &&
+                                p.dispatched_at &&
+                                i === p.results.length
+                              ? 'In corso'
+                              : planned
+                                ? step.state
+                                : running
+                                  ? 'In attesa'
+                                  : 'Non eseguito'}
+                    </strong>
+                  </li>
+                ))}
+              </ol>
+            )}
             {planned ? (
               <p>
-                Scade il {date(p.expires_at)}. La conferma avvia la verifica di
-                questo host senza modificare la configurazione.
+                Scade il {date(p.expires_at)}.{' '}
+                {p.docker
+                  ? 'La conferma esegue il comando sui container elencati, in ordine. I servizi potrebbero diventare irraggiungibili.'
+                  : 'La conferma avvia la verifica di questo host senza modificare la configurazione.'}
               </p>
             ) : (
               <p>{p.message}</p>
@@ -158,7 +206,8 @@ export function Operations({ initialHost }) {
             {running && (
               <progress aria-label="Avanzamento" max="100" value={p.progress} />
             )}
-            {(planned || (running && p.state !== 'verified')) && (
+            {(planned ||
+              (running && !p.dispatched_at && p.state !== 'verified')) && (
               <div className="actions">
                 {planned && (
                   <Button

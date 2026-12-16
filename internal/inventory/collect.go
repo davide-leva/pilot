@@ -46,6 +46,20 @@ func (c *Collector) Collect(ctx context.Context) *pb.Snapshot {
 		}
 
 	}
+	s.ListenersAvailable = true
+	for _, protocol := range []string{"tcp", "udp"} {
+		connections, err := gnet.ConnectionsWithoutUidsWithContext(ctx, protocol)
+		if err != nil {
+			s.ListenersAvailable = false
+			break
+		}
+		for _, c := range connections {
+			if c.Laddr.Port == 0 || protocol == "tcp" && c.Status != "LISTEN" || protocol == "udp" && c.Raddr.Port != 0 {
+				continue
+			}
+			s.Listeners = append(s.Listeners, &pb.Listener{Ip: c.Laddr.IP, Port: c.Laddr.Port, Protocol: protocol})
+		}
+	}
 	s.DockerEnvironments = []*pb.DockerEnvironment{c.docker(ctx, "/var/run/docker.sock")}
 	return s
 }

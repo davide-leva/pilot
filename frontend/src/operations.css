@@ -52,3 +52,21 @@
   height: 8px;
   accent-color: var(--blue);
 }
+.docker-controls,
+.server-networks {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.docker-controls {
+  margin-block: 12px;
+}
+.docker-controls small {
+  color: var(--muted);
+}
+.docker-controls .actions {
+  flex-wrap: wrap;
+}
+.server-networks {
+  grid-template-columns: minmax(0, 1fr);
+}

@@ -21,7 +21,7 @@ Aprire [Pilot](http://127.0.0.1:8090). Per modificare il frontend con aggiorname
 - **Demo locale** apre il login del server reale. Il primo utente è `admin`. La password iniziale è il valore di `PILOT_ADMIN_PASSWORD` in `.env`. Cambiare questa variabile dopo l’inizializzazione lascia invariata la password già salvata.
 - **Server reale** riporta alla demo. La scelta vale per la scheda corrente. Il cambio di modalità ricarica la pagina e conserva i dati demo salvati nel browser. Il file HTML offline resta in modalità demo.
 - La sessione dura 12 ore. Esci e il ritorno alla demo richiedono la revoca al server e rimuovono il token locale. Se il server è irraggiungibile il token può restare valido sul server fino alla scadenza.
-- La versione reale B03 mostra gli agent, la rete, gli host e Docker in sola lettura. I dati demo rimangono separati.
+- La versione reale mostra agent, rete, host e Docker e permette di confermare operazioni sui container. I dati demo rimangono separati.
 
 `make up` ricompila frontend e server e aggiorna i container. `docker compose down` ferma il progetto mantenendo il volume PostgreSQL. Il server è pubblicato solo su loopback. Questa configurazione HTTP è destinata allo sviluppo locale.
 
@@ -44,13 +44,13 @@ Il [protocollo v1](api/proto/agent.proto) trasporta anche gli snapshot B03. Gli 
 protoc --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. api/proto/agent.proto
 ```
 
-## Inventario in sola lettura
+## Inventario
 
 Dalla panoramica reale selezionare il nome dell’host oppure aprire **Infrastruttura → Rete** e **Infrastruttura → Docker**. Le viste si aggiornano ogni 15 secondi quando la scheda è visibile. L’agent invia un campione ogni 10 secondi. Il grafico del traffico e la CPU dei container richiedono due letture. Lo storico dell’host copre due ore.
 
 L’agent Linux legge le interfacce locali, i contatori di rete, le informazioni di sistema e l’uso della partizione radice. Per Docker interroga con GET il socket Unix `/var/run/docker.sock`. L’accesso al socket è privilegiato anche quando il client esegue solo letture. Il server non monta il socket. Sono esclusi variabili d’ambiente, comandi, log degli healthcheck e label diverse da progetto e servizio Compose. Le ispezioni comprendono percorsi dei mount e indirizzi di rete.
 
-Se la lista Docker non è leggibile, Pilot segnala l’indisponibilità e conserva l’ultimo elenco valido con la sua data. Una risposta valida vuota invece svuota l’elenco. Le statistiche e le ispezioni individuali sono facoltative. Il limite corrente è di 3 MiB per l’inventario Docker filtrato. L’agent non esegue comandi di gestione.
+Se la lista Docker non è leggibile, Pilot segnala l’indisponibilità e conserva l’ultimo elenco valido con la sua data. Una risposta valida vuota invece svuota l’elenco. Le statistiche e le ispezioni individuali sono facoltative. Il limite corrente è di 3 MiB per l’inventario Docker filtrato.
 
 ## Piani e job
 
@@ -65,7 +65,7 @@ Sul server reale aprire **Operazioni → Piani e job**, scegliere un host online
 
 Nella modalità reale, **Infrastruttura → Rete** mostra automaticamente le reti IPv4 attive su Ethernet, Wi-Fi, VPN, tunnel, VLAN e bond. **Filtri** consente di abilitare IPv6, adattatori inattivi e virtuali, correggere la classificazione di un’interfaccia o nasconderla. Le preferenze valgono per il browser corrente. Le interfacce senza indirizzo rimangono consultabili nella classificazione. Gli indirizzi link-local, multicast e non specificati sono esclusi dalla mappa.
 
-L’agent Linux 0.3.1 legge il tipo di collegamento e le rotte tramite Netlink. Le destinazioni unicast dei tunnel sono mostrate nel dettaglio della rete, separate dagli indirizzi locali. Lo stato attivo indica lo stato dell’interfaccia. La raggiungibilità del peer VPN non viene verificata. I bridge Docker sono riconosciuti tramite tipo e convenzioni di nome. Per un bridge con nome personalizzato si può scegliere la categoria manualmente.
+L’agent Linux dalla versione 0.3.1 legge il tipo di collegamento e le rotte tramite Netlink. Le destinazioni unicast dei tunnel sono mostrate nel dettaglio della rete, separate dagli indirizzi locali. Lo stato attivo indica lo stato dell’interfaccia. La raggiungibilità del peer VPN non viene verificata. I bridge Docker sono riconosciuti tramite tipo e convenzioni di nome. Per un bridge con nome personalizzato si può scegliere la categoria manualmente.
 
 Pilot separa le reti rilevate per host, interfaccia e prefisso. Per le VPN raggruppa gli indirizzi del tunnel per famiglia IP. Gli host che condividono un CIDR rimangono distinti finché non vengono associati esplicitamente con **Personalizza rete**. Le preferenze di visibilità non modificano l’inventario raccolto dall’agent.
 
@@ -80,3 +80,13 @@ B05 registra le associazioni in Pilot. I container in esecuzione restano invaria
 ### Chiave dell’archivio
 
 Al primo avvio il server genera una chiave di 32 byte in `/state/secrets.key` nel volume Docker `agentca`, con permessi 0600. PostgreSQL conserva l’impronta della chiave, i metadati e i valori cifrati con AES-256-GCM. **Conservare una copia protetta della chiave separatamente dal backup di PostgreSQL.** Se la chiave viene persa i valori diventano irrecuperabili. Il server rifiuta l’avvio se un archivio già inizializzato non trova la propria chiave. Non usare `docker compose down -v` per un normale riavvio.
+
+## Comandi Docker e reti condivise
+
+Aggiornare l’agent alla versione 0.6.0 mantenendo il file di identità. L’agent dichiara `docker.control.v1` e riceve i comandi tramite lo stream mTLS. Le operazioni richiedono l’accesso in scrittura al socket Docker locale. Il server non riceve accesso diretto al socket.
+
+Da **Docker** aprire un container o uno stack Compose e scegliere **Avvia**, **Arresta** o **Riavvia**. Controllare i nomi e gli ID in **Operazioni → Piani e job**. La conferma riguarda solo i container elencati. L’avvio include i container creati o arrestati, l’arresto e il riavvio quelli in esecuzione. Il piano agisce sui container esistenti senza ricrearli o applicare secret.
+
+L’annullamento è disponibile fino al primo invio. Pilot controlla nuovamente lo stato prima di ciascun comando e interrompe la sequenza al primo errore. I passi già completati restano applicati. Se manca la risposta entro 45 secondi, controllare lo stato prima di preparare un altro piano. Il comando inviato non viene ripetuto automaticamente.
+
+**Rete → Reti condivise** mostra il proprietario del namespace, gli utilizzatori anche di altri stack, le pubblicazioni e i socket dell’host. Un bridge comune non crea questa dipendenza. Il riavvio del proprietario richiede prima l’arresto degli utilizzatori. Per un arresto di stack, gli utilizzatori inclusi vengono fermati prima del proprietario. Quelli attivi esterni bloccano l’operazione. Per riattivare il gruppo avviare prima il proprietario e attendere un healthcheck Docker `healthy`. L’healthcheck non costituisce una verifica indipendente del tunnel VPN.

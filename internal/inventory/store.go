@@ -58,7 +58,7 @@ func metrics(s *pb.Snapshot) (string, object) {
 		"identity": object{"arch": s.Arch, "platform": s.Platform, "platform_version": s.PlatformVersion, "kernel_version": s.Kernel, "uptime_seconds": s.Uptime},
 		"cpu":      object{"usage_percent": s.CpuPercent, "logical_count": s.LogicalCount},
 		"memory":   capacity(s.Memory), "disk": object{"filesystems": files},
-		"network": object{"interfaces": ports, "io": counters},
+		"network": object{"interfaces": ports, "io": counters, "listeners": s.Listeners, "listeners_available": s.ListenersAvailable},
 	}
 }
 

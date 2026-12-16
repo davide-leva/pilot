@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"pilot/internal/inventory"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -114,8 +115,11 @@ type Plan struct {
 }
 
 func (e *Engine) Prepare(ctx context.Context, user, host int64, action string) (Plan, error) {
+	return e.PrepareTarget(ctx, user, host, action, Target{})
+}
+func (e *Engine) PrepareTarget(ctx context.Context, user, host int64, action string, target Target) (Plan, error) {
 	var p Plan
-	if action != CheckHost {
+	if action == CheckHost && target != (Target{}) || action != CheckHost && (!inventory.DockerAction(action) || (target.Container == "") == (target.Stack == "")) {
 		return p, ErrForbidden
 	}
 	tx, err := e.db.BeginTx(ctx, nil)
@@ -129,6 +133,12 @@ func (e *Engine) Prepare(ctx context.Context, user, host int64, action string) (
 	base, err := snapshot(ctx, tx, host)
 	if err != nil {
 		return p, err
+	}
+	if action != CheckHost {
+		base, err = dockerBaseline(ctx, tx, host, action, target, base)
+		if err != nil {
+			return p, err
+		}
 	}
 	p.ID = rand.Text()
 	p.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%d:%s", p.ID, action, host, base))))
@@ -154,9 +164,10 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 	}
 	var host int64
 	var base []byte
-	var expired bool
-	err = tx.QueryRowContext(ctx, `SELECT id,version,state,job_id,host_id,baseline,expires_at<=now()
- FROM operations WHERE id=$1 AND owner_id=$2 FOR UPDATE`, id, user).Scan(&p.ID, &p.Version, &p.State, &p.Job, &host, &base, &expired)
+	var expired, dispatched bool
+	var action string
+	err = tx.QueryRowContext(ctx, `SELECT id,version,state,job_id,host_id,baseline,expires_at<=now(),action,dispatched_at IS NOT NULL
+ FROM operations WHERE id=$1 AND owner_id=$2 FOR UPDATE`, id, user).Scan(&p.ID, &p.Version, &p.State, &p.Job, &host, &base, &expired, &action, &dispatched)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrMissing
 	}
@@ -167,6 +178,9 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 		return p, ErrConflict
 	}
 	if cancel {
+		if dispatched {
+			return p, ErrConflict
+		}
 		switch p.State {
 		case "cancelled":
 			return p, nil
@@ -195,6 +209,16 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 	current, err := snapshot(ctx, tx, host)
 	if err != nil && !errors.Is(err, ErrOffline) {
 		return p, err
+	}
+	if err == nil && action != CheckHost {
+		var old struct{ Docker Target }
+		if json.Unmarshal(base, &old) != nil {
+			return p, ErrConflict
+		}
+		current, err = dockerBaseline(ctx, tx, host, action, old.Docker, current)
+		if err != nil && !errors.Is(err, ErrDocker) && !errors.Is(err, inventory.ErrHealth) && !errors.Is(err, inventory.ErrDependency) && !errors.Is(err, inventory.ErrTarget) {
+			return p, err
+		}
 	}
 	if expired || string(current) != string(base) {
 		p.State = "obsolete"
@@ -236,7 +260,7 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 func (e *Engine) List(ctx context.Context, user int64) (json.RawMessage, error) {
 	var data json.RawMessage
 	err := e.db.QueryRowContext(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (
- SELECT o.id,o.action,o.version,o.state,o.created_at,o.expires_at,o.confirmed_at,o.progress,o.message,o.attempt,o.job_id,o.host_id,o.verified_at,
+ SELECT o.id,o.action,o.baseline->'docker' AS docker,o.results,o.dispatched_at,o.version,o.state,o.created_at,o.expires_at,o.confirmed_at,o.progress,o.message,o.attempt,o.job_id,o.host_id,o.verified_at,
  o.baseline->>'hostname' hostname,o.baseline->>'address' address,o.baseline->>'version' agent_version,
  jsonb_array_length(o.baseline->'interfaces') interfaces,
  (SELECT json_agg(ev ORDER BY ev.id) FROM operation_events ev WHERE ev.operation_id=o.id) events

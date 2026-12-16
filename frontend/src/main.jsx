@@ -336,6 +336,7 @@ function route() {
   return {
     page,
     tab: page === 'resources' ? id : detail,
+    planId: page === 'operations' ? id : null,
     deploymentPath:
       page === 'deployment' ? { projectId: id, section: container } : null,
     resourceQuery:
@@ -376,6 +377,7 @@ function App() {
     {
       page,
       tab,
+      planId,
       deploymentPath,
       hostId,
       container,
@@ -515,7 +517,7 @@ function App() {
       ) : !demo && page === 'deployment' && tab === 'secrets' ? (
         <ServerSecrets />
       ) : !demo && page === 'operations' ? (
-        <Operations key={tab} initialHost={tab} />
+        <Operations key={planId || tab} initialHost={tab} planId={planId} />
       ) : !demo && !realInventory ? (
         <ServerHome />
       ) : (
@@ -556,7 +558,7 @@ function App() {
                       : page === 'docker'
                         ? demo
                           ? 'Seleziona un host per gestire container e stack Compose.'
-                          : 'Inventario in sola lettura di container e stack Compose.'
+                          : 'Prepara e conferma operazioni su container e stack Compose.'
                         : page === 'network'
                           ? tab === 'shared'
                             ? 'Gestisci le porte e le dipendenze dei container che condividono la rete.'
@@ -583,7 +585,7 @@ function App() {
                   )}
                 </div>
               </div>
-              {demo && page === 'docker' && !container && (
+              {page === 'docker' && !container && (
                 <a href="#/network/shared" className="host-link audit-link">
                   <Network />
                   Reti condivise

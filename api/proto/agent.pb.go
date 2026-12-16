@@ -146,6 +146,7 @@ type Heartbeat struct {
 	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
 	Capabilities  []string               `protobuf:"bytes,2,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	Snapshot      *Snapshot              `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	Result        *DockerResult          `protobuf:"bytes,4,opt,name=result,proto3" json:"result,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -201,10 +202,18 @@ func (x *Heartbeat) GetSnapshot() *Snapshot {
 	return nil
 }
 
+func (x *Heartbeat) GetResult() *DockerResult {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
 type Receipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	HostId        int64                  `protobuf:"varint,1,opt,name=host_id,json=hostId,proto3" json:"host_id,omitempty"`
 	AgentId       string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Command       *DockerCommand         `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -253,6 +262,225 @@ func (x *Receipt) GetAgentId() string {
 	return ""
 }
 
+func (x *Receipt) GetCommand() *DockerCommand {
+	if x != nil {
+		return x.Command
+	}
+	return nil
+}
+
+type DockerCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Operation     string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Action        string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
+	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	Started       string                 `protobuf:"bytes,4,opt,name=started,proto3" json:"started,omitempty"`
+	Mode          string                 `protobuf:"bytes,5,opt,name=mode,proto3" json:"mode,omitempty"`
+	Owner         string                 `protobuf:"bytes,6,opt,name=owner,proto3" json:"owner,omitempty"`
+	Expires       int64                  `protobuf:"varint,7,opt,name=expires,proto3" json:"expires,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DockerCommand) Reset() {
+	*x = DockerCommand{}
+	mi := &file_api_proto_agent_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DockerCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DockerCommand) ProtoMessage() {}
+
+func (x *DockerCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DockerCommand.ProtoReflect.Descriptor instead.
+func (*DockerCommand) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *DockerCommand) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *DockerCommand) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *DockerCommand) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DockerCommand) GetStarted() string {
+	if x != nil {
+		return x.Started
+	}
+	return ""
+}
+
+func (x *DockerCommand) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+func (x *DockerCommand) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *DockerCommand) GetExpires() int64 {
+	if x != nil {
+		return x.Expires
+	}
+	return 0
+}
+
+type DockerResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Operation     string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	Success       bool                   `protobuf:"varint,3,opt,name=success,proto3" json:"success,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DockerResult) Reset() {
+	*x = DockerResult{}
+	mi := &file_api_proto_agent_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DockerResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DockerResult) ProtoMessage() {}
+
+func (x *DockerResult) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DockerResult.ProtoReflect.Descriptor instead.
+func (*DockerResult) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DockerResult) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *DockerResult) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DockerResult) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
+type Listener struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ip            string                 `protobuf:"bytes,1,opt,name=ip,proto3" json:"ip,omitempty"`
+	Port          uint32                 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	Protocol      string                 `protobuf:"bytes,3,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Listener) Reset() {
+	*x = Listener{}
+	mi := &file_api_proto_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Listener) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Listener) ProtoMessage() {}
+
+func (x *Listener) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Listener.ProtoReflect.Descriptor instead.
+func (*Listener) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Listener) GetIp() string {
+	if x != nil {
+		return x.Ip
+	}
+	return ""
+}
+
+func (x *Listener) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *Listener) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
 type Snapshot struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	CollectedUnixMs    int64                  `protobuf:"varint,1,opt,name=collected_unix_ms,json=collectedUnixMs,proto3" json:"collected_unix_ms,omitempty"`
@@ -267,13 +495,15 @@ type Snapshot struct {
 	CpuPercent         *float64               `protobuf:"fixed64,10,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
 	Memory             *Capacity              `protobuf:"bytes,11,opt,name=memory,proto3" json:"memory,omitempty"`
 	Root               *Capacity              `protobuf:"bytes,12,opt,name=root,proto3" json:"root,omitempty"`
+	Listeners          []*Listener            `protobuf:"bytes,13,rep,name=listeners,proto3" json:"listeners,omitempty"`
+	ListenersAvailable bool                   `protobuf:"varint,14,opt,name=listeners_available,json=listenersAvailable,proto3" json:"listeners_available,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Snapshot) Reset() {
 	*x = Snapshot{}
-	mi := &file_api_proto_agent_proto_msgTypes[4]
+	mi := &file_api_proto_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -285,7 +515,7 @@ func (x *Snapshot) String() string {
 func (*Snapshot) ProtoMessage() {}
 
 func (x *Snapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_agent_proto_msgTypes[4]
+	mi := &file_api_proto_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -298,7 +528,7 @@ func (x *Snapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Snapshot.ProtoReflect.Descriptor instead.
 func (*Snapshot) Descriptor() ([]byte, []int) {
-	return file_api_proto_agent_proto_rawDescGZIP(), []int{4}
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Snapshot) GetCollectedUnixMs() int64 {
@@ -385,6 +615,20 @@ func (x *Snapshot) GetRoot() *Capacity {
 	return nil
 }
 
+func (x *Snapshot) GetListeners() []*Listener {
+	if x != nil {
+		return x.Listeners
+	}
+	return nil
+}
+
+func (x *Snapshot) GetListenersAvailable() bool {
+	if x != nil {
+		return x.ListenersAvailable
+	}
+	return false
+}
+
 type NetworkInterface struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	LocalId       string                 `protobuf:"bytes,1,opt,name=local_id,json=localId,proto3" json:"local_id,omitempty"`
@@ -405,7 +649,7 @@ type NetworkInterface struct {
 
 func (x *NetworkInterface) Reset() {
 	*x = NetworkInterface{}
-	mi := &file_api_proto_agent_proto_msgTypes[5]
+	mi := &file_api_proto_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +661,7 @@ func (x *NetworkInterface) String() string {
 func (*NetworkInterface) ProtoMessage() {}
 
 func (x *NetworkInterface) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_agent_proto_msgTypes[5]
+	mi := &file_api_proto_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +674,7 @@ func (x *NetworkInterface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkInterface.ProtoReflect.Descriptor instead.
 func (*NetworkInterface) Descriptor() ([]byte, []int) {
-	return file_api_proto_agent_proto_rawDescGZIP(), []int{5}
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *NetworkInterface) GetLocalId() string {
@@ -530,7 +774,7 @@ type DockerEnvironment struct {
 
 func (x *DockerEnvironment) Reset() {
 	*x = DockerEnvironment{}
-	mi := &file_api_proto_agent_proto_msgTypes[6]
+	mi := &file_api_proto_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -542,7 +786,7 @@ func (x *DockerEnvironment) String() string {
 func (*DockerEnvironment) ProtoMessage() {}
 
 func (x *DockerEnvironment) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_agent_proto_msgTypes[6]
+	mi := &file_api_proto_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -555,7 +799,7 @@ func (x *DockerEnvironment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DockerEnvironment.ProtoReflect.Descriptor instead.
 func (*DockerEnvironment) Descriptor() ([]byte, []int) {
-	return file_api_proto_agent_proto_rawDescGZIP(), []int{6}
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DockerEnvironment) GetAvailable() bool {
@@ -597,7 +841,7 @@ type Capacity struct {
 
 func (x *Capacity) Reset() {
 	*x = Capacity{}
-	mi := &file_api_proto_agent_proto_msgTypes[7]
+	mi := &file_api_proto_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -609,7 +853,7 @@ func (x *Capacity) String() string {
 func (*Capacity) ProtoMessage() {}
 
 func (x *Capacity) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_agent_proto_msgTypes[7]
+	mi := &file_api_proto_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -622,7 +866,7 @@ func (x *Capacity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Capacity.ProtoReflect.Descriptor instead.
 func (*Capacity) Descriptor() ([]byte, []int) {
-	return file_api_proto_agent_proto_rawDescGZIP(), []int{7}
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Capacity) GetTotal() uint64 {
@@ -658,14 +902,32 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\bIdentity\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\x03R\x06hostId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12'\n" +
-	"\x0fcertificate_der\x18\x03 \x01(\fR\x0ecertificateDer\"y\n" +
+	"\x0fcertificate_der\x18\x03 \x01(\fR\x0ecertificateDer\"\xa9\x01\n" +
 	"\tHeartbeat\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\"\n" +
 	"\fcapabilities\x18\x02 \x03(\tR\fcapabilities\x12.\n" +
-	"\bsnapshot\x18\x03 \x01(\v2\x12.pilot.v1.SnapshotR\bsnapshot\"=\n" +
+	"\bsnapshot\x18\x03 \x01(\v2\x12.pilot.v1.SnapshotR\bsnapshot\x12.\n" +
+	"\x06result\x18\x04 \x01(\v2\x16.pilot.v1.DockerResultR\x06result\"p\n" +
 	"\aReceipt\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\x03R\x06hostId\x12\x19\n" +
-	"\bagent_id\x18\x02 \x01(\tR\aagentId\"\xfa\x03\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\x121\n" +
+	"\acommand\x18\x03 \x01(\v2\x17.pilot.v1.DockerCommandR\acommand\"\xb3\x01\n" +
+	"\rDockerCommand\x12\x1c\n" +
+	"\toperation\x18\x01 \x01(\tR\toperation\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12\x0e\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\x12\x18\n" +
+	"\astarted\x18\x04 \x01(\tR\astarted\x12\x12\n" +
+	"\x04mode\x18\x05 \x01(\tR\x04mode\x12\x14\n" +
+	"\x05owner\x18\x06 \x01(\tR\x05owner\x12\x18\n" +
+	"\aexpires\x18\a \x01(\x03R\aexpires\"V\n" +
+	"\fDockerResult\x12\x1c\n" +
+	"\toperation\x18\x01 \x01(\tR\toperation\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
+	"\asuccess\x18\x03 \x01(\bR\asuccess\"J\n" +
+	"\bListener\x12\x0e\n" +
+	"\x02ip\x18\x01 \x01(\tR\x02ip\x12\x12\n" +
+	"\x04port\x18\x02 \x01(\rR\x04port\x12\x1a\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xdd\x04\n" +
 	"\bSnapshot\x12*\n" +
 	"\x11collected_unix_ms\x18\x01 \x01(\x03R\x0fcollectedUnixMs\x12:\n" +
 	"\n" +
@@ -682,7 +944,9 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	" \x01(\x01H\x00R\n" +
 	"cpuPercent\x88\x01\x01\x12*\n" +
 	"\x06memory\x18\v \x01(\v2\x12.pilot.v1.CapacityR\x06memory\x12&\n" +
-	"\x04root\x18\f \x01(\v2\x12.pilot.v1.CapacityR\x04rootB\x0e\n" +
+	"\x04root\x18\f \x01(\v2\x12.pilot.v1.CapacityR\x04root\x120\n" +
+	"\tlisteners\x18\r \x03(\v2\x12.pilot.v1.ListenerR\tlisteners\x12/\n" +
+	"\x13listeners_available\x18\x0e \x01(\bR\x12listenersAvailableB\x0e\n" +
 	"\f_cpu_percent\"\xcf\x02\n" +
 	"\x10NetworkInterface\x12\x19\n" +
 	"\blocal_id\x18\x01 \x01(\tR\alocalId\x12\x12\n" +
@@ -727,32 +991,38 @@ func file_api_proto_agent_proto_rawDescGZIP() []byte {
 	return file_api_proto_agent_proto_rawDescData
 }
 
-var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_api_proto_agent_proto_goTypes = []any{
 	(*Registration)(nil),      // 0: pilot.v1.Registration
 	(*Identity)(nil),          // 1: pilot.v1.Identity
 	(*Heartbeat)(nil),         // 2: pilot.v1.Heartbeat
 	(*Receipt)(nil),           // 3: pilot.v1.Receipt
-	(*Snapshot)(nil),          // 4: pilot.v1.Snapshot
-	(*NetworkInterface)(nil),  // 5: pilot.v1.NetworkInterface
-	(*DockerEnvironment)(nil), // 6: pilot.v1.DockerEnvironment
-	(*Capacity)(nil),          // 7: pilot.v1.Capacity
+	(*DockerCommand)(nil),     // 4: pilot.v1.DockerCommand
+	(*DockerResult)(nil),      // 5: pilot.v1.DockerResult
+	(*Listener)(nil),          // 6: pilot.v1.Listener
+	(*Snapshot)(nil),          // 7: pilot.v1.Snapshot
+	(*NetworkInterface)(nil),  // 8: pilot.v1.NetworkInterface
+	(*DockerEnvironment)(nil), // 9: pilot.v1.DockerEnvironment
+	(*Capacity)(nil),          // 10: pilot.v1.Capacity
 }
 var file_api_proto_agent_proto_depIdxs = []int32{
-	4, // 0: pilot.v1.Heartbeat.snapshot:type_name -> pilot.v1.Snapshot
-	5, // 1: pilot.v1.Snapshot.interfaces:type_name -> pilot.v1.NetworkInterface
-	6, // 2: pilot.v1.Snapshot.docker_environments:type_name -> pilot.v1.DockerEnvironment
-	7, // 3: pilot.v1.Snapshot.memory:type_name -> pilot.v1.Capacity
-	7, // 4: pilot.v1.Snapshot.root:type_name -> pilot.v1.Capacity
-	0, // 5: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
-	2, // 6: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
-	1, // 7: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
-	3, // 8: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
-	7, // [7:9] is the sub-list for method output_type
-	5, // [5:7] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	7,  // 0: pilot.v1.Heartbeat.snapshot:type_name -> pilot.v1.Snapshot
+	5,  // 1: pilot.v1.Heartbeat.result:type_name -> pilot.v1.DockerResult
+	4,  // 2: pilot.v1.Receipt.command:type_name -> pilot.v1.DockerCommand
+	8,  // 3: pilot.v1.Snapshot.interfaces:type_name -> pilot.v1.NetworkInterface
+	9,  // 4: pilot.v1.Snapshot.docker_environments:type_name -> pilot.v1.DockerEnvironment
+	10, // 5: pilot.v1.Snapshot.memory:type_name -> pilot.v1.Capacity
+	10, // 6: pilot.v1.Snapshot.root:type_name -> pilot.v1.Capacity
+	6,  // 7: pilot.v1.Snapshot.listeners:type_name -> pilot.v1.Listener
+	0,  // 8: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
+	2,  // 9: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
+	1,  // 10: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
+	3,  // 11: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
+	10, // [10:12] is the sub-list for method output_type
+	8,  // [8:10] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_agent_proto_init() }
@@ -760,14 +1030,14 @@ func file_api_proto_agent_proto_init() {
 	if File_api_proto_agent_proto != nil {
 		return
 	}
-	file_api_proto_agent_proto_msgTypes[4].OneofWrappers = []any{}
+	file_api_proto_agent_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_agent_proto_rawDesc), len(file_api_proto_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

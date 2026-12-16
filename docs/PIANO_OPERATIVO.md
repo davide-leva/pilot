@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. Il prossimo blocco è B06, dedicato alle reti condivise e ai comandi Docker.
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. Il prossimo blocco è B07, dedicato ai log in streaming.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -90,7 +90,7 @@ B01–B03 sono stati provati su un host Linux con più interfacce e uno stack Co
 - [x] Conferme concorrenti della stessa versione producono un solo job River. La transazione include conferma, evento e accodamento.
 - [x] Un secondo piano sullo stesso host rimane in attesa di conferma durante la verifica. Una versione errata, un piano scaduto o una variazione dell’inventario bloccano l’esecuzione.
 - [x] L’esecutore di prova verifica il campione successivo. Il test di ripresa interrompe il flusso tra verifica e completamento e simula una nuova consegna dello stesso job.
-- [x] AvelStudio mostra piano, annullamento, avanzamento ed eventi in **Operazioni → Piani e job**. Le azioni Docker restano previste in B06.
+- [x] AvelStudio mostra piano, annullamento, avanzamento ed eventi in **Operazioni → Piani e job**.
 
 Per ogni blocco successivo, eseguire le prove di accettazione, la suite di test e i controlli del diff prima di creare il relativo commit semantico.
 
@@ -102,3 +102,12 @@ Per ogni blocco successivo, eseguire le prove di accettazione, la suite di test 
 - [x] Collaudare dal browser creazione, associazione, rotazione, scollegamento ed eliminazione. Controllare risposte, audit, log e piani con valori di prova.
 
 Il prossimo deploy dovrà risolvere i riferimenti approvati solo durante l’esecuzione, nel rispetto delle autorizzazioni del progetto B12 e del piano B13.
+
+## B06 · Docker e reti condivise
+
+- [x] Risolvere i riferimenti per servizio Compose, nome e ID. Distinguere le reti bridge dai namespace condivisi e mostrare le dipendenze tra stack.
+- [x] Separare i socket TCP/UDP dell’host dalle porte pubblicate dal proprietario. L’applicazione che risponde rimane da verificare.
+- [x] Preparare e confermare avvio, arresto e riavvio di container e stack. Controllare identità, stato e dipendenze prima dell’invio e verificare ogni esito con un nuovo inventario.
+- [x] Provare il riavvio isolato e l’arresto e avvio di due utilizzatori reali con namespace condiviso. Bloccare il riavvio del proprietario con utilizzatori attivi. Il test usa un proprietario di prova con healthcheck, senza tunnel VPN.
+
+La ricreazione coordinata del proprietario e la verifica specifica del tunnel VPN rientrano in B08.

@@ -16,6 +16,13 @@ type worker struct {
 }
 
 func (w *worker) Work(ctx context.Context, job *river.Job[Args]) error {
+	var docker bool
+	if err := w.engine.db.QueryRowContext(ctx, "SELECT baseline ? 'docker' FROM operations WHERE id=$1 AND job_id=$2", job.Args.ID, job.ID).Scan(&docker); err != nil {
+		return err
+	}
+	if docker {
+		return w.engine.runDocker(ctx, job.Args.ID, job.ID)
+	}
 	return w.run(ctx, job, 25*time.Second)
 }
 func (w *worker) run(ctx context.Context, job *river.Job[Args], timeout time.Duration) error {

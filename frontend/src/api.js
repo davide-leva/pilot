@@ -505,6 +505,12 @@ export const agents = () => request('agents')
 export const inviteAgent = () => request('agents/invitations', 'POST', {})
 
 export const operations = () => request('operations')
+export const prepareDocker = (host_id, action, target) =>
+  request('operations', 'POST', {
+    host_id,
+    action: 'docker.' + action,
+    ...target,
+  })
 export const prepareCheck = (host_id) =>
   request('operations', 'POST', { host_id, action: 'host.inventory.check' })
 export const decidePlan = ({ id, version }, cancel = false) =>

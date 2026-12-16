@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Pilot
-  version: 0.5.0
-  description: Pilot B01–B05. Inventario, operazioni e gestione dei secret.
+  version: 0.6.0
+  description: Pilot B01–B06. Inventario, operazioni Docker e gestione dei secret.
 servers:
 - url: /api
 security:
@@ -291,7 +291,8 @@ paths:
     post:
       tags:
       - B04
-      summary: Prepara una verifica di inventario
+      - B06
+      summary: Prepara una verifica di inventario o un comando Docker
       responses:
         '200':
           description: Esito
@@ -324,6 +325,27 @@ paths:
                   type: string
                   enum:
                   - host.inventory.check
+                  - docker.start
+                  - docker.stop
+                  - docker.restart
+                container:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+                stack:
+                  type: string
+                  minLength: 1
+              oneOf:
+              - properties:
+                  action: {enum: [host.inventory.check]}
+                not:
+                  anyOf:
+                  - required: [container]
+                  - required: [stack]
+              - properties:
+                  action: {enum: [docker.start, docker.stop, docker.restart]}
+                oneOf:
+                - required: [container]
+                - required: [stack]
               required:
               - host_id
               - action
@@ -742,6 +764,17 @@ components:
             network:
               type: object
               properties:
+                listeners_available:
+                  type: boolean
+                listeners:
+                  type: array
+                  nullable: true
+                  items:
+                    type: object
+                    properties:
+                      ip: {type: string}
+                      port: {type: integer}
+                      protocol: {type: string, enum: [tcp, udp]}
                 interfaces:
                   type: array
                   items:
@@ -1029,6 +1062,29 @@ components:
     Operation:
       type: object
       properties:
+        docker:
+          type: object
+          nullable: true
+          properties:
+            container: {type: string}
+            stack: {type: string}
+            steps:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  stack: {type: string}
+                  state: {type: string}
+                  started: {type: string}
+                  mode: {type: string}
+                  owner: {type: string}
+        dispatched_at: {type: string, format: date-time, nullable: true}
+        results:
+          type: array
+          description: Esiti in ordine di esecuzione per i passi del piano Docker.
+          items: {type: string, enum: [completed, failed, unknown]}
         id:
           type: string
         version:

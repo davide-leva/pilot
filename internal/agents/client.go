@@ -91,10 +91,11 @@ func Stream(parent context.Context, conn *grpc.ClientConn) error {
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	var collector inventory.Collector
+	var result *pb.DockerResult
 	first := true
 	for {
 		watchdog := time.AfterFunc(15*time.Second, cancel)
-		err = stream.Send(&pb.Heartbeat{Version: "0.3.1", Capabilities: []string{"heartbeat.v1", "inventory.v1", "network.v1"}, Snapshot: collector.Collect(ctx)})
+		err = stream.Send(&pb.Heartbeat{Result: result, Version: "0.6.0", Capabilities: []string{"heartbeat.v1", "inventory.v1", "network.v1", "docker.control.v1"}, Snapshot: collector.Collect(ctx)})
 		if err != nil {
 			watchdog.Stop()
 			return err
@@ -107,6 +108,11 @@ func Stream(parent context.Context, conn *grpc.ClientConn) error {
 		if first {
 			log.Printf("Connesso a Pilot, host %d", ack.HostId)
 			first = false
+		}
+		result = nil
+		if ack.Command != nil {
+			result = inventory.Execute(ctx, "/var/run/docker.sock", ack.Command)
+			continue
 		}
 		select {
 		case <-ctx.Done():

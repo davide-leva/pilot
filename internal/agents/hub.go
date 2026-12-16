@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"google.golang.org/grpc/status"
 	pb "pilot/api/proto"
 	"pilot/internal/inventory"
+	"pilot/internal/operations"
 )
 
 type Hub struct {
@@ -154,9 +156,16 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 		if err != nil {
 			return unavailable
 		}
+		ack.Command = nil
 		if beat.Snapshot != nil {
 			if err := inventory.Save(ctx, h.db, ack.HostId, beat.Snapshot); err != nil {
 				return status.Error(codes.Internal, "snapshot non salvato")
+			}
+		}
+		if beat.Snapshot != nil && slices.Contains(beat.Capabilities, "docker.control.v1") {
+			ack.Command, err = operations.Exchange(ctx, h.db, ack.HostId, ack.AgentId, beat.Result)
+			if err != nil {
+				return unavailable
 			}
 		}
 		if err = stream.Send(ack); err != nil {

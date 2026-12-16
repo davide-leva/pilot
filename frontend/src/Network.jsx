@@ -17,6 +17,7 @@ import {
 import { scrollMap, zoomAt } from './viewport'
 import { demo } from './api'
 import { NetworkTools, Tabs } from './NetworkTools'
+import { ServerNetworks } from './DockerControls'
 import { SharedNetworks } from './Management'
 import { NetworkFilter } from './NetworkFilter'
 import { networkViews, filterGraph } from './subnets'
@@ -472,8 +473,7 @@ export function NetworkPage({
     setSubnet('')
   }
   const tab =
-    ['interfaces', 'traffic'].includes(section) ||
-    (demo && section === 'shared')
+    ['interfaces', 'traffic'].includes(section) || section === 'shared'
       ? section
       : 'map'
   const setTab = (next) => {
@@ -543,7 +543,7 @@ export function NetworkPage({
           map: 'Topologia',
           interfaces: 'Interfacce',
           traffic: 'Traffico',
-          ...(demo ? { shared: 'Reti condivise' } : {}),
+          shared: 'Reti condivise',
         }}
       />
       {tab !== 'shared' && (
@@ -562,7 +562,11 @@ export function NetworkPage({
       )}
       {tab === 'shared' ? (
         data.docker ? (
-          <SharedNetworks hosts={data.docker} />
+          demo ? (
+            <SharedNetworks hosts={data.docker} />
+          ) : (
+            <ServerNetworks hosts={data.docker} samples={data.interfaces} />
+          )
         ) : (
           !errors.docker && <p>Caricamento…</p>
         )

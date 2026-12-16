@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"pilot/internal/inventory"
 	"pilot/internal/operations"
 )
 
@@ -31,6 +32,7 @@ func (a api) operations(r chi.Router, e *operations.Engine) {
 			var err error
 			if path == "/operations" {
 				var body struct {
+					operations.Target
 					Host   int64  `json:"host_id"`
 					Action string `json:"action"`
 				}
@@ -38,7 +40,7 @@ func (a api) operations(r chi.Router, e *operations.Engine) {
 					fail(w, 400, "Piano non valido")
 					return
 				}
-				p, err = e.Prepare(ctx, user, body.Host, body.Action)
+				p, err = e.PrepareTarget(ctx, user, body.Host, body.Action, body.Target)
 			} else {
 				var body struct {
 					Version string `json:"version"`
@@ -56,7 +58,7 @@ func (a api) operations(r chi.Router, e *operations.Engine) {
 				fail(w, 403, err.Error())
 			case errors.Is(err, operations.ErrMissing):
 				fail(w, 404, err.Error())
-			case errors.Is(err, operations.ErrConflict), errors.Is(err, operations.ErrBusy), errors.Is(err, operations.ErrOffline):
+			case errors.Is(err, inventory.ErrHealth), errors.Is(err, inventory.ErrTarget), errors.Is(err, inventory.ErrDependency), errors.Is(err, operations.ErrDocker), errors.Is(err, operations.ErrConflict), errors.Is(err, operations.ErrBusy), errors.Is(err, operations.ErrOffline):
 				fail(w, 409, err.Error())
 			default:
 				unavailable(w)

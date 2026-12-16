@@ -13,6 +13,7 @@ import { containerAction, demo } from './api'
 import { groupStacks, targets } from './operations'
 import { containerRow, bytes, percent } from './dockerData'
 import { dependencies } from './management'
+import { DockerControls } from './DockerControls'
 import { Confirm } from './Overview'
 
 const actions = {
@@ -149,6 +150,14 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
           ))}
         </div>
         <div className="line">
+          {!demo && (
+            <DockerControls
+              host={host}
+              stack={stack.name}
+              rows={stack.containers}
+              loading={loading}
+            />
+          )}
           {demo &&
             Object.entries(actions).map(([key, [label, Icon]]) => (
               <Button

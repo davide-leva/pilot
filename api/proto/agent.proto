@@ -20,10 +20,31 @@ message Heartbeat {
   string version = 1;
   repeated string capabilities = 2;
   Snapshot snapshot = 3;
+  DockerResult result = 4;
 }
 message Receipt {
   int64 host_id = 1;
   string agent_id = 2;
+  DockerCommand command = 3;
+}
+message DockerCommand {
+  string operation = 1;
+  string action = 2;
+  string id = 3;
+  string started = 4;
+  string mode = 5;
+  string owner = 6;
+  int64 expires = 7;
+}
+message DockerResult {
+  string operation = 1;
+  string id = 2;
+  bool success = 3;
+}
+message Listener {
+  string ip = 1;
+  uint32 port = 2;
+  string protocol = 3;
 }
 message Snapshot {
   int64 collected_unix_ms = 1;
@@ -38,6 +59,8 @@ message Snapshot {
   optional double cpu_percent = 10;
   Capacity memory = 11;
   Capacity root = 12;
+  repeated Listener listeners = 13;
+  bool listeners_available = 14;
 }
 message NetworkInterface {
   string local_id = 1;

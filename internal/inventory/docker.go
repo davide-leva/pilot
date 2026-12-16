@@ -98,12 +98,13 @@ func read(ctx context.Context, c *http.Client, path string, out any) error {
 type Collector struct{ previous map[string]cpuSample }
 
 func (c *Collector) docker(ctx context.Context, socket string) *pb.DockerEnvironment {
+	return c.inspectDocker(ctx, socket, true)
+}
+
+func (c *Collector) inspectDocker(ctx context.Context, socket string, stats bool) *pb.DockerEnvironment {
 	env := &pb.DockerEnvironment{LocalId: "local", Name: "Docker"}
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := dockerClient(socket)
+	defer client.CloseIdleConnections()
 	var items []struct {
 		Id, Image, State string
 		Names            []string
@@ -144,8 +145,11 @@ func (c *Collector) docker(ctx context.Context, socket string) *pb.DockerEnviron
 			var detail Inspection
 			if read(ctx, client, base+"/json", &detail) == nil && detail.Id == row.ID {
 				row.Detail = &detail
+				if row.Mode == "" {
+					row.Mode = detail.HostConfig.NetworkMode
+				}
 			}
-			if row.State != "running" {
+			if !stats || row.State != "running" {
 				return
 			}
 			var v usage
@@ -176,4 +180,12 @@ func (c *Collector) docker(ctx context.Context, socket string) *pb.DockerEnviron
 		env.ContainersJson = data
 	}
 	return env
+}
+
+func dockerClient(socket string) *http.Client {
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}
+
+	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
