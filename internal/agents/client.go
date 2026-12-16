@@ -1,0 +1,117 @@
+package agents
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log"
+	"os"
+	"strings"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	pb "pilot/api/proto"
+	"pilot/internal/inventory"
+)
+
+func Dial(address string, pair KeyPair) (*grpc.ClientConn, error) {
+	ca, err := x509.ParseCertificate(pair.CA)
+	if err != nil {
+		return nil, err
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	cfg := &tls.Config{ServerName: ServerName, MinVersion: tls.VersionTLS13, RootCAs: roots}
+	if pair.DER != nil {
+		cfg.Certificates = []tls.Certificate{pair.TLS()}
+	}
+	return grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(cfg)))
+}
+
+func Enroll(ctx context.Context, address, code, hostname string) (KeyPair, error) {
+	var pair KeyPair
+	root, token, ok := strings.Cut(strings.TrimSpace(code), ".")
+	if !ok || token == "" {
+		return pair, errors.New("codice non valido")
+	}
+	var err error
+	pair.CA, err = base64.RawURLEncoding.DecodeString(root)
+	if err != nil {
+		return pair, err
+	}
+	conn, err := Dial(address, pair)
+	if err != nil {
+		return pair, err
+	}
+	defer conn.Close()
+	_, pair.Key, err = ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return pair, err
+	}
+	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, pair.Key)
+	if err != nil {
+		return pair, err
+	}
+	id, err := pb.NewAgentsClient(conn).Register(ctx, &pb.Registration{Hostname: hostname, Token: token, CsrDer: csr})
+	if err != nil {
+		return pair, err
+	}
+	pair.DER = id.CertificateDer
+	return pair, nil
+}
+
+func Load(path string) (KeyPair, error) {
+	var pair KeyPair
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return pair, err
+	}
+	if err = json.Unmarshal(data, &pair); err != nil {
+		return pair, err
+	}
+	if len(pair.Key) != ed25519.PrivateKeySize || len(pair.DER) == 0 {
+		return pair, errors.New("identità non valida")
+	}
+	return pair, nil
+}
+
+func Stream(parent context.Context, conn *grpc.ClientConn) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	stream, err := pb.NewAgentsClient(conn).Connect(ctx)
+	if err != nil {
+		return err
+	}
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	var collector inventory.Collector
+	first := true
+	for {
+		watchdog := time.AfterFunc(15*time.Second, cancel)
+		err = stream.Send(&pb.Heartbeat{Version: "0.3.0", Capabilities: []string{"heartbeat.v1", "inventory.v1"}, Snapshot: collector.Collect(ctx)})
+		if err != nil {
+			watchdog.Stop()
+			return err
+		}
+		ack, err := stream.Recv()
+		watchdog.Stop()
+		if err != nil {
+			return err
+		}
+		if first {
+			log.Printf("Connesso a Pilot, host %d", ack.HostId)
+			first = false
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
