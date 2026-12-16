@@ -1,0 +1,558 @@
+openapi: 3.0.3
+info:
+  title: Pilot
+  version: 0.3.0
+  description: Pilot B01–B03. Inventario in sola lettura tramite agent autenticati.
+servers:
+- url: /api
+security:
+- session: []
+paths:
+  /health:
+    get:
+      security: []
+      responses:
+        '200':
+          description: Server e database disponibili
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - ok
+        '503':
+          $ref: '#/components/responses/Error'
+  /login:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - username
+              - password
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                  writeOnly: true
+      responses:
+        '200':
+          description: Sessione di 12 ore
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - token
+                - expires_at
+                properties:
+                  token:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /session:
+    get:
+      responses:
+        '200':
+          description: Sessione corrente
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - username
+                - expires_at
+                properties:
+                  username:
+                    type: string
+                  expires_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /logout:
+    post:
+      responses:
+        '204':
+          description: Revoca idempotente
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /network/nodes:
+    get:
+      tags:
+      - B03
+      parameters: []
+      responses:
+        '200':
+          description: Inventario osservato
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Node'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /agents/metrics:
+    get:
+      tags:
+      - B03
+      parameters: []
+      responses:
+        '200':
+          description: Inventario osservato
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Snapshot'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /docker-envs:
+    get:
+      tags:
+      - B03
+      parameters: []
+      responses:
+        '200':
+          description: Inventario osservato
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DockerHost'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /docker-envs/{host}/containers:
+    get:
+      tags:
+      - B03
+      parameters:
+      - in: path
+        name: host
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Inventario osservato
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Container'
+        '404':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        '400':
+          $ref: '#/components/responses/Error'
+  /docker-envs/{host}/containers/{id}:
+    get:
+      tags:
+      - B03
+      parameters:
+      - in: path
+        name: host
+        required: true
+        schema:
+          type: integer
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Inventario osservato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inspection'
+        '404':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        '400':
+          $ref: '#/components/responses/Error'
+  /agents:
+    get:
+      tags:
+      - B02
+      responses:
+        '200':
+          description: Stato degli agent registrati
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Agent'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /agents/invitations:
+    post:
+      tags:
+      - B02
+      responses:
+        '200':
+          description: Codice monouso valido dieci minuti
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /network/nodes/{id}/metrics/history:
+    get:
+      tags:
+      - B03
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Campioni delle ultime due ore in ordine cronologico
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Snapshot'
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+        '400':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+  schemas:
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+      - message
+    Node:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        kind:
+          type: string
+        address:
+          type: string
+          nullable: true
+        online:
+          type: boolean
+        fresh:
+          type: boolean
+        collected_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - name
+      - kind
+      - address
+    Snapshot:
+      type: object
+      properties:
+        node_id:
+          type: integer
+        collected_at:
+          type: string
+          format: date-time
+        metrics:
+          type: object
+          properties:
+            network:
+              type: object
+              properties:
+                interfaces:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      addrs:
+                        type: array
+                        items:
+                          type: string
+                      physical:
+                        type: boolean
+                      link_up:
+                        type: boolean
+                      hardware_addr:
+                        type: string
+                      mtu:
+                        type: integer
+                    required:
+                    - name
+                    - addrs
+                io:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      bytes_recv:
+                        type: integer
+                      bytes_sent:
+                        type: integer
+              required:
+              - interfaces
+            identity:
+              type: object
+            cpu:
+              type: object
+              properties:
+                logical_count:
+                  type: integer
+                usage_percent:
+                  type: number
+                  nullable: true
+            memory:
+              type: object
+              nullable: true
+            disk:
+              type: object
+              properties:
+                filesystems:
+                  type: array
+                  items:
+                    type: object
+          required:
+          - network
+        agent_id:
+          type: string
+        hostname:
+          type: string
+        interval_seconds:
+          type: integer
+      required:
+      - node_id
+      - collected_at
+      - metrics
+    DockerHost:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        ipAddr:
+          type: string
+        stats:
+          type: object
+          properties:
+            reachable:
+              type: boolean
+            num_containers:
+              type: number
+              nullable: true
+            ram_usage:
+              type: number
+              nullable: true
+            ram_total:
+              type: number
+              nullable: true
+            disk_usage:
+              type: number
+              nullable: true
+            disk_total:
+              type: number
+              nullable: true
+            cpu_usage:
+              type: number
+              nullable: true
+          required:
+          - reachable
+        hostNodeId:
+          type: integer
+        online:
+          type: boolean
+        collected_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - name
+      - ipAddr
+      - stats
+    Container:
+      type: object
+      properties:
+        id:
+          type: string
+        names:
+          type: array
+          items:
+            type: string
+        image:
+          type: string
+        state:
+          type: string
+        labels:
+          type: object
+        network_mode:
+          type: string
+        ports:
+          type: array
+          items:
+            type: object
+            properties:
+              ip:
+                type: string
+              type:
+                type: string
+              private_port:
+                type: integer
+              public_port:
+                type: integer
+              published:
+                type: boolean
+        stats:
+          type: object
+          properties:
+            ram_usage:
+              type: integer
+            cpu_usage:
+              type: number
+      required:
+      - id
+      - names
+      - image
+      - state
+    Inspection:
+      type: object
+      properties:
+        Id:
+          type: string
+        Created:
+          type: string
+        State:
+          type: object
+        RestartCount:
+          type: integer
+        Config:
+          type: object
+          properties:
+            Hostname:
+              type: string
+            Image:
+              type: string
+        HostConfig:
+          type: object
+        NetworkSettings:
+          type: object
+        Mounts:
+          type: array
+          items:
+            type: object
+          nullable: true
+      required:
+      - Id
+    Agent:
+      type: object
+      properties:
+        id:
+          type: string
+        host_id:
+          type: integer
+        hostname:
+          type: string
+        version:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        online:
+          type: boolean
+        last_seen:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - host_id
+      - hostname
+      - version
+      - capabilities
+      - online
+      - last_seen
+    Invitation:
+      type: object
+      properties:
+        code:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - code
+      - expires_at
+  responses:
+    Error:
+      description: Errore Pilot
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

@@ -1,0 +1,188 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"pilot/internal/agents"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"golang.org/x/crypto/bcrypt"
+)
+
+func Bootstrap(ctx context.Context, db *sql.DB, password string) error {
+	var exists bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&exists); err != nil || exists {
+		return err
+	}
+	if len(password) < 12 || len(password) > 72 {
+		return errors.New("PILOT_ADMIN_PASSWORD deve contenere da 12 a 72 byte")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "INSERT INTO users(username,password_hash) VALUES ('admin',$1) ON CONFLICT DO NOTHING", string(hash))
+	return err
+}
+
+type api struct {
+	db    *sql.DB
+	slots chan struct{}
+}
+
+func Router(db *sql.DB, web fs.FS, hub *agents.Hub) http.Handler {
+	a := api{db, make(chan struct{}, 2)}
+	r := chi.NewRouter()
+	r.Route("/api", func(r chi.Router) {
+		r.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Content-Type", "application/json")
+				next.ServeHTTP(w, r)
+			})
+		})
+		r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if db.PingContext(ctx) != nil {
+				unavailable(w)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+		})
+		r.Post("/login", a.login)
+		a.inventory(r)
+		r.Get("/session", a.session)
+		if hub != nil {
+			r.Get("/agents", a.authorized(func(w http.ResponseWriter, r *http.Request) {
+				rows, err := hub.List(r.Context())
+				if err != nil {
+					unavailable(w)
+					return
+				}
+				w.Write(rows)
+			}))
+			r.Post("/agents/invitations", a.authorized(func(w http.ResponseWriter, r *http.Request) {
+				inv, err := hub.Invite(r.Context())
+				if err != nil {
+					unavailable(w)
+					return
+				}
+				json.NewEncoder(w).Encode(inv)
+			}))
+		}
+		r.Post("/logout", a.session)
+		r.NotFound(func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Funzione non disponibile") })
+	})
+	r.Handle("/*", http.FileServerFS(web))
+	return r
+}
+
+func fail(w http.ResponseWriter, status int, message string) {
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"message": message})
+}
+func unavailable(w http.ResponseWriter) { fail(w, 503, "Database non disponibile") }
+
+func (a api) login(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Username, Password string }
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || body.Username == "" || body.Password == "" || len(body.Password) > 72 {
+		fail(w, 400, "Controlla nome utente e password")
+		return
+	}
+	select {
+	case a.slots <- struct{}{}:
+		defer func() { <-a.slots }()
+	default:
+		fail(w, 429, "Riprova tra poco")
+		return
+	}
+	ctx := r.Context()
+	var id int64
+	var hash string
+	// B01 has a single administrator. Compare the hash even for an unknown name.
+	if err := a.db.QueryRowContext(ctx, "SELECT id,password_hash FROM users WHERE username='admin'").Scan(&id, &hash); err != nil {
+		unavailable(w)
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)) != nil || body.Username != "admin" {
+		fail(w, 401, "Credenziali non valide")
+		return
+	}
+	token := make([]byte, 32)
+	rand.Read(token)
+	value := base64.RawURLEncoding.EncodeToString(token)
+	digest := sha256.Sum256([]byte(value))
+	if _, err := a.db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at<=now()"); err != nil {
+		unavailable(w)
+		return
+	}
+	var expiry time.Time
+	if err := a.db.QueryRowContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours') RETURNING expires_at", digest[:], id).Scan(&expiry); err != nil {
+		unavailable(w)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{"token": value, "expires_at": expiry})
+}
+
+func (a api) session(w http.ResponseWriter, r *http.Request) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		fail(w, 401, "Accesso richiesto")
+		return
+	}
+	digest := sha256.Sum256([]byte(token))
+	if r.Method == http.MethodPost {
+		if _, err := a.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", digest[:]); err != nil {
+			unavailable(w)
+			return
+		}
+		w.WriteHeader(204)
+		return
+	}
+	var user string
+	var expiry time.Time
+	err := a.db.QueryRowContext(r.Context(), "SELECT username,expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=$1 AND expires_at>now()", digest[:]).Scan(&user, &expiry)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 401, "Sessione scaduta")
+		return
+	}
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry})
+}
+
+func (a api) authorized(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			fail(w, 401, "Accesso richiesto")
+			return
+		}
+		digest := sha256.Sum256([]byte(token))
+		var valid bool
+		if err := a.db.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now())", digest[:]).Scan(&valid); err != nil {
+			unavailable(w)
+			return
+		}
+		if !valid {
+			fail(w, 401, "Sessione scaduta")
+			return
+		}
+		next(w, r)
+	}
+}

@@ -1,0 +1,55 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"pilot/internal/agents"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"pilot"
+	"pilot/internal/server"
+)
+
+func main() {
+	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(12)
+	goose.SetBaseFS(pilot.Assets)
+	if err = goose.SetDialect("postgres"); err != nil {
+		log.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err = goose.UpContext(ctx, db, "migrations"); err != nil {
+		log.Fatal(err)
+	}
+	if err = server.Bootstrap(ctx, db, os.Getenv("PILOT_ADMIN_PASSWORD")); err != nil {
+		log.Fatal(err)
+	}
+	web, err := fs.Sub(pilot.Assets, "frontend/dist")
+	if err != nil {
+		log.Fatal(err)
+	}
+	hub, rpc, err := agents.New(db, "/state/ca.json")
+	if err != nil {
+		log.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", ":8091")
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() { log.Fatal(rpc.Serve(listener)) }()
+	s := http.Server{Addr: ":8090", Handler: server.Router(db, web, hub), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	log.Print("Pilot in ascolto su :8090")
+	log.Fatal(s.ListenAndServe())
+}
