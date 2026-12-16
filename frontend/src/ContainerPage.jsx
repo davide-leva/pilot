@@ -134,6 +134,14 @@ export function ContainerPage({
               )}
             </div>
             <p>{info?.image || row?.image}</p>
+            {!demo && container && (
+              <a
+                className="host-link"
+                href={'#/logs/' + host.hostNodeId + '/' + container.id}
+              >
+                Log del container
+              </a>
+            )}
             {container &&
               sharedNetworks({ containers: result.rows }).some(
                 (g) => g.owner === container || g.members.includes(container),

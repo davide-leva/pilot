@@ -2,8 +2,22 @@ import { Picker } from './Picker'
 import React, { useEffect, useState } from 'react'
 import { Button, Badge, Alert } from '@avel/ui'
 import { Download, RefreshCw, Pause, Play, Search } from 'lucide-react'
-import { list, containers, demo, containerAction, logStream } from './api'
-import { inventory, demoLog, matchesLog, readLogs } from './fleet'
+import {
+  list,
+  containers,
+  demo,
+  containerAction,
+  agents,
+  logStream,
+} from './api'
+import {
+  inventory,
+  demoLog,
+  matchesLog,
+  readLogs,
+  logSources,
+  mergeLogs,
+} from './fleet'
 import { Confirm } from './Overview'
 import './fleet.css'
 
@@ -42,7 +56,7 @@ function Hosts({ rows, value, change }) {
     />
   )
 }
-export function Fleet({ page }) {
+export function Fleet({ page, logKey }) {
   const logs = page === 'logs'
   const [version, reload] = useState(0),
     [snapshot, set] = useState(null)
@@ -50,14 +64,15 @@ export function Fleet({ page }) {
     let active = true
     const errors = []
     async function load() {
-      const [hosts, services] = await Promise.all([
+      const [hosts, services, nodes] = await Promise.all([
         list('docker'),
-        logs
+        logs && demo
           ? list('services').catch((e) => {
               errors.push('Servizi · ' + e.message)
               return []
             })
           : [],
+        logs && !demo ? agents() : [],
       ])
       await Promise.all(
         hosts.map(async (host) => {
@@ -69,7 +84,14 @@ export function Fleet({ page }) {
           }
         }),
       )
-      if (active) set({ rows: inventory(hosts, services), errors })
+      if (active)
+        set({
+          rows:
+            logs && !demo
+              ? logSources(nodes, hosts)
+              : inventory(hosts, services),
+          errors,
+        })
     }
     load().catch((e) => {
       if (active) set({ errors: [e.message] })
@@ -79,7 +101,7 @@ export function Fleet({ page }) {
     }
   }, [version, logs])
   function refresh() {
-    set(null)
+    if (!logs || demo) set(null)
     reload((v) => v + 1)
   }
   return (
@@ -89,7 +111,9 @@ export function Fleet({ page }) {
           <h1>{logs ? 'Log centralizzati' : 'Aggiornamenti Docker'}</h1>
           <p>
             {logs
-              ? 'Consulta i messaggi di container e servizi su tutti gli host.'
+              ? demo
+                ? 'Consulta i messaggi di container e servizi su tutti gli host.'
+                : 'Consulta il journal degli host e i log dei container Docker.'
               : 'Confronta le versioni delle immagini e scegli quali container aggiornare.'}
           </p>
         </div>
@@ -108,7 +132,7 @@ export function Fleet({ page }) {
       ) : (
         snapshot.rows &&
         (logs ? (
-          <Logs rows={snapshot.rows} />
+          <Logs rows={snapshot.rows} logKey={logKey} />
         ) : (
           <Updates rows={snapshot.rows} />
         ))
@@ -296,16 +320,28 @@ function Updates({ rows }) {
 }
 
 const empty = { host: '', container: '', service: '', level: '', query: '' }
-function Logs({ rows }) {
-  const [filters, set] = useState(empty),
+function Logs({ rows, logKey }) {
+  const [filters, set] = useState(() =>
+      logKey
+        ? { ...empty, container: logKey, host: logKey.split(':')[0] }
+        : empty,
+    ),
     [entries, write] = useState([]),
     [paused, pause] = useState(null),
     [error, fail] = useState(''),
-    [connected, connect] = useState(false)
+    [connected, connect] = useState(false),
+    [archive, enableArchive] = useState(false),
+    [tail, setTail] = useState(100),
+    [warning, warn] = useState('')
+  const service = demo ? '' : filters.service
+  const [node, source] = demo
+    ? []
+    : filters.container
+      ? filters.container.split(':')
+      : [filters.host]
   useEffect(() => {
     const controller = new AbortController()
-    const append = (batch) =>
-      write((old) => [...batch.reverse(), ...old].slice(0, 500))
+    const append = (batch) => write((old) => mergeLogs(old, batch))
     if (demo) {
       const running = rows.filter((r) => r.c.state === 'running')
       if (!running.length) return
@@ -323,22 +359,68 @@ function Logs({ rows }) {
       )
       return () => clearInterval(timer)
     }
+    if (!rows.length) return
+    if (source && !rows.some((r) => r.key === node + ':' + source)) {
+      write([])
+      fail(
+        'Sorgente assente dall’inventario. Azzera i filtri o aggiorna la connessione.',
+      )
+      connect(false)
+      return
+    }
+    let retry,
+      delay = 1000
+    write([])
+    connect(false)
+    warn('')
+    fail('')
     async function start() {
       try {
-        const stream = await logStream(controller.signal)
+        const stream = await logStream(
+          controller.signal,
+          node,
+          source,
+          tail,
+          service,
+        )
+        if (controller.signal.aborted) return
+        enableArchive(stream.archive)
         connect(true)
-        await readLogs(stream, rows, append)
-        throw Error('Connessione interrotta. Premi Riconnetti per riprendere.')
-      } catch (e) {
-        if (!controller.signal.aborted) {
-          fail(e.message)
-          connect(false)
-        }
+        fail('')
+        warn('')
+        await readLogs(
+          stream.body,
+          rows,
+          (batch) => {
+            delay = 1000
+            if (!controller.signal.aborted) append(batch)
+          },
+          (event, row) => {
+            if (event.expired) window.dispatchEvent(new Event('expired'))
+            if (event.warning)
+              warn(
+                (row ? row.host.name + ' · ' + row.name + ' · ' : '') +
+                  event.warning,
+              )
+          },
+        )
+      } catch {
+        if (controller.signal.aborted) return
       }
+      if (controller.signal.aborted) return
+      connect(false)
+      fail(
+        'Connessione interrotta o agent non disponibile. Riconnessione automatica…',
+      )
+      retry = setTimeout(start, delay)
+      delay = Math.min(delay * 2, 15000)
     }
     start()
-    return () => controller.abort()
-  }, [rows])
+    return () => {
+      controller.abort()
+      clearTimeout(retry)
+    }
+  }, [rows, node, source, tail, service])
   const scoped = rows.filter(
     (r) => !filters.host || String(r.host.id) === filters.host,
   )
@@ -382,7 +464,7 @@ function Logs({ rows }) {
       <div className="fleet-tools log-filters">
         <Hosts rows={rows} value={filters.host} change={change('host')} />
         <Select
-          label="Tutti i servizi"
+          label={demo ? 'Tutti i servizi' : 'Servizi Compose'}
           options={[...new Set(scoped.flatMap((r) => r.services))]
             .sort()
             .map((s) => [s, s])}
@@ -390,7 +472,7 @@ function Logs({ rows }) {
           change={change('service')}
         />
         <Select
-          label="Tutti i container"
+          label={demo ? 'Tutti i container' : 'Tutte le sorgenti'}
           options={scoped
             .filter(
               (r) => !filters.service || r.services.includes(filters.service),
@@ -412,14 +494,27 @@ function Logs({ rows }) {
           Azzera filtri
         </Button>
       </div>
+      {warning && <Alert tone="warning">{warning}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
+      {!demo && !rows.length && <p>Nessun agent registrato.</p>}
       <div className="log-meta">
         {visible.length} messaggi · Più recenti in alto
         {demo ? ' · Dati simulati' : ''}
+        {archive && (
+          <Button
+            variant="ghost"
+            onClick={() => setTail(tail === 100 ? 500 : 100)}
+          >
+            {tail === 100 ? 'Storico 24 ore · fino a 500' : 'Ultimi 100'}
+          </Button>
+        )}
       </div>
       <div className="log-list">
         {visible.map((r, i) => (
-          <div className="log-entry" key={r.time + ':' + r.key + ':' + i}>
+          <div
+            className="log-entry"
+            key={r.key + ':' + (r.id || r.time + ':' + i)}
+          >
             <time title={new Date(r.time).toLocaleString('it')}>
               {new Date(r.time).toLocaleTimeString('it')}
             </time>
@@ -427,7 +522,11 @@ function Logs({ rows }) {
             <span>{r.host.name}</span>
             <a
               className="host-link"
-              href={'#/docker/container/' + r.host.id + '/' + r.c.id}
+              href={
+                r.c
+                  ? '#/docker/container/' + (r.env ?? r.host.id) + '/' + r.c.id
+                  : '#/network/host/' + r.host.id
+              }
             >
               {r.name}
             </a>

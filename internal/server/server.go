@@ -72,6 +72,7 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 		}
 		r.Get("/session", a.session)
 		if hub != nil {
+			r.Get("/logs/stream", a.authorized(a.logStream(hub.LogsBroker)))
 			r.Get("/agents", a.authorized(func(w http.ResponseWriter, r *http.Request) {
 				rows, err := hub.List(r.Context())
 				if err != nil {

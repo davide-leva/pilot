@@ -18,6 +18,7 @@ services:
       db:
         condition: service_healthy
     environment:
+      PILOT_VICTORIALOGS_URL: ${PILOT_VICTORIALOGS_URL:-}
       PGHOST: db
       PGUSER: pilot
       PGDATABASE: pilot

@@ -77,7 +77,13 @@ const groups = demo
           ['network', 'Rete', Network],
         ],
       ],
-      ['Operazioni', [['operations', 'Piani e job', Activity]]],
+      [
+        'Operazioni',
+        [
+          ['operations', 'Piani e job', Activity],
+          ['logs', 'Log', ScrollText],
+        ],
+      ],
       ['Deployment', [['deployment/secrets', 'Secrets', KeyRound]]],
     ]
 export function Header({

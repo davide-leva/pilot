@@ -144,6 +144,11 @@ export function HostPage({
                   .filter(Boolean)
                   .join(' · ')}
               </p>
+              {!demo && /^\d+$/.test(nodeId) && (
+                <a className="host-link" href={'#/logs/' + nodeId + '/host'}>
+                  Log dell’host
+                </a>
+              )}
             </div>
             <Button variant="secondary" disabled={refreshing} onClick={refresh}>
               <RefreshCw className={refreshing ? 'spin' : ''} />

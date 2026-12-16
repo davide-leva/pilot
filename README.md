@@ -90,3 +90,17 @@ Da **Docker** aprire un container o uno stack Compose e scegliere **Avvia**, **A
 L’annullamento è disponibile fino al primo invio. Pilot controlla nuovamente lo stato prima di ciascun comando e interrompe la sequenza al primo errore. I passi già completati restano applicati. Se manca la risposta entro 45 secondi, controllare lo stato prima di preparare un altro piano. Il comando inviato non viene ripetuto automaticamente.
 
 **Rete → Reti condivise** mostra il proprietario del namespace, gli utilizzatori anche di altri stack, le pubblicazioni e i socket dell’host. Un bridge comune non crea questa dipendenza. Il riavvio del proprietario richiede prima l’arresto degli utilizzatori. Per un arresto di stack, gli utilizzatori inclusi vengono fermati prima del proprietario. Quelli attivi esterni bloccano l’operazione. Per riattivare il gruppo avviare prima il proprietario e attendere un healthcheck Docker `healthy`. L’healthcheck non costituisce una verifica indipendente del tunnel VPN.
+
+## Log in diretta
+
+Con l’agent 0.7.0 aprire **Operazioni → Log** oppure seguire il collegamento dal dettaglio di un host o container. Il journal richiede Linux, `journalctl` e i permessi di lettura dell’utente dell’agent. Per Docker occorrono il socket locale e un driver che consenta di leggere i log. Le sorgenti disponibili dipendono dall’inventario. **Riconnetti** aggiorna anche l’elenco dei container.
+
+La vista unisce gli ultimi 100 messaggi delle sorgenti selezionate, poi segue quelli nuovi. I filtri per host, sorgente e servizio Compose agiscono sul flusso. Testo e livello filtrano le 500 righe più recenti nel browser. **Pausa** congela la vista e la ricezione continua. Dopo un’interruzione il browser si riconnette e scarta le ripetizioni. Messaggi usciti dalla finestra di recupero possono andare persi.
+
+L’agent usa un canale gRPC mTLS indipendente dai comandi. Il browser riceve SSE con token di sessione nell’header Authorization. Pilot ricontrolla la sessione ogni due secondi. I proxy devono consentire risposte senza buffering. Senza archivio, l’ultima disconnessione libera i buffer e ferma le letture delle sorgenti. Nessuna riga di log viene salvata in PostgreSQL.
+
+### Storico opzionale con VictoriaLogs
+
+Per attivarlo impostare `PILOT_VICTORIALOGS_URL` con l’URL base di un’istanza dedicata e raggiungibile dal server, poi eseguire `make up`. Lasciare la variabile vuota per disabilitarlo. Con lo storico abilitato Pilot raccoglie i nuovi messaggi anche a browser chiuso. Non importa retroattivamente il contenuto dei file. Il pulsante **Storico 24 ore** richiede fino a 500 righe dalle sorgenti attuali. La conservazione dipende da VictoriaLogs. L’invio è asincrono e può perdere messaggi se la coda si riempie o l’archivio non risponde.
+
+Le righe sono limitate a circa 4 KiB. L’agent oscura alcuni formati comuni di password, token, cookie e credenziali negli URL. Il filtro non può riconoscere ogni dato sensibile. Evitare di scrivere segreti nei log applicativi e proteggere l’accesso all’archivio.

@@ -47,7 +47,7 @@ export function demoLog(rows, i, time) {
 }
 
 // Each SSE data event contains one JSON log record.
-export async function readLogs(stream, rows, append) {
+export async function readLogs(stream, rows, append, notify = () => {}) {
   const sources = new Map(rows.map((r) => [r.key, r]))
   let pending = ''
   for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
@@ -65,11 +65,16 @@ export async function readLogs(stream, rows, append) {
       if (!data) continue
       const record = JSON.parse(data)
       const row = sources.get(record.host_id + ':' + record.container_id)
+      if (record.expired || record.warning) {
+        notify(record, row)
+        continue
+      }
       const time = Date.parse(record.timestamp)
       if (!row || !Number.isFinite(time) || typeof record.message !== 'string')
         continue
       batch.push({
         ...row,
+        id: record.id,
         time,
         level: String(record.level || 'info').toLowerCase(),
         message: record.message,
@@ -77,4 +82,42 @@ export async function readLogs(stream, rows, append) {
     }
     if (batch.length) append(batch)
   }
+}
+
+// Agent host IDs and Docker environment IDs belong to different tables.
+export function logSources(nodes, hosts) {
+  return nodes.flatMap((node) => {
+    const host = { id: node.host_id, name: node.hostname }
+    const env = hosts.find((h) => h.hostNodeId === host.id)
+    return [
+      { key: host.id + ':host', name: 'Journal', host, services: [] },
+      ...(env?.containers || []).map((c) => {
+        const stack = c.labels?.['com.docker.compose.project']
+        const service = c.labels?.['com.docker.compose.service']
+        return {
+          host,
+          env: env.id,
+          c,
+          name: c.names?.[0]?.replace(/^\//, '') || c.id.slice(0, 12),
+          key: host.id + ':' + c.id,
+          services: stack && service ? [stack + ' / ' + service] : [],
+        }
+      }),
+    ]
+  })
+}
+export function mergeLogs(old, batch) {
+  const seen = new Set()
+  return [...batch]
+    .reverse()
+    .concat(old)
+    .filter((row) => {
+      const key = row.key + ':' + row.id
+      if (!row.id) return true
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .sort((a, b) => b.time - a.time)
+    .slice(0, 500)
 }

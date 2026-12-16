@@ -890,6 +890,186 @@ func (x *Capacity) GetFilesystem() string {
 	return ""
 }
 
+type LogControl struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sources       []string               `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"` // "host" or a full Docker container ID
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogControl) Reset() {
+	*x = LogControl{}
+	mi := &file_api_proto_agent_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogControl) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogControl) ProtoMessage() {}
+
+func (x *LogControl) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogControl.ProtoReflect.Descriptor instead.
+func (*LogControl) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *LogControl) GetSources() []string {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+type LogBatch struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Source        string                 `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	Lines         []*LogLine             `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty"`
+	Initial       bool                   `protobuf:"varint,3,opt,name=initial,proto3" json:"initial,omitempty"`
+	Unavailable   bool                   `protobuf:"varint,4,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogBatch) Reset() {
+	*x = LogBatch{}
+	mi := &file_api_proto_agent_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogBatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogBatch) ProtoMessage() {}
+
+func (x *LogBatch) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogBatch.ProtoReflect.Descriptor instead.
+func (*LogBatch) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *LogBatch) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *LogBatch) GetLines() []*LogLine {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+func (x *LogBatch) GetInitial() bool {
+	if x != nil {
+		return x.Initial
+	}
+	return false
+}
+
+func (x *LogBatch) GetUnavailable() bool {
+	if x != nil {
+		return x.Unavailable
+	}
+	return false
+}
+
+type LogLine struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UnixNano      int64                  `protobuf:"varint,1,opt,name=unix_nano,json=unixNano,proto3" json:"unix_nano,omitempty"`
+	Level         string                 `protobuf:"bytes,2,opt,name=level,proto3" json:"level,omitempty"`
+	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	Id            string                 `protobuf:"bytes,4,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogLine) Reset() {
+	*x = LogLine{}
+	mi := &file_api_proto_agent_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogLine) ProtoMessage() {}
+
+func (x *LogLine) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogLine.ProtoReflect.Descriptor instead.
+func (*LogLine) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *LogLine) GetUnixNano() int64 {
+	if x != nil {
+		return x.UnixNano
+	}
+	return 0
+}
+
+func (x *LogLine) GetLevel() string {
+	if x != nil {
+		return x.Level
+	}
+	return ""
+}
+
+func (x *LogLine) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *LogLine) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 var File_api_proto_agent_proto protoreflect.FileDescriptor
 
 const file_api_proto_agent_proto_rawDesc = "" +
@@ -974,9 +1154,23 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\x04used\x18\x02 \x01(\x04R\x04used\x12\x1e\n" +
 	"\n" +
 	"filesystem\x18\x03 \x01(\tR\n" +
-	"filesystem2w\n" +
+	"filesystem\"&\n" +
+	"\n" +
+	"LogControl\x12\x18\n" +
+	"\asources\x18\x01 \x03(\tR\asources\"\x87\x01\n" +
+	"\bLogBatch\x12\x16\n" +
+	"\x06source\x18\x01 \x01(\tR\x06source\x12'\n" +
+	"\x05lines\x18\x02 \x03(\v2\x11.pilot.v1.LogLineR\x05lines\x12\x18\n" +
+	"\ainitial\x18\x03 \x01(\bR\ainitial\x12 \n" +
+	"\vunavailable\x18\x04 \x01(\bR\vunavailable\"f\n" +
+	"\aLogLine\x12\x1b\n" +
+	"\tunix_nano\x18\x01 \x01(\x03R\bunixNano\x12\x14\n" +
+	"\x05level\x18\x02 \x01(\tR\x05level\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\x12\x0e\n" +
+	"\x02id\x18\x04 \x01(\tR\x02id2\xad\x01\n" +
 	"\x06Agents\x126\n" +
-	"\bRegister\x12\x16.pilot.v1.Registration\x1a\x12.pilot.v1.Identity\x125\n" +
+	"\bRegister\x12\x16.pilot.v1.Registration\x1a\x12.pilot.v1.Identity\x124\n" +
+	"\x04Logs\x12\x12.pilot.v1.LogBatch\x1a\x14.pilot.v1.LogControl(\x010\x01\x125\n" +
 	"\aConnect\x12\x13.pilot.v1.Heartbeat\x1a\x11.pilot.v1.Receipt(\x010\x01B\x14Z\x12pilot/api/proto;pbb\x06proto3"
 
 var (
@@ -991,7 +1185,7 @@ func file_api_proto_agent_proto_rawDescGZIP() []byte {
 	return file_api_proto_agent_proto_rawDescData
 }
 
-var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_api_proto_agent_proto_goTypes = []any{
 	(*Registration)(nil),      // 0: pilot.v1.Registration
 	(*Identity)(nil),          // 1: pilot.v1.Identity
@@ -1004,6 +1198,9 @@ var file_api_proto_agent_proto_goTypes = []any{
 	(*NetworkInterface)(nil),  // 8: pilot.v1.NetworkInterface
 	(*DockerEnvironment)(nil), // 9: pilot.v1.DockerEnvironment
 	(*Capacity)(nil),          // 10: pilot.v1.Capacity
+	(*LogControl)(nil),        // 11: pilot.v1.LogControl
+	(*LogBatch)(nil),          // 12: pilot.v1.LogBatch
+	(*LogLine)(nil),           // 13: pilot.v1.LogLine
 }
 var file_api_proto_agent_proto_depIdxs = []int32{
 	7,  // 0: pilot.v1.Heartbeat.snapshot:type_name -> pilot.v1.Snapshot
@@ -1014,15 +1211,18 @@ var file_api_proto_agent_proto_depIdxs = []int32{
 	10, // 5: pilot.v1.Snapshot.memory:type_name -> pilot.v1.Capacity
 	10, // 6: pilot.v1.Snapshot.root:type_name -> pilot.v1.Capacity
 	6,  // 7: pilot.v1.Snapshot.listeners:type_name -> pilot.v1.Listener
-	0,  // 8: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
-	2,  // 9: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
-	1,  // 10: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
-	3,  // 11: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
-	10, // [10:12] is the sub-list for method output_type
-	8,  // [8:10] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	13, // 8: pilot.v1.LogBatch.lines:type_name -> pilot.v1.LogLine
+	0,  // 9: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
+	12, // 10: pilot.v1.Agents.Logs:input_type -> pilot.v1.LogBatch
+	2,  // 11: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
+	1,  // 12: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
+	11, // 13: pilot.v1.Agents.Logs:output_type -> pilot.v1.LogControl
+	3,  // 14: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
+	12, // [12:15] is the sub-list for method output_type
+	9,  // [9:12] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_agent_proto_init() }
@@ -1037,7 +1237,7 @@ func file_api_proto_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_agent_proto_rawDesc), len(file_api_proto_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

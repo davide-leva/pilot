@@ -18,18 +18,19 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	pb "pilot/api/proto"
 	"pilot/internal/inventory"
+	"pilot/internal/logs"
 	"pilot/internal/operations"
 )
 
 type Hub struct {
 	pb.UnimplementedAgentsServer
-	db  *sql.DB
-	ca  *x509.Certificate
-	key ed25519.PrivateKey
+	LogsBroker *logs.Broker
+	db         *sql.DB
+	ca         *x509.Certificate
+	key        ed25519.PrivateKey
 }
 
 func New(db *sql.DB, path string) (*Hub, *grpc.Server, error) {
@@ -59,7 +60,7 @@ func New(db *sql.DB, path string) (*Hub, *grpc.Server, error) {
 	roots.AddCert(ca)
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{KeyPair{DER: der, Key: key}.TLS()}, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven}
 	s := grpc.NewServer(grpc.Creds(credentials.NewTLS(cfg)), grpc.MaxRecvMsgSize(4<<20))
-	h := &Hub{db: db, ca: ca, key: pair.Key}
+	h := &Hub{LogsBroker: logs.New(nil), db: db, ca: ca, key: pair.Key}
 	pb.RegisterAgentsServer(s, h)
 	return h, s, nil
 }
@@ -124,15 +125,10 @@ func (h *Hub) Register(ctx context.Context, r *pb.Registration) (*pb.Identity, e
 
 func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt]) error {
 	ctx := stream.Context()
-	p, ok := peer.FromContext(ctx)
-	if !ok {
+	leaf := certificate(ctx)
+	if leaf == nil {
 		return denied
 	}
-	info, ok := p.AuthInfo.(credentials.TLSInfo)
-	if !ok || len(info.State.VerifiedChains) == 0 {
-		return denied
-	}
-	leaf := info.State.VerifiedChains[0][0]
 	fingerprint := sha256.Sum256(leaf.Raw)
 	ack := &pb.Receipt{AgentId: leaf.Subject.CommonName}
 	for {
@@ -161,6 +157,9 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 			if err := inventory.Save(ctx, h.db, ack.HostId, beat.Snapshot); err != nil {
 				return status.Error(codes.Internal, "snapshot non salvato")
 			}
+		}
+		if beat.Snapshot != nil && slices.Contains(beat.Capabilities, "logs.v1") {
+			h.LogsBroker.Track(ack.HostId, beat.Snapshot)
 		}
 		if beat.Snapshot != nil && slices.Contains(beat.Capabilities, "docker.control.v1") {
 			ack.Command, err = operations.Exchange(ctx, h.db, ack.HostId, ack.AgentId, beat.Result)

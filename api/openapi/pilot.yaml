@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Pilot
-  version: 0.6.0
-  description: Pilot B01–B06. Inventario, operazioni Docker e gestione dei secret.
+  version: 0.7.0
+  description: Pilot B01–B07. Inventario, operazioni Docker, secret e log in diretta.
 servers:
 - url: /api
 security:
@@ -269,6 +269,57 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
         '400':
+          $ref: '#/components/responses/Error'
+  /logs/stream:
+    get:
+      tags: [B07]
+      summary: Legge i log dell’host e dei container con Server-Sent Events
+      description: |
+        Una sessione amministrativa valida è richiesta per tutta la durata del flusso.
+        Gli eventi data contengono un oggetto LogRecord, un avviso con warning
+        oppure {"expired":true} prima della chiusura. I commenti SSE mantengono
+        attiva la connessione. Alla riconnessione deduplicare per host, sorgente e ID.
+      parameters:
+      - name: host_id
+        in: query
+        schema: {type: integer, minimum: 1}
+      - name: container_id
+        in: query
+        description: ID Docker completo o host per il journal. Richiede host_id.
+        schema: {type: string, pattern: '^(host|[a-f0-9]{64})$'}
+      - name: compose
+        in: query
+        description: Nome esatto nella forma progetto / servizio.
+        schema: {type: string}
+      - name: tail
+        in: query
+        description: Da 1 a 100 record recenti oppure 500 con lo storico opzionale delle ultime 24 ore.
+        schema:
+          type: integer
+          default: 100
+          oneOf:
+          - {minimum: 1, maximum: 100}
+          - {enum: [500]}
+      responses:
+        '200':
+          description: Eventi in ordine cronologico, seguiti dai nuovi messaggi.
+          headers:
+            X-Pilot-Archive:
+              schema: {type: boolean}
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /operations:
     get:
@@ -1025,6 +1076,16 @@ components:
       - id
       - state
       - version
+    LogRecord:
+      type: object
+      required: [host_id, container_id, timestamp, level, message, id]
+      properties:
+        host_id: {type: integer}
+        container_id: {type: string}
+        timestamp: {type: string, format: date-time}
+        level: {type: string}
+        message: {type: string}
+        id: {type: string}
     OperationEvent:
       type: object
       properties:

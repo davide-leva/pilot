@@ -88,6 +88,7 @@ func Stream(parent context.Context, conn *grpc.ClientConn) error {
 	if err != nil {
 		return err
 	}
+	go logClient(ctx, conn)
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	var collector inventory.Collector
@@ -95,7 +96,7 @@ func Stream(parent context.Context, conn *grpc.ClientConn) error {
 	first := true
 	for {
 		watchdog := time.AfterFunc(15*time.Second, cancel)
-		err = stream.Send(&pb.Heartbeat{Result: result, Version: "0.6.0", Capabilities: []string{"heartbeat.v1", "inventory.v1", "network.v1", "docker.control.v1"}, Snapshot: collector.Collect(ctx)})
+		err = stream.Send(&pb.Heartbeat{Result: result, Version: "0.7.0", Capabilities: []string{"heartbeat.v1", "inventory.v1", "network.v1", "docker.control.v1", "logs.v1"}, Snapshot: collector.Collect(ctx)})
 		if err != nil {
 			watchdog.Stop()
 			return err

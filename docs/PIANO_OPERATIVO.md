@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. Il prossimo blocco è B07, dedicato ai log in streaming.
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. Il prossimo blocco è B08, dedicato agli aggiornamenti Docker.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -77,7 +77,7 @@ Restano separate le [dieci idee future](./IDEAS.md#idee-future). I controlli mir
 
 ## Verifica del primo ciclo
 
-B01–B03 sono stati provati su un host Linux con più interfacce e uno stack Compose. L’identità dell’host rimane unica e gli ID dei container corrispondono all’elenco Docker. La suite di integrazione usa PostgreSQL temporaneo per verificare inventario vuoto, conservazione dell’ultima lettura, perdita di contatto e filtri dell’ispezione. Le prove nel browser usano il server reale per l’inventario e risposte simulate per gli stati di errore. Vedi le [istruzioni di avvio e i limiti](../README.md#inventario-in-sola-lettura).
+B01–B03 sono stati provati su un host Linux con più interfacce e uno stack Compose. L’identità dell’host rimane unica e gli ID dei container corrispondono all’elenco Docker. La suite di integrazione usa PostgreSQL temporaneo per verificare inventario vuoto, conservazione dell’ultima lettura, perdita di contatto e filtri dell’ispezione. Le prove nel browser usano il server reale per l’inventario e risposte simulate per gli stati di errore. Vedi le [istruzioni di avvio e i limiti](../README.md#inventario).
 
 ## B03.1 · Rilevamento automatico delle reti
 
@@ -111,3 +111,12 @@ Il prossimo deploy dovrà risolvere i riferimenti approvati solo durante l’ese
 - [x] Provare il riavvio isolato e l’arresto e avvio di due utilizzatori reali con namespace condiviso. Bloccare il riavvio del proprietario con utilizzatori attivi. Il test usa un proprietario di prova con healthcheck, senza tunnel VPN.
 
 La ricreazione coordinata del proprietario e la verifica specifica del tunnel VPN rientrano in B08.
+
+## B07 · Log in diretta
+
+- [x] Leggere dal journal Linux e dalle sorgenti stdout e stderr di Docker tramite l’agent. Separare il canale mTLS dei log dagli heartbeat e dai comandi.
+- [x] Unire le ultime 100 righe delle sorgenti selezionate e continuare con gli eventi SSE. Chiudere il flusso alla revoca della sessione o alla disconnessione dell’agent.
+- [x] Verificare nel browser ricerca, filtri per host, servizio Compose, container e livello, pausa, ripresa e riconnessione dopo il riavvio dell’agent.
+- [x] Verificare l’archiviazione opzionale con dati sintetici su VictoriaLogs e la lettura delle ultime 24 ore.
+
+I servizi definiti nel catalogo Pilot si aggiungeranno ai filtri con B09. I servizi Compose sono già identificati dalle etichette Docker.

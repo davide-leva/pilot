@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	Agents_Register_FullMethodName = "/pilot.v1.Agents/Register"
+	Agents_Logs_FullMethodName     = "/pilot.v1.Agents/Logs"
 	Agents_Connect_FullMethodName  = "/pilot.v1.Agents/Connect"
 )
 
@@ -28,6 +29,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AgentsClient interface {
 	Register(ctx context.Context, in *Registration, opts ...grpc.CallOption) (*Identity, error)
+	Logs(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LogBatch, LogControl], error)
 	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Heartbeat, Receipt], error)
 }
 
@@ -49,9 +51,22 @@ func (c *agentsClient) Register(ctx context.Context, in *Registration, opts ...g
 	return out, nil
 }
 
+func (c *agentsClient) Logs(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LogBatch, LogControl], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Agents_ServiceDesc.Streams[0], Agents_Logs_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[LogBatch, LogControl]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Agents_LogsClient = grpc.BidiStreamingClient[LogBatch, LogControl]
+
 func (c *agentsClient) Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Heartbeat, Receipt], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Agents_ServiceDesc.Streams[0], Agents_Connect_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Agents_ServiceDesc.Streams[1], Agents_Connect_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -67,6 +82,7 @@ type Agents_ConnectClient = grpc.BidiStreamingClient[Heartbeat, Receipt]
 // for forward compatibility.
 type AgentsServer interface {
 	Register(context.Context, *Registration) (*Identity, error)
+	Logs(grpc.BidiStreamingServer[LogBatch, LogControl]) error
 	Connect(grpc.BidiStreamingServer[Heartbeat, Receipt]) error
 	mustEmbedUnimplementedAgentsServer()
 }
@@ -80,6 +96,9 @@ type UnimplementedAgentsServer struct{}
 
 func (UnimplementedAgentsServer) Register(context.Context, *Registration) (*Identity, error) {
 	return nil, status.Error(codes.Unimplemented, "method Register not implemented")
+}
+func (UnimplementedAgentsServer) Logs(grpc.BidiStreamingServer[LogBatch, LogControl]) error {
+	return status.Error(codes.Unimplemented, "method Logs not implemented")
 }
 func (UnimplementedAgentsServer) Connect(grpc.BidiStreamingServer[Heartbeat, Receipt]) error {
 	return status.Error(codes.Unimplemented, "method Connect not implemented")
@@ -123,6 +142,13 @@ func _Agents_Register_Handler(srv interface{}, ctx context.Context, dec func(int
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agents_Logs_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(AgentsServer).Logs(&grpc.GenericServerStream[LogBatch, LogControl]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Agents_LogsServer = grpc.BidiStreamingServer[LogBatch, LogControl]
+
 func _Agents_Connect_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(AgentsServer).Connect(&grpc.GenericServerStream[Heartbeat, Receipt]{ServerStream: stream})
 }
@@ -143,6 +169,12 @@ var Agents_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Logs",
+			Handler:       _Agents_Logs_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
 		{
 			StreamName:    "Connect",
 			Handler:       _Agents_Connect_Handler,

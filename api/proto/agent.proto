@@ -4,6 +4,7 @@ option go_package = "pilot/api/proto;pb";
 
 service Agents {
   rpc Register(Registration) returns (Identity);
+  rpc Logs(stream LogBatch) returns (stream LogControl);
   rpc Connect(stream Heartbeat) returns (stream Receipt);
 }
 message Registration {
@@ -87,4 +88,20 @@ message Capacity {
   uint64 total = 1;
   uint64 used = 2;
   string filesystem = 3;
+}
+
+message LogControl {
+  repeated string sources = 1; // "host" or a full Docker container ID
+}
+message LogBatch {
+  string source = 1;
+  repeated LogLine lines = 2;
+  bool initial = 3;
+  bool unavailable = 4;
+}
+message LogLine {
+  int64 unix_nano = 1;
+  string level = 2;
+  string message = 3;
+  string id = 4;
 }

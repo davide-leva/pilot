@@ -63,7 +63,10 @@ test('Demo persists the new image version and leaves other hosts untouched', asy
   const store = new Map()
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
-    value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
+    value: {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v),
+    },
   })
   const [host] = await list('docker')
   await containerAction(host, host.containers[0], 'update')
@@ -71,4 +74,61 @@ test('Demo persists the new image version and leaves other hosts untouched', asy
   assert.equal(first.containers[0].image, 'grafana:11.5.2')
   assert.equal(first.containers[0].image_update.available, false)
   assert.equal(second.containers[1].image_update.available, true)
+})
+
+test('Logs distinguish host ID from Docker environment and filter Compose services', async () => {
+  const { logSources, mergeLogs } = await import('./fleet.js')
+  const rows = logSources(
+    [{ host_id: 7, hostname: 'alpha' }],
+    [
+      {
+        id: 19,
+        hostNodeId: 7,
+        containers: [
+          {
+            id: 'abc',
+            names: ['/web'],
+            labels: {
+              'com.docker.compose.project': 'studio',
+              'com.docker.compose.service': 'web',
+            },
+          },
+        ],
+      },
+    ],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.key),
+    ['7:host', '7:abc'],
+  )
+  assert.equal(rows[1].env, 19)
+  const line = { ...rows[1], time: 23, message: 'start', id: 'first' }
+  assert.ok(
+    matchesLog(line, { host: '7', service: 'studio / web', query: 'start' }),
+  )
+  assert.equal(mergeLogs([line], [line]).length, 1)
+  assert.equal(mergeLogs([line], [{ ...line, key: rows[0].key }]).length, 2)
+  assert.equal(
+    mergeLogs(
+      [],
+      Array.from({ length: 600 }, (_, id) => ({ ...line, id: String(id) })),
+    ).length,
+    500,
+  )
+})
+test('SSE session expiry is handled separately from records', async () => {
+  const events = []
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('data: {"expired":true}\n\n'))
+      controller.close()
+    },
+  })
+  await readLogs(
+    stream,
+    [],
+    () => assert.fail(),
+    (e) => events.push(e),
+  )
+  assert.deepEqual(events, [{ expired: true }])
 })

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"pilot/internal/agents"
+	"pilot/internal/logs"
 	"pilot/internal/operations"
 	"time"
 
@@ -56,6 +57,13 @@ func main() {
 	hub, rpc, err := agents.New(db, "/state/ca.json")
 	if err != nil {
 		log.Fatal(err)
+	}
+	archive, err := logs.OpenArchive(context.Background(), os.Getenv("PILOT_VICTORIALOGS_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if archive != nil {
+		hub.LogsBroker = logs.New(archive)
 	}
 	listener, err := net.Listen("tcp", ":8091")
 	if err != nil {

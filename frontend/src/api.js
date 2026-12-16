@@ -471,9 +471,13 @@ export async function overview(page, serviceId) {
   return { data, errors }
 }
 
-export async function logStream(signal) {
+export async function logStream(signal, host, source, tail, service) {
+  const query = new URLSearchParams({ tail })
+  if (host) query.set('host_id', host)
+  if (source) query.set('container_id', source)
+  if (service) query.set('compose', service)
   const token = demo ? null : sessionStorage.getItem('pilot.session')
-  const response = await fetch('/api/logs/stream?tail=100', {
+  const response = await fetch('/api/logs/stream?' + query, {
     headers: {
       Accept: 'text/event-stream',
       ...(token && { Authorization: 'Bearer ' + token }),
@@ -487,7 +491,10 @@ export async function logStream(signal) {
     !response.body
   )
     throw Error('Flusso dei log non disponibile. Verifica il server Pilot.')
-  return response.body
+  return {
+    body: response.body,
+    archive: response.headers.get('X-Pilot-Archive') === 'true',
+  }
 }
 
 export async function askAssistant(message, history, context) {

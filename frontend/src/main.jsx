@@ -337,6 +337,13 @@ function route() {
     page,
     tab: page === 'resources' ? id : detail,
     planId: page === 'operations' ? id : null,
+    logKey:
+      !demo &&
+      page === 'logs' &&
+      /^\d+$/.test(detail) &&
+      /^(host|[a-f0-9]{64})$/.test(id)
+        ? detail + ':' + id
+        : '',
     deploymentPath:
       page === 'deployment' ? { projectId: id, section: container } : null,
     resourceQuery:
@@ -378,6 +385,7 @@ function App() {
       page,
       tab,
       planId,
+      logKey,
       deploymentPath,
       hostId,
       container,
@@ -518,14 +526,14 @@ function App() {
         <ServerSecrets />
       ) : !demo && page === 'operations' ? (
         <Operations key={planId || tab} initialHost={tab} planId={planId} />
-      ) : !demo && !realInventory ? (
+      ) : !demo && !realInventory && page !== 'logs' ? (
         <ServerHome />
       ) : (
         <main className="wrap">
           {page === 'deployment' ? (
             <Deployment tab={tab} {...deploymentPath} />
           ) : page === 'updates' || page === 'logs' ? (
-            <Fleet key={page} page={page} />
+            <Fleet key={page + logKey} page={page} logKey={logKey} />
           ) : page === 'monitor' ? (
             <Monitoring />
           ) : overviewPage ? (

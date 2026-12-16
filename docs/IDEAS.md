@@ -2,7 +2,7 @@
 
 ## P2 — Log e aggiornamenti Docker
 
-- [ ] **Log centralizzati** — Consultare in tempo reale i log di container e servizi, con ricerca e filtri.
+- [x] **Log centralizzati** — Consultare in tempo reale journal, container e servizi Compose, con ricerca e filtri. Il catalogo servizi di Pilot è previsto in B09.
 - [ ] **Aggiornamenti Docker** — Riunire gli aggiornamenti Docker in una vista unica, confrontare le versioni installate con quelle disponibili e scegliere quali container aggiornare.
 
 ## P3 — GitOps, Secrets e reti avanzate
