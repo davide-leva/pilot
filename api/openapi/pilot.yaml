@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Pilot
-  version: 0.7.0
+  version: 0.7.1
   description: Pilot B01–B07. Inventario, operazioni Docker, secret e log in diretta.
 servers:
 - url: /api
@@ -270,6 +270,33 @@ paths:
           $ref: '#/components/responses/Error'
         '400':
           $ref: '#/components/responses/Error'
+  /console/{id}:
+    get:
+      tags: [B07]
+      summary: Apre la console Linux via WebSocket
+      description: |
+        Richiede stessa origine e HTTPS o localhost. Il primo frame testuale
+        contiene token di sessione amministrativa, cols e rows entro 5 secondi.
+        Il server risponde con ready e account, error oppure expired.
+        I frame binari contengono i dati del PTY. I successivi frame JSON
+        con cols (2–1000) e rows (1–500) ridimensionano il terminale.
+        Il token non compare nella URL. La sessione termina dopo 15 minuti
+        senza input o un’ora complessiva. Richiede un agent con console.v1.
+      security: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, minimum: 1}
+      responses:
+        '101':
+          description: Passaggio al protocollo WebSocket. Autenticazione nel primo frame.
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '426':
+          description: Richiesto upgrade WebSocket.
   /logs/stream:
     get:
       tags: [B07]

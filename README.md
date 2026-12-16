@@ -104,3 +104,17 @@ L’agent usa un canale gRPC mTLS indipendente dai comandi. Il browser riceve SS
 Per attivarlo impostare `PILOT_VICTORIALOGS_URL` con l’URL base di un’istanza dedicata e raggiungibile dal server, poi eseguire `make up`. Lasciare la variabile vuota per disabilitarlo. Con lo storico abilitato Pilot raccoglie i nuovi messaggi anche a browser chiuso. Non importa retroattivamente il contenuto dei file. Il pulsante **Storico 24 ore** richiede fino a 500 righe dalle sorgenti attuali. La conservazione dipende da VictoriaLogs. L’invio è asincrono e può perdere messaggi se la coda si riempie o l’archivio non risponde.
 
 Le righe sono limitate a circa 4 KiB. L’agent oscura alcuni formati comuni di password, token, cookie e credenziali negli URL. Il filtro non può riconoscere ogni dato sensibile. Evitare di scrivere segreti nei log applicativi e proteggere l’accesso all’archivio.
+
+## Console Linux dell’host
+
+Pilot è uno strumento di amministrazione per una rete privata. Non esporlo su Internet. Aprire il frontend da localhost oppure tramite HTTPS nella rete di gestione. Il proxy deve supportare WebSocket su `/api/console/` e preservare l’header Host.
+
+L’agent 0.7.1 offre la console solo se avviato con `--console`. Per un host già registrato riavviare l’agent conservando la stessa identità e gli eventuali parametri `--server` e `--identity`.
+
+```sh
+./deploy/pilot-agent --console
+```
+
+Da **Rete** o **Docker** aprire il dettaglio dell’host e premere **Console**. CPU e RAM mostrano gli ultimi 15 minuti. L’aggiornamento delle metriche mantiene la sessione interattiva. Con un agent non privilegiato il terminale indica l’account locale dell’agent e usa `su --login`. Al prompt Password inserire la password Linux di quell’account. Se l’agent gira come root, il programma di sistema `login` richiede il nome utente e applica l’autenticazione locale. Sono necessari un PTY e il programma di accesso del sistema. Non serve un demone SSH.
+
+Una sola sessione per host. **Disconnetti**, l’uscita dalla vista e la revoca della sessione amministrativa chiudono il collegamento. Il limite è di 15 minuti senza input e un’ora complessiva. La riconnessione è manuale e apre una nuova sessione. Per disabilitare la funzione riavviare l’agent senza il flag. In demo la console simula solo i comandi elencati da `help`.

@@ -367,6 +367,7 @@ function route() {
       /^[a-zA-Z0-9_-]+$/.test(container || '')
         ? { host: id, id: container }
         : null,
+    consoleView: detail === 'host' && container === 'console',
     hostId:
       detail === 'host' &&
       ['network', 'docker'].includes(page) &&
@@ -388,6 +389,7 @@ function App() {
       logKey,
       deploymentPath,
       hostId,
+      consoleView,
       container,
       serviceId,
       resource: category,
@@ -542,6 +544,7 @@ function App() {
             <HostPage
               key={page + hostId}
               source={page}
+              consoleView={consoleView}
               id={hostId}
               data={data}
               errors={errors}

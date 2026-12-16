@@ -28,6 +28,7 @@ import (
 type Hub struct {
 	pb.UnimplementedAgentsServer
 	LogsBroker *logs.Broker
+	consoles   consoleRegistry
 	db         *sql.DB
 	ca         *x509.Certificate
 	key        ed25519.PrivateKey

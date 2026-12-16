@@ -1070,6 +1070,135 @@ func (x *LogLine) GetId() string {
 	return ""
 }
 
+// Each RPC carries one interactive login, never a program or argument list.
+type TerminalInput struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows          uint32                 `protobuf:"varint,2,opt,name=rows,proto3" json:"rows,omitempty"`
+	Input         []byte                 `protobuf:"bytes,3,opt,name=input,proto3" json:"input,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TerminalInput) Reset() {
+	*x = TerminalInput{}
+	mi := &file_api_proto_agent_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalInput) ProtoMessage() {}
+
+func (x *TerminalInput) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalInput.ProtoReflect.Descriptor instead.
+func (*TerminalInput) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *TerminalInput) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *TerminalInput) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
+func (x *TerminalInput) GetInput() []byte {
+	if x != nil {
+		return x.Input
+	}
+	return nil
+}
+
+type TerminalOutput struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ready         bool                   `protobuf:"varint,1,opt,name=ready,proto3" json:"ready,omitempty"`
+	Output        []byte                 `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	Failed        bool                   `protobuf:"varint,3,opt,name=failed,proto3" json:"failed,omitempty"`
+	Account       string                 `protobuf:"bytes,4,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TerminalOutput) Reset() {
+	*x = TerminalOutput{}
+	mi := &file_api_proto_agent_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalOutput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalOutput) ProtoMessage() {}
+
+func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalOutput.ProtoReflect.Descriptor instead.
+func (*TerminalOutput) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *TerminalOutput) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *TerminalOutput) GetOutput() []byte {
+	if x != nil {
+		return x.Output
+	}
+	return nil
+}
+
+func (x *TerminalOutput) GetFailed() bool {
+	if x != nil {
+		return x.Failed
+	}
+	return false
+}
+
+func (x *TerminalOutput) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
 var File_api_proto_agent_proto protoreflect.FileDescriptor
 
 const file_api_proto_agent_proto_rawDesc = "" +
@@ -1167,9 +1296,19 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\tunix_nano\x18\x01 \x01(\x03R\bunixNano\x12\x14\n" +
 	"\x05level\x18\x02 \x01(\tR\x05level\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x0e\n" +
-	"\x02id\x18\x04 \x01(\tR\x02id2\xad\x01\n" +
+	"\x02id\x18\x04 \x01(\tR\x02id\"M\n" +
+	"\rTerminalInput\x12\x12\n" +
+	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\x12\x14\n" +
+	"\x05input\x18\x03 \x01(\fR\x05input\"p\n" +
+	"\x0eTerminalOutput\x12\x14\n" +
+	"\x05ready\x18\x01 \x01(\bR\x05ready\x12\x16\n" +
+	"\x06output\x18\x02 \x01(\fR\x06output\x12\x16\n" +
+	"\x06failed\x18\x03 \x01(\bR\x06failed\x12\x18\n" +
+	"\aaccount\x18\x04 \x01(\tR\aaccount2\xef\x01\n" +
 	"\x06Agents\x126\n" +
-	"\bRegister\x12\x16.pilot.v1.Registration\x1a\x12.pilot.v1.Identity\x124\n" +
+	"\bRegister\x12\x16.pilot.v1.Registration\x1a\x12.pilot.v1.Identity\x12@\n" +
+	"\aConsole\x12\x18.pilot.v1.TerminalOutput\x1a\x17.pilot.v1.TerminalInput(\x010\x01\x124\n" +
 	"\x04Logs\x12\x12.pilot.v1.LogBatch\x1a\x14.pilot.v1.LogControl(\x010\x01\x125\n" +
 	"\aConnect\x12\x13.pilot.v1.Heartbeat\x1a\x11.pilot.v1.Receipt(\x010\x01B\x14Z\x12pilot/api/proto;pbb\x06proto3"
 
@@ -1185,7 +1324,7 @@ func file_api_proto_agent_proto_rawDescGZIP() []byte {
 	return file_api_proto_agent_proto_rawDescData
 }
 
-var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_api_proto_agent_proto_goTypes = []any{
 	(*Registration)(nil),      // 0: pilot.v1.Registration
 	(*Identity)(nil),          // 1: pilot.v1.Identity
@@ -1201,6 +1340,8 @@ var file_api_proto_agent_proto_goTypes = []any{
 	(*LogControl)(nil),        // 11: pilot.v1.LogControl
 	(*LogBatch)(nil),          // 12: pilot.v1.LogBatch
 	(*LogLine)(nil),           // 13: pilot.v1.LogLine
+	(*TerminalInput)(nil),     // 14: pilot.v1.TerminalInput
+	(*TerminalOutput)(nil),    // 15: pilot.v1.TerminalOutput
 }
 var file_api_proto_agent_proto_depIdxs = []int32{
 	7,  // 0: pilot.v1.Heartbeat.snapshot:type_name -> pilot.v1.Snapshot
@@ -1213,13 +1354,15 @@ var file_api_proto_agent_proto_depIdxs = []int32{
 	6,  // 7: pilot.v1.Snapshot.listeners:type_name -> pilot.v1.Listener
 	13, // 8: pilot.v1.LogBatch.lines:type_name -> pilot.v1.LogLine
 	0,  // 9: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
-	12, // 10: pilot.v1.Agents.Logs:input_type -> pilot.v1.LogBatch
-	2,  // 11: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
-	1,  // 12: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
-	11, // 13: pilot.v1.Agents.Logs:output_type -> pilot.v1.LogControl
-	3,  // 14: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
-	12, // [12:15] is the sub-list for method output_type
-	9,  // [9:12] is the sub-list for method input_type
+	15, // 10: pilot.v1.Agents.Console:input_type -> pilot.v1.TerminalOutput
+	12, // 11: pilot.v1.Agents.Logs:input_type -> pilot.v1.LogBatch
+	2,  // 12: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
+	1,  // 13: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
+	14, // 14: pilot.v1.Agents.Console:output_type -> pilot.v1.TerminalInput
+	11, // 15: pilot.v1.Agents.Logs:output_type -> pilot.v1.LogControl
+	3,  // 16: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
+	13, // [13:17] is the sub-list for method output_type
+	9,  // [9:13] is the sub-list for method input_type
 	9,  // [9:9] is the sub-list for extension type_name
 	9,  // [9:9] is the sub-list for extension extendee
 	0,  // [0:9] is the sub-list for field type_name
@@ -1237,7 +1380,7 @@ func file_api_proto_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_agent_proto_rawDesc), len(file_api_proto_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

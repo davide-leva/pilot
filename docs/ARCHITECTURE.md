@@ -398,3 +398,13 @@ La vista Log richiede `GET /api/logs/stream?tail=100` con il token Bearer della 
 Gli identificatori devono corrispondere all’inventario Docker. Il browser conserva gli ultimi 500 messaggi e applica i filtri in locale. Pausa congela la vista mentre il flusso continua. La demo genera messaggi simulati senza collegarsi al server.
 
 La vista Aggiornamenti usa i campi `available`, `stale`, `current_version` e `latest_version` di `image_update`. Per ogni container selezionato invia in sequenza il comando Docker di aggiornamento esistente. Lo stato `updating` conferma la presa in carico. Per verificare l’esito si rilegge l’inventario con **Verifica di nuovo**.
+
+## Console interattiva degli host
+
+La console Linux è una funzione amministrativa separata dai piani Docker e dagli strumenti AI/MCP. È destinata esclusivamente alla rete di gestione privata. Il pulsante nel dettaglio host apre una vista con la stessa intestazione, due grafici compatti di CPU e RAM su 15 minuti e un terminale xterm.js caricato su richiesta. JetBrainsMono Nerd Font Mono 3.5.1 è distribuito localmente in WOFF2 nei pesi Regular e Bold. Il terminale attende il caricamento del carattere prima di calcolare le dimensioni della griglia.
+
+Con `--console` l’agent dichiara `console.v1` e apre lo stream bidirezionale `Agents.Console` sulla connessione gRPC mTLS esistente. Pilot associa lo stream all’host tramite certificato e impronta registrata. Non occorrono porte in ingresso aggiuntive, chiavi SSH o accesso del server al socket Docker.
+
+Il browser apre un WebSocket della stessa origine. Invia token e dimensioni nel primo messaggio. Il server valida la sessione amministrativa, l’host online e la capacità prima di impegnare l’unica console dell’host. I messaggi binari trasportano i dati del terminale, quelli testuali il controllo della sessione e le dimensioni. L’agent avvia su PTY il programma di accesso Linux predefinito. Il browser non può scegliere il programma, gli argomenti o l’ambiente di avvio.
+
+La sessione termina alla chiusura del collegamento, alla revoca della sessione web, dopo 15 minuti di inattività o dopo un’ora. Una nuova connessione usa un nuovo PTY. Pilot registra apertura e chiusura con amministratore e ID host. Input e output transitano per il server senza salvataggio nei log applicativi, nel database o in VictoriaLogs. Restano applicabili le regole locali di audit, journal e cronologia della shell.

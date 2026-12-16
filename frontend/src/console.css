@@ -1,0 +1,187 @@
+@font-face {
+  font-family: 'JetBrainsMono Nerd Font Mono';
+  src: url('./fonts/JetBrainsMonoNerdFontMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrainsMono Nerd Font Mono';
+  src: url('./fonts/JetBrainsMonoNerdFontMono-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+.console-readings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 18px 0 16px;
+}
+.console-reading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  padding: 14px 20px;
+}
+.console-reading .line {
+  gap: 7px;
+}
+.console-reading .line span {
+  margin-left: 4px;
+  white-space: nowrap;
+}
+.console-reading strong {
+  display: block;
+  font-size: 23px;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.console-reading .panel {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+.console-reading .plot,
+.console-reading .plot svg,
+.console-reading .no-samples {
+  height: 48px;
+  margin: 0;
+}
+.console-reading .ticks,
+.console-reading .times {
+  display: none;
+}
+.host-console {
+  color-scheme: dark;
+  background: #101722;
+  color: #e4e9f1;
+  overflow: hidden;
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  height: max(360px, calc(100dvh - 375px));
+}
+.host-console.expanded {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  z-index: 100;
+  border-radius: 0;
+}
+body:has(.host-console.expanded) {
+  overflow: hidden;
+}
+.console-bar,
+.console-bar > *,
+.console-bar button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.console-bar {
+  padding: 10px 16px;
+  background: #192332;
+  border-bottom: 1px solid #2e3b4e;
+  gap: 16px;
+}
+.console-bar h2 {
+  font-size: 15px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.console-bar > span {
+  font-size: 12px;
+  color: #c1ccdc;
+}
+.console-bar > span::before {
+  content: '';
+  background: #95a1b4;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.console-bar > span[data-state='open']::before {
+  background: #65d9ad;
+}
+.console-bar > span[data-state='error']::before {
+  background: #efb16b;
+}
+.console-bar > div {
+  margin-left: auto;
+}
+.console-bar button {
+  padding: 8px;
+  color: #cbd6e5;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.console-bar button:hover {
+  color: white;
+  background: #2b3a50;
+}
+.console-bar .console-power {
+  border: 1px solid #405068;
+  padding-inline: 12px;
+}
+.console-body {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+}
+.console-screen {
+  position: absolute;
+  inset: 16px 10px 12px 18px;
+}
+.console-notice {
+  position: absolute;
+  inset: auto 16px 16px;
+  padding: 12px 16px;
+  background: #202d3f;
+  border: 1px solid #384b63;
+  color: #e4e9f1;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .console-readings {
+    gap: 8px;
+  }
+  .console-reading {
+    padding: 10px;
+    gap: 8px;
+  }
+  .console-reading .line {
+    gap: 4px;
+  }
+  .console-reading .line svg {
+    display: none;
+  }
+  .console-reading .line span {
+    font-size: 10px;
+    margin: 0;
+  }
+  .console-reading .line h3 {
+    font-size: 12px;
+  }
+  .console-reading strong {
+    font-size: 18px;
+  }
+  .console-reading .no-samples {
+    font-size: 0;
+  }
+  .console-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .console-bar > div {
+    gap: 2px;
+  }
+  .console-screen {
+    inset: 12px 5px 10px 10px;
+  }
+}

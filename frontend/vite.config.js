@@ -29,6 +29,10 @@ export default defineConfig(({ command }) => {
     },
     server: {
       proxy: {
+        '/api/console/': {
+          target: target || 'http://127.0.0.1:8090',
+          ws: true,
+        },
         '/api': {
           target: target || 'http://127.0.0.1:8090',
           changeOrigin: true,

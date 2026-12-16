@@ -120,3 +120,11 @@ La ricreazione coordinata del proprietario e la verifica specifica del tunnel VP
 - [x] Verificare l’archiviazione opzionale con dati sintetici su VictoriaLogs e la lettura delle ultime 24 ore.
 
 I servizi definiti nel catalogo Pilot si aggiungeranno ai filtri con B09. I servizi Compose sono già identificati dalle etichette Docker.
+
+## Estensione di B07 · Console host
+
+- [x] Integrare l’accesso dal dettaglio host in Rete e Docker mantenendo intestazione e due indicatori compatti a 15 minuti.
+- [x] Abilitare la console per host con `--console` e riutilizzare il canale mTLS dell’agent. Riservare il terminale all’amministratore e delegare l’accesso al sistema operativo.
+- [x] Verificare la modalità disabilitata, l’accesso interattivo su Linux isolato, il ridimensionamento del PTY, l’esclusività per host e la revoca della sessione. Mantenere la demo simulata.
+
+La console è un’estensione fuori dalla numerazione iniziale. Il prossimo blocco resta B08.
