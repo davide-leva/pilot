@@ -376,10 +376,11 @@
 }
 .subnet-form > div:first-of-type {
   display: grid;
-  gap: 8px;
+  gap: 12px;
   max-height: 30vh;
   overflow: auto;
-  padding: 3px;
+  padding: var(--dialog-gutter);
+  margin: calc(-1 * var(--dialog-gutter));
 }
 .subnet-form footer {
   flex-wrap: wrap;
@@ -403,9 +404,7 @@
   }
 }
 .network-filters {
-  max-height: 68vh;
-  overflow: auto;
-  padding: 2px 6px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .network-filters fieldset {
   border: 0;
@@ -445,8 +444,6 @@
   color: var(--muted);
 }
 .network-filters footer {
-  position: sticky;
-  bottom: 0;
   background: var(--paper);
   display: flex;
   justify-content: space-between;

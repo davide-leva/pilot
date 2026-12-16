@@ -64,9 +64,7 @@
   max-width: 100%;
 }
 .subnet-form {
-  max-height: 65vh;
-  overflow: auto;
-  padding: 3px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .subnet-form summary {
   cursor: pointer;
