@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env*
+pilot-demo.html
+/deploy/pilot-server
+
+/.tools/
+/.pilot-agent/
+/deploy/pilot-agent
