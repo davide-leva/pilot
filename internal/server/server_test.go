@@ -33,7 +33,7 @@ func call(t *testing.T, h http.Handler, method, path, body, token string, want i
 }
 
 func TestInvalidRequests(t *testing.T) {
-	h := Router(nil, fstest.MapFS{}, nil, nil)
+	h := Router(nil, fstest.MapFS{}, nil, nil, nil)
 	call(t, h, "GET", "session", "", "", 401)
 	call(t, h, "POST", "login", "{}", "", 400)
 	call(t, h, "POST", "login", strings.Repeat("x", 5000), "", 400)
@@ -49,7 +49,7 @@ func TestSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := Router(db, fstest.MapFS{}, nil, nil)
+	h := Router(db, fstest.MapFS{}, nil, nil, nil)
 	call(t, h, "GET", "health", "", "", 200)
 	call(t, h, "POST", "login", `{"username":"admin","password":"test-password-2"}`, "", 401)
 	login := func() string {

@@ -19,7 +19,7 @@ func TestOperationAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Router(db, fstest.MapFS{}, nil, e)
+	h := Router(db, fstest.MapFS{}, nil, e, nil)
 	call(t, h, "GET", "operations", "", "", 401)
 	call(t, h, "POST", "operations", "{}", "", 401)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-4"}`, "", 200)["token"].(string)

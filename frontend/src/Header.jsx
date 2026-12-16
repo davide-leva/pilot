@@ -78,6 +78,7 @@ const groups = demo
         ],
       ],
       ['Operazioni', [['operations', 'Piani e job', Activity]]],
+      ['Deployment', [['deployment/secrets', 'Secrets', KeyRound]]],
     ]
 export function Header({
   auth,

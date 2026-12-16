@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Pilot
-  version: 0.4.0
-  description: Pilot B01–B04. Inventario degli agent e piani di verifica in sola lettura.
+  version: 0.5.0
+  description: Pilot B01–B05. Inventario, operazioni e gestione dei secret.
 servers:
 - url: /api
 security:
@@ -405,6 +405,284 @@ paths:
                   type: string
               required:
               - version
+              additionalProperties: false
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /secrets:
+    get:
+      tags:
+      - B05
+      summary: Elenco dei riferimenti con associazioni e ultimi 20 eventi
+      responses:
+        '200':
+          description: Metadati senza valori sensibili
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SecretMetadata'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - B05
+      summary: Crea un secret
+      responses:
+        '200':
+          description: Metadati senza valori sensibili
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                required:
+                - id
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ref:
+                  type: string
+                value:
+                  type: string
+                  writeOnly: true
+                  format: password
+                  minLength: 1
+                  description: Massimo 16384 byte UTF-8
+              required:
+              - ref
+              - value
+              additionalProperties: false
+  /secrets/targets:
+    get:
+      tags:
+      - B05
+      summary: Destinazioni Compose osservate di recente
+      responses:
+        '200':
+          description: Metadati senza valori sensibili
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SecretTarget'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /secrets/{id}/rotate:
+    post:
+      tags:
+      - B05
+      summary: Sostituisci il valore
+      responses:
+        '200':
+          description: Metadati senza valori sensibili
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                required:
+                - id
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision:
+                  type: integer
+                value:
+                  type: string
+                  writeOnly: true
+                  format: password
+                  minLength: 1
+                  description: Massimo 16384 byte UTF-8
+              required:
+              - revision
+              - value
+              additionalProperties: false
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /secrets/{id}/bind:
+    post:
+      tags:
+      - B05
+      summary: Associa una variabile
+      responses:
+        '200':
+          description: Metadati senza valori sensibili
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                required:
+                - id
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision:
+                  type: integer
+                binding:
+                  $ref: '#/components/schemas/SecretBinding'
+              required:
+              - revision
+              - binding
+              additionalProperties: false
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /secrets/{id}/unbind:
+    post:
+      tags:
+      - B05
+      summary: Scollega una variabile
+      responses:
+        '200':
+          description: Metadati senza valori sensibili
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                required:
+                - id
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision:
+                  type: integer
+                binding:
+                  $ref: '#/components/schemas/SecretBinding'
+              required:
+              - revision
+              - binding
+              additionalProperties: false
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+  /secrets/{id}/delete:
+    post:
+      tags:
+      - B05
+      summary: Elimina un secret senza associazioni
+      responses:
+        '200':
+          description: Metadati senza valori sensibili
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                required:
+                - id
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                revision:
+                  type: integer
+              required:
+              - revision
               additionalProperties: false
       parameters:
       - name: id
@@ -816,6 +1094,107 @@ components:
       - attempt
       - progress
       - message
+      - events
+    SecretTarget:
+      type: object
+      properties:
+        env_id:
+          type: integer
+        stack:
+          type: string
+        service:
+          type: string
+          description: Stringa vuota per lo stack intero
+        hostname:
+          type: string
+      required:
+      - env_id
+      - stack
+      - service
+      - hostname
+    SecretBinding:
+      type: object
+      properties:
+        env_id:
+          type: integer
+        stack:
+          type: string
+        service:
+          type: string
+          description: Stringa vuota per lo stack intero
+        variable:
+          type: string
+      required:
+      - env_id
+      - stack
+      - service
+      - variable
+    SecretUsage:
+      type: object
+      properties:
+        env_id:
+          type: integer
+        stack:
+          type: string
+        service:
+          type: string
+          description: Stringa vuota per lo stack intero
+        variable:
+          type: string
+        hostname:
+          type: string
+      required:
+      - env_id
+      - stack
+      - service
+      - variable
+      - hostname
+    SecretEvent:
+      type: object
+      properties:
+        action:
+          type: string
+        version:
+          type: integer
+        occurred_at:
+          type: string
+          format: date-time
+        username:
+          type: string
+      required:
+      - action
+      - version
+      - occurred_at
+      - username
+    SecretMetadata:
+      type: object
+      properties:
+        id:
+          type: string
+        ref:
+          type: string
+        version:
+          type: integer
+        revision:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
+        bindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecretUsage'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecretEvent'
+      required:
+      - id
+      - ref
+      - version
+      - revision
+      - updated_at
+      - bindings
       - events
   responses:
     Error:

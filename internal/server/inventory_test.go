@@ -27,7 +27,7 @@ func TestInventory(t *testing.T) {
 	var err error
 	ctx := context.Background()
 	check(Bootstrap(ctx, db, "test-password-3"))
-	h := Router(db, fstest.MapFS{}, nil, nil)
+	h := Router(db, fstest.MapFS{}, nil, nil, nil)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
 	list := func(path string) []map[string]any {
 		t.Helper()

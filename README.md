@@ -68,3 +68,15 @@ Nella modalità reale, **Infrastruttura → Rete** mostra automaticamente le ret
 L’agent Linux 0.3.1 legge il tipo di collegamento e le rotte tramite Netlink. Le destinazioni unicast dei tunnel sono mostrate nel dettaglio della rete, separate dagli indirizzi locali. Lo stato attivo indica lo stato dell’interfaccia. La raggiungibilità del peer VPN non viene verificata. I bridge Docker sono riconosciuti tramite tipo e convenzioni di nome. Per un bridge con nome personalizzato si può scegliere la categoria manualmente.
 
 Pilot separa le reti rilevate per host, interfaccia e prefisso. Per le VPN raggruppa gli indirizzi del tunnel per famiglia IP. Gli host che condividono un CIDR rimangono distinti finché non vengono associati esplicitamente con **Personalizza rete**. Le preferenze di visibilità non modificano l’inventario raccolto dall’agent.
+
+## Deployment → Secrets
+
+Sul server reale, accedere come amministratore e scegliere **Nuovo secret**. Ambito e nome formano il riferimento pubblico, ad esempio `secret://studio/database`. Usare soltanto il campo **Valore** per i dati sensibili. Il valore viene trasmesso al server e non è rileggibile dal browser. Mantenere l’accesso HTTP su loopback e usare HTTPS prima di esporre Pilot in rete.
+
+Con **Associa** scegliere un ambiente Docker, uno stack Compose o un suo servizio e la variabile richiesta. Sono selezionabili le destinazioni dell’inventario recente. **Ruota** sostituisce il valore e incrementa la versione lasciando intatte le associazioni. La modifica di un’associazione incrementa la revisione usata per prevenire scritture concorrenti. Per eliminare un secret scollegarlo prima da ogni destinazione.
+
+B05 registra le associazioni in Pilot. I container in esecuzione restano invariati. L’applicazione delle variabili al deploy è prevista in B13. L’archivio della demo resta locale e separato.
+
+### Chiave dell’archivio
+
+Al primo avvio il server genera una chiave di 32 byte in `/state/secrets.key` nel volume Docker `agentca`, con permessi 0600. PostgreSQL conserva l’impronta della chiave, i metadati e i valori cifrati con AES-256-GCM. **Conservare una copia protetta della chiave separatamente dal backup di PostgreSQL.** Se la chiave viene persa i valori diventano irrecuperabili. Il server rifiuta l’avvio se un archivio già inizializzato non trova la propria chiave. Non usare `docker compose down -v` per un normale riavvio.

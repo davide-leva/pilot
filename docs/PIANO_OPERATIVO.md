@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. Il prossimo blocco è B05, dedicato ai secret lato server.
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. Il prossimo blocco è B06, dedicato alle reti condivise e ai comandi Docker.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -93,3 +93,12 @@ B01–B03 sono stati provati su un host Linux con più interfacce e uno stack Co
 - [x] AvelStudio mostra piano, annullamento, avanzamento ed eventi in **Operazioni → Piani e job**. Le azioni Docker restano previste in B06.
 
 Per ogni blocco successivo, eseguire le prove di accettazione, la suite di test e i controlli del diff prima di creare il relativo commit semantico.
+
+## B05 · Secrets
+
+- [x] Cifrare i valori con una chiave separata dal database e verificare la riapertura con la chiave originale.
+- [x] Associare riferimenti a stack e servizi Compose dell’inventario. Richiedere la destinazione autorizzata e la versione esatta per la risoluzione interna.
+- [x] Verificare che la rotazione mantenga le associazioni e invalidi la versione precedente. Rifiutare modifiche concorrenti ed eliminazione di secret ancora associati.
+- [x] Collaudare dal browser creazione, associazione, rotazione, scollegamento ed eliminazione. Controllare risposte, audit, log e piani con valori di prova.
+
+Il prossimo deploy dovrà risolvere i riferimenti approvati solo durante l’esecuzione, nel rispetto delle autorizzazioni del progetto B12 e del piano B13.

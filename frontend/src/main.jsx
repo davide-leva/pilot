@@ -25,6 +25,7 @@ import {
 import '@avel/ui/styles.css'
 import './styles.css'
 import { origins, certificates } from './resources'
+import { ServerSecrets } from './ServerSecrets'
 import { Operations } from './Operations'
 import { ServerHome } from './ServerHome'
 import { demo, list, endSession } from './api'
@@ -56,7 +57,8 @@ const pages = {
   logs: 'Log',
   updates: 'Aggiornamenti',
   reconcile: 'Riconciliazione',
-  ...(demo ? { deployment: 'Deployment' } : { operations: 'Piani e job' }),
+  deployment: 'Deployment',
+  ...(!demo ? { operations: 'Piani e job' } : {}),
 }
 const icons = {
   records: Globe,
@@ -510,6 +512,8 @@ function App() {
       />
       {!auth ? (
         <Login onLogin={() => authorize(true)} />
+      ) : !demo && page === 'deployment' && tab === 'secrets' ? (
+        <ServerSecrets />
       ) : !demo && page === 'operations' ? (
         <Operations key={tab} initialHost={tab} />
       ) : !demo && !realInventory ? (

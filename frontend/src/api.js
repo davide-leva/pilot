@@ -513,3 +513,14 @@ export const decidePlan = ({ id, version }, cancel = false) =>
     'POST',
     { version },
   )
+
+export const secretList = () => request('secrets')
+export const secretTargets = () => request('secrets/targets')
+export function changeSecret(action, item, fields = {}) {
+  if (action === 'create') return request('secrets', 'POST', fields)
+  return request(
+    'secrets/' + encodeURIComponent(item.id) + '/' + action,
+    'POST',
+    { ...fields, revision: item.revision },
+  )
+}

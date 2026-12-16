@@ -15,6 +15,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"pilot"
+	"pilot/internal/secrets"
 	"pilot/internal/server"
 )
 
@@ -37,6 +38,10 @@ func main() {
 	if err = server.Bootstrap(ctx, db, os.Getenv("PILOT_ADMIN_PASSWORD")); err != nil {
 		log.Fatal(err)
 	}
+	vault, err := secrets.Open(ctx, db, "/state/secrets.key")
+	if err != nil {
+		log.Fatal(err)
+	}
 	engine, err := operations.New(ctx, db)
 	if err != nil {
 		log.Fatal(err)
@@ -57,7 +62,7 @@ func main() {
 		log.Fatal(err)
 	}
 	go func() { log.Fatal(rpc.Serve(listener)) }()
-	s := http.Server{Addr: ":8090", Handler: server.Router(db, web, hub, engine), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	s := http.Server{Addr: ":8090", Handler: server.Router(db, web, hub, engine, vault), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Print("Pilot in ascolto su :8090")
 	log.Fatal(s.ListenAndServe())
 }

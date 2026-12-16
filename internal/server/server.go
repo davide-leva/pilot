@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"pilot/internal/agents"
 	"pilot/internal/operations"
+	"pilot/internal/secrets"
 	"strings"
 	"time"
 
@@ -41,7 +42,7 @@ type api struct {
 	slots chan struct{}
 }
 
-func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine) http.Handler {
+func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, vault *secrets.Vault) http.Handler {
 	a := api{db, make(chan struct{}, 2)}
 	r := chi.NewRouter()
 	r.Route("/api", func(r chi.Router) {
@@ -63,6 +64,9 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine) h
 		})
 		r.Post("/login", a.login)
 		a.inventory(r)
+		if vault != nil {
+			a.secretRoutes(r, vault)
+		}
 		if engine != nil {
 			a.operations(r, engine)
 		}
