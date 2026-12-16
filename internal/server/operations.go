@@ -58,7 +58,7 @@ func (a api) operations(r chi.Router, e *operations.Engine) {
 				fail(w, 403, err.Error())
 			case errors.Is(err, operations.ErrMissing):
 				fail(w, 404, err.Error())
-			case errors.Is(err, inventory.ErrHealth), errors.Is(err, inventory.ErrTarget), errors.Is(err, inventory.ErrDependency), errors.Is(err, operations.ErrDocker), errors.Is(err, operations.ErrConflict), errors.Is(err, operations.ErrBusy), errors.Is(err, operations.ErrOffline):
+			case errors.Is(err, inventory.ErrImage), errors.Is(err, inventory.ErrHealth), errors.Is(err, inventory.ErrTarget), errors.Is(err, inventory.ErrDependency), errors.Is(err, operations.ErrDocker), errors.Is(err, operations.ErrConflict), errors.Is(err, operations.ErrBusy), errors.Is(err, operations.ErrOffline):
 				fail(w, 409, err.Error())
 			default:
 				unavailable(w)

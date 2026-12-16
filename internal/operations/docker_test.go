@@ -84,4 +84,45 @@ func TestDockerDispatch(t *testing.T) {
 	if !done {
 		t.Fatal("missing verification")
 	}
+
+	_, err = db.Exec("UPDATE agents SET capabilities=array_append(capabilities,'docker.update.v1')")
+	check(err)
+	c.Names = []string{"/test"}
+	c.Detail.Config.Image = "example:v1"
+	c.Update = &inventory.ImageUpdate{Available: true, Current: "sha256:" + strings.Repeat("a", 64), Latest: "sha256:" + strings.Repeat("b", 64), Checked: time.Now()}
+	save("running")
+	prepareUpdate := func() Plan {
+		p, err := e.PrepareTarget(ctx, 1, 1, inventory.UpdateAction, Target{Container: c.ID})
+		check(err)
+		if p.Update == nil || p.Update.Digest != c.Update.Latest {
+			t.Fatal("missing preview")
+		}
+		return p
+	}
+	p = prepareUpdate()
+	c.Update.Latest = "sha256:" + strings.Repeat("c", 64)
+	save("running")
+	if _, err = e.Decide(ctx, 1, p.ID, p.Version, false); !errors.Is(err, ErrConflict) {
+		t.Fatal("changed digest", err)
+	}
+	p = prepareUpdate()
+	p, err = e.Decide(ctx, 1, p.ID, p.Version, false)
+	check(err)
+	if e.runDocker(ctx, p.ID, p.Job.Int64) == nil {
+		t.Fatal("job not pending")
+	}
+	cmd = pull("agent", nil)
+	if cmd == nil || len(cmd.UpdatePlan) == 0 || pull("agent", nil) != nil {
+		t.Fatal("invalid update dispatch")
+	}
+	c.ID = strings.Repeat("d", 64)
+	c.Detail.Id = c.ID
+	c.Update.Current = c.Update.Latest
+	c.Update.Available = false
+	save("replacement")
+	pull("agent", &pb.DockerResult{Operation: p.ID, Id: cmd.Id, Success: true, Replacement: c.ID})
+	check(db.QueryRow("SELECT state='completed' AND verified_at IS NOT NULL FROM operations WHERE id=$1", p.ID).Scan(&done))
+	if !done {
+		t.Fatal("replacement not verified")
+	}
 }

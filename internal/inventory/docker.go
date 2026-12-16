@@ -15,8 +15,8 @@ import (
 
 // Only these fields may leave the host. Never forward raw Docker responses.
 type Inspection struct {
-	Id, Created string
-	State       struct {
+	Id, Created, Image string
+	State              struct {
 		Status, StartedAt, FinishedAt string
 		ExitCode                      int
 		Health                        *struct{ Status string }
@@ -47,10 +47,11 @@ type Stats struct {
 	CPU *float64 `json:"cpu_usage,omitempty"`
 }
 type Container struct {
-	ID     string   `json:"id"`
-	Names  []string `json:"names"`
-	Image  string   `json:"image"`
-	State  string   `json:"state"`
+	Update *ImageUpdate `json:"image_update,omitempty"`
+	ID     string       `json:"id"`
+	Names  []string     `json:"names"`
+	Image  string       `json:"image"`
+	State  string       `json:"state"`
 	Labels struct {
 		Project string `json:"com.docker.compose.project,omitempty"`
 		Service string `json:"com.docker.compose.service,omitempty"`
@@ -95,7 +96,10 @@ func read(ctx context.Context, c *http.Client, path string, out any) error {
 
 // Collector is owned by a single agent stream. Docker one-shot stats do not
 // include the previous CPU reading, so keep one baseline per container.
-type Collector struct{ previous map[string]cpuSample }
+type Collector struct {
+	previous map[string]cpuSample
+	Images   map[string]ImageUpdate
+}
 
 func (c *Collector) docker(ctx context.Context, socket string) *pb.DockerEnvironment {
 	return c.inspectDocker(ctx, socket, true)
@@ -145,6 +149,10 @@ func (c *Collector) inspectDocker(ctx context.Context, socket string, stats bool
 			var detail Inspection
 			if read(ctx, client, base+"/json", &detail) == nil && detail.Id == row.ID {
 				row.Detail = &detail
+				if u, ok := c.Images[row.ID]; ok {
+					u.Stale = !u.Fresh()
+					row.Update = &u
+				}
 				if row.Mode == "" {
 					row.Mode = detail.HostConfig.NetworkMode
 				}

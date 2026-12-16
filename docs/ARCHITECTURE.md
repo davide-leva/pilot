@@ -397,7 +397,15 @@ La vista Log richiede `GET /api/logs/stream?tail=100` con il token Bearer della 
 
 Gli identificatori devono corrispondere all’inventario Docker. Il browser conserva gli ultimi 500 messaggi e applica i filtri in locale. Pausa congela la vista mentre il flusso continua. La demo genera messaggi simulati senza collegarsi al server.
 
-La vista Aggiornamenti usa i campi `available`, `stale`, `current_version` e `latest_version` di `image_update`. Per ogni container selezionato invia in sequenza il comando Docker di aggiornamento esistente. Lo stato `updating` conferma la presa in carico. Per verificare l’esito si rilegge l’inventario con **Verifica di nuovo**.
+### Aggiornamenti Docker
+
+**Verifica di nuovo** invia `POST /api/docker-envs/scan`. Il server registra una richiesta per ambiente raggiungibile con capacità `docker.update.v1`. L’agent confronta i digest locali con il manifest remoto dello stesso tag tramite il socket Docker. Le richieste uguali vengono raggruppate e la scansione prosegue mentre l’agent invia i campioni. I campi `available`, `stale`, `current_version`, `latest_version`, `checked_at` e `problem` di `image_update` distinguono versioni, dati scaduti e verifiche impossibili. La validità è di 15 minuti. Una nuova connessione dell’agent richiede una nuova scansione.
+
+La selezione prepara un piano B04 `docker.update` per container. La conferma blocca digest, identità, stato e dipendenze anche fuori dallo stack. Il browser conferma il piano successivo solo dopo `completed` con `verified_at`. Un errore interrompe la sequenza. La chiusura del browser lascia proseguire il job già confermato. I piani ancora da confermare scadono dopo dieci minuti.
+
+L’agent ripete il controllo del registro e del grafo, scarica il tag e confronta il digest prima di fermare i container. Le configurazioni Docker complete restano in memoria sull’host. La ricreazione conserva configurazione effettiva, bind, volumi nominati e alias delle reti supportate. Un indirizzo statico, un volume anonimo, `VolumesFrom` o `AutoRemove` impediscono la ricreazione. Le copie arrestate `pilot-old-<id>` sono rimosse senza cancellare i volumi dopo la verifica locale. In caso di interruzione possono richiedere recupero manuale.
+
+I consumatori si fermano per primi. Il nuovo proprietario deve risultare healthy con un nuovo SandboxID Docker. Per Gluetun l’agent richiede anche un’interfaccia tun o wg visibile nella rete del processo. Per ogni consumatore controlla il vincolo `container:<nuovo-id>` prima dell’avvio e dopo, la stabilità del sandbox e, quando Linux concede accesso, la corrispondenza degli inode dei namespace. I consumatori già fermi restano fermi. Un controllo fallito blocca la prosecuzione. Il server confronta la ricevuta con una nuova ispezione ricevuta dall’agent.
 
 ## Console interattiva degli host
 

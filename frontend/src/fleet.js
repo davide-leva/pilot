@@ -121,3 +121,29 @@ export function mergeLogs(old, batch) {
     .sort((a, b) => b.time - a.time)
     .slice(0, 500)
 }
+
+export function shortVersion(value) {
+  return value?.startsWith('sha256:') ? value.slice(7, 19) : value
+}
+
+export async function followUpdate(
+  plan,
+  decide,
+  list,
+  status,
+  wait = () => new Promise((resolve) => setTimeout(resolve, 1500)),
+) {
+  const receipt = await decide(plan)
+  if (!['queued', 'running', 'completed'].includes(receipt.state))
+    throw Error('Piano non accettato')
+  status('In coda')
+  for (;;) {
+    await wait()
+    const job = (await list()).find((item) => item.id === plan.id)
+    if (!job) throw Error('Esito non disponibile. Controlla Piani e job.')
+    if (job.state === 'completed' && job.verified_at) return
+    if (!['queued', 'running', 'retrying', 'verified'].includes(job.state))
+      throw Error(job.message || 'Aggiornamento non verificato')
+    status(job.dispatched_at ? 'Aggiornamento in corso' : 'In coda')
+  }
+}

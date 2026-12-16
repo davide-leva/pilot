@@ -118,3 +118,11 @@ L’agent 0.7.1 offre la console solo se avviato con `--console`. Per un host gi
 Da **Rete** o **Docker** aprire il dettaglio dell’host e premere **Console**. CPU e RAM mostrano gli ultimi 15 minuti. L’aggiornamento delle metriche mantiene la sessione interattiva. Con un agent non privilegiato il terminale indica l’account locale dell’agent e usa `su --login`. Al prompt Password inserire la password Linux di quell’account. Se l’agent gira come root, il programma di sistema `login` richiede il nome utente e applica l’autenticazione locale. Sono necessari un PTY e il programma di accesso del sistema. Non serve un demone SSH.
 
 Una sola sessione per host. **Disconnetti**, l’uscita dalla vista e la revoca della sessione amministrativa chiudono il collegamento. Il limite è di 15 minuti senza input e un’ora complessiva. La riconnessione è manuale e apre una nuova sessione. Per disabilitare la funzione riavviare l’agent senza il flag. In demo la console simula solo i comandi elencati da `help`.
+
+## Aggiornamenti Docker
+
+Con l’agent 0.8.0 aprire **Operazioni → Aggiornamenti** e premere **Verifica di nuovo**. La scansione contatta i registri attraverso Docker e confronta i digest dello stesso tag. I risultati durano 15 minuti. Le immagini fissate a digest e i registri che richiedono credenziali non sono aggiornabili da questa vista.
+
+Selezionare i container attivi, controllare il piano e confermare. Pilot attende la nuova ispezione di ciascun container prima di passare al successivo. Tenere aperta la pagina durante la sequenza. I job confermati sono consultabili in **Piani e job**. Aggiornare in due passaggi distinti l’immagine di un proprietario di rete e quelle dei suoi dipendenti.
+
+La ricreazione riprende la configurazione corrente di Docker. Non rilegge i file Compose e non applica nuovi secret. I dati nello strato scrivibile del container vengono persi alla sostituzione. Usare volumi nominati o bind mount per i dati persistenti. Configurazioni con volumi anonimi, IP statici, rimozione automatica o volumi ereditati vengono bloccate. Se il job si interrompe controllare i container e le eventuali copie arrestate `pilot-old-…` prima di intervenire. Per Gluetun mantenere attivo il controllo di salute della VPN. L’agent verifica anche la presenza del tunnel e il collegamento al nuovo namespace.

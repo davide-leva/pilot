@@ -29,13 +29,13 @@ type Step struct {
 }
 
 func DockerAction(action string) bool {
-	return action == "docker.start" || action == "docker.stop" || action == "docker.restart"
+	return action == UpdateAction || action == "docker.start" || action == "docker.stop" || action == "docker.restart"
 }
 
 // Resolve references across the entire daemon, including stopped containers.
 // Bridge membership alone never implies a dependency.
 func Steps(rows []Container, action, id, stack string) ([]Step, error) {
-	if !DockerAction(action) || (id == "") == (stack == "") {
+	if action == UpdateAction && id == "" || !DockerAction(action) || (id == "") == (stack == "") {
 		return nil, ErrTarget
 	}
 	index := map[string]Container{}
@@ -89,7 +89,13 @@ func Steps(rows []Container, action, id, stack string) ([]Step, error) {
 			return nil, ErrDependency
 		}
 		c, o := index[child], index[parent]
-		if selected[parent] && c.State != "exited" && c.State != "created" && !(action == "docker.stop" && selected[child]) {
+		if selected[parent] && action == UpdateAction {
+			if c.State != "running" && c.State != "exited" && c.State != "created" || o.Mode == "host" || o.Mode == "none" {
+				return nil, ErrDependency
+			}
+			selected[child] = true
+		}
+		if action != UpdateAction && selected[parent] && c.State != "exited" && c.State != "created" && !(action == "docker.stop" && selected[child]) {
 			return nil, ErrDependency
 		}
 		if selected[child] && action != "docker.stop" {
@@ -116,6 +122,9 @@ func Steps(rows []Container, action, id, stack string) ([]Step, error) {
 	sort.Slice(steps, func(i, j int) bool {
 		a, b := steps[i], steps[j]
 		if (a.Owner == "") != (b.Owner == "") {
+			if action == UpdateAction {
+				return a.Owner == ""
+			}
 			return a.Owner != ""
 		}
 		return a.ID < b.ID
@@ -142,6 +151,9 @@ func Execute(ctx context.Context, socket string, cmd *pb.DockerCommand) *pb.Dock
 	result := &pb.DockerResult{Operation: cmd.Operation, Id: cmd.Id}
 	if !fullID.MatchString(cmd.Id) || !DockerAction(cmd.Action) || cmd.Operation == "" {
 		return result
+	}
+	if cmd.Action == UpdateAction {
+		return executeUpdate(ctx, socket, cmd, result)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

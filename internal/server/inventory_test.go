@@ -56,6 +56,15 @@ func TestInventory(t *testing.T) {
 		t.Fatal("host duplicated")
 	}
 	first := list("docker-envs")[0]
+	call(t, h, "POST", "docker-envs/scan", "{}", "", 401)
+	_, err = db.Exec("UPDATE agents SET capabilities=ARRAY['docker.update.v1']")
+	check(err)
+	if call(t, h, "POST", "docker-envs/scan", "{}", token, 200)["hosts"] != float64(1) || list("docker-envs")[0]["scanning"] != true {
+		t.Fatal("scan not queued")
+	}
+	if call(t, h, "POST", "docker-envs/scan", "{}", token, 200)["hosts"] != float64(0) {
+		t.Fatal("duplicate scan")
+	}
 	base := "docker-envs/1/containers"
 	if list(base)[0]["inspection"] != nil {
 		t.Fatal("list leaks details")

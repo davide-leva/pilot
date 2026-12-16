@@ -537,3 +537,5 @@ export function changeSecret(action, item, fields = {}) {
     { ...fields, revision: item.revision },
   )
 }
+
+export const scanImages = () => request('docker-envs/scan', 'POST', {})

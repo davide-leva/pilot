@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. Il prossimo blocco è B08, dedicato agli aggiornamenti Docker.
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. Il prossimo blocco è B09, dedicato al catalogo servizi e ai provider.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -127,4 +127,11 @@ I servizi definiti nel catalogo Pilot si aggiungeranno ai filtri con B09. I serv
 - [x] Abilitare la console per host con `--console` e riutilizzare il canale mTLS dell’agent. Riservare il terminale all’amministratore e delegare l’accesso al sistema operativo.
 - [x] Verificare la modalità disabilitata, l’accesso interattivo su Linux isolato, il ridimensionamento del PTY, l’esclusività per host e la revoca della sessione. Mantenere la demo simulata.
 
-La console è un’estensione fuori dalla numerazione iniziale. Il prossimo blocco resta B08.
+La console è un’estensione fuori dalla numerazione iniziale.
+
+## B08 · Aggiornamenti Docker
+
+- [x] Confrontare i digest sul tag in uso e distinguere dati scaduti, registro non verificabile e agent senza supporto.
+- [x] Preparare i piani dalla vista Aggiornamenti, mostrare i dipendenti e attendere la verifica di ogni job prima della conferma successiva.
+- [x] Verificare immagine e configurazione prima della sostituzione, coordinare i consumatori del namespace e bloccare il riavvio se rete o VPN non sono verificabili.
+- [x] Verificare il nuovo inventario e mantenere lo storico in Piani e job.

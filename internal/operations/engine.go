@@ -108,10 +108,11 @@ func allowed(ctx context.Context, tx *sql.Tx, user int64) error {
 }
 
 type Plan struct {
-	ID      string        `json:"id"`
-	Version string        `json:"version"`
-	State   string        `json:"state"`
-	Job     sql.NullInt64 `json:"-"`
+	ID      string                `json:"id"`
+	Version string                `json:"version"`
+	State   string                `json:"state"`
+	Update  *inventory.UpdatePlan `json:"update,omitempty"`
+	Job     sql.NullInt64         `json:"-"`
 }
 
 func (e *Engine) Prepare(ctx context.Context, user, host int64, action string) (Plan, error) {
@@ -139,6 +140,13 @@ func (e *Engine) PrepareTarget(ctx context.Context, user, host int64, action str
 		if err != nil {
 			return p, err
 		}
+	}
+	if action == inventory.UpdateAction {
+		var preview struct{ Docker dockerPlan }
+		if err = json.Unmarshal(base, &preview); err != nil {
+			return p, err
+		}
+		p.Update = preview.Docker.Update
 	}
 	p.ID = rand.Text()
 	p.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%d:%s", p.ID, action, host, base))))
@@ -216,7 +224,7 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 			return p, ErrConflict
 		}
 		current, err = dockerBaseline(ctx, tx, host, action, old.Docker, current)
-		if err != nil && !errors.Is(err, ErrDocker) && !errors.Is(err, inventory.ErrHealth) && !errors.Is(err, inventory.ErrDependency) && !errors.Is(err, inventory.ErrTarget) {
+		if err != nil && !errors.Is(err, ErrDocker) && !errors.Is(err, inventory.ErrImage) && !errors.Is(err, inventory.ErrHealth) && !errors.Is(err, inventory.ErrDependency) && !errors.Is(err, inventory.ErrTarget) {
 			return p, err
 		}
 	}

@@ -23,11 +23,13 @@ message Heartbeat {
   repeated string capabilities = 2;
   Snapshot snapshot = 3;
   DockerResult result = 4;
+  int64 scan_completed = 5;
 }
 message Receipt {
   int64 host_id = 1;
   string agent_id = 2;
   DockerCommand command = 3;
+  int64 scan_requested = 4;
 }
 message DockerCommand {
   string operation = 1;
@@ -37,11 +39,14 @@ message DockerCommand {
   string mode = 5;
   string owner = 6;
   int64 expires = 7;
+  bytes update_plan = 8;
 }
 message DockerResult {
   string operation = 1;
   string id = 2;
   bool success = 3;
+  string replacement = 4;
+  string failure_stage = 5;
 }
 message Listener {
   string ip = 1;

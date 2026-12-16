@@ -528,7 +528,7 @@ function App() {
         <ServerSecrets />
       ) : !demo && page === 'operations' ? (
         <Operations key={planId || tab} initialHost={tab} planId={planId} />
-      ) : !demo && !realInventory && page !== 'logs' ? (
+      ) : !demo && !realInventory && !['logs', 'updates'].includes(page) ? (
         <ServerHome />
       ) : (
         <main className="wrap">

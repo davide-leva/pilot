@@ -147,6 +147,7 @@ type Heartbeat struct {
 	Capabilities  []string               `protobuf:"bytes,2,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	Snapshot      *Snapshot              `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
 	Result        *DockerResult          `protobuf:"bytes,4,opt,name=result,proto3" json:"result,omitempty"`
+	ScanCompleted int64                  `protobuf:"varint,5,opt,name=scan_completed,json=scanCompleted,proto3" json:"scan_completed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -209,11 +210,19 @@ func (x *Heartbeat) GetResult() *DockerResult {
 	return nil
 }
 
+func (x *Heartbeat) GetScanCompleted() int64 {
+	if x != nil {
+		return x.ScanCompleted
+	}
+	return 0
+}
+
 type Receipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	HostId        int64                  `protobuf:"varint,1,opt,name=host_id,json=hostId,proto3" json:"host_id,omitempty"`
 	AgentId       string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	Command       *DockerCommand         `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
+	ScanRequested int64                  `protobuf:"varint,4,opt,name=scan_requested,json=scanRequested,proto3" json:"scan_requested,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -269,6 +278,13 @@ func (x *Receipt) GetCommand() *DockerCommand {
 	return nil
 }
 
+func (x *Receipt) GetScanRequested() int64 {
+	if x != nil {
+		return x.ScanRequested
+	}
+	return 0
+}
+
 type DockerCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Operation     string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
@@ -278,6 +294,7 @@ type DockerCommand struct {
 	Mode          string                 `protobuf:"bytes,5,opt,name=mode,proto3" json:"mode,omitempty"`
 	Owner         string                 `protobuf:"bytes,6,opt,name=owner,proto3" json:"owner,omitempty"`
 	Expires       int64                  `protobuf:"varint,7,opt,name=expires,proto3" json:"expires,omitempty"`
+	UpdatePlan    []byte                 `protobuf:"bytes,8,opt,name=update_plan,json=updatePlan,proto3" json:"update_plan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -361,11 +378,20 @@ func (x *DockerCommand) GetExpires() int64 {
 	return 0
 }
 
+func (x *DockerCommand) GetUpdatePlan() []byte {
+	if x != nil {
+		return x.UpdatePlan
+	}
+	return nil
+}
+
 type DockerResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Operation     string                 `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
 	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	Success       bool                   `protobuf:"varint,3,opt,name=success,proto3" json:"success,omitempty"`
+	Replacement   string                 `protobuf:"bytes,4,opt,name=replacement,proto3" json:"replacement,omitempty"`
+	FailureStage  string                 `protobuf:"bytes,5,opt,name=failure_stage,json=failureStage,proto3" json:"failure_stage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -419,6 +445,20 @@ func (x *DockerResult) GetSuccess() bool {
 		return x.Success
 	}
 	return false
+}
+
+func (x *DockerResult) GetReplacement() string {
+	if x != nil {
+		return x.Replacement
+	}
+	return ""
+}
+
+func (x *DockerResult) GetFailureStage() string {
+	if x != nil {
+		return x.FailureStage
+	}
+	return ""
 }
 
 type Listener struct {
@@ -1211,16 +1251,18 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\bIdentity\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\x03R\x06hostId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12'\n" +
-	"\x0fcertificate_der\x18\x03 \x01(\fR\x0ecertificateDer\"\xa9\x01\n" +
+	"\x0fcertificate_der\x18\x03 \x01(\fR\x0ecertificateDer\"\xd0\x01\n" +
 	"\tHeartbeat\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\"\n" +
 	"\fcapabilities\x18\x02 \x03(\tR\fcapabilities\x12.\n" +
 	"\bsnapshot\x18\x03 \x01(\v2\x12.pilot.v1.SnapshotR\bsnapshot\x12.\n" +
-	"\x06result\x18\x04 \x01(\v2\x16.pilot.v1.DockerResultR\x06result\"p\n" +
+	"\x06result\x18\x04 \x01(\v2\x16.pilot.v1.DockerResultR\x06result\x12%\n" +
+	"\x0escan_completed\x18\x05 \x01(\x03R\rscanCompleted\"\x97\x01\n" +
 	"\aReceipt\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\x03R\x06hostId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x121\n" +
-	"\acommand\x18\x03 \x01(\v2\x17.pilot.v1.DockerCommandR\acommand\"\xb3\x01\n" +
+	"\acommand\x18\x03 \x01(\v2\x17.pilot.v1.DockerCommandR\acommand\x12%\n" +
+	"\x0escan_requested\x18\x04 \x01(\x03R\rscanRequested\"\xd4\x01\n" +
 	"\rDockerCommand\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x0e\n" +
@@ -1228,11 +1270,15 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\astarted\x18\x04 \x01(\tR\astarted\x12\x12\n" +
 	"\x04mode\x18\x05 \x01(\tR\x04mode\x12\x14\n" +
 	"\x05owner\x18\x06 \x01(\tR\x05owner\x12\x18\n" +
-	"\aexpires\x18\a \x01(\x03R\aexpires\"V\n" +
+	"\aexpires\x18\a \x01(\x03R\aexpires\x12\x1f\n" +
+	"\vupdate_plan\x18\b \x01(\fR\n" +
+	"updatePlan\"\x9d\x01\n" +
 	"\fDockerResult\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
-	"\asuccess\x18\x03 \x01(\bR\asuccess\"J\n" +
+	"\asuccess\x18\x03 \x01(\bR\asuccess\x12 \n" +
+	"\vreplacement\x18\x04 \x01(\tR\vreplacement\x12#\n" +
+	"\rfailure_stage\x18\x05 \x01(\tR\ffailureStage\"J\n" +
 	"\bListener\x12\x0e\n" +
 	"\x02ip\x18\x01 \x01(\tR\x02ip\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\rR\x04port\x12\x1a\n" +

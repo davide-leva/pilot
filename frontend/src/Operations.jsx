@@ -18,6 +18,7 @@ const states = {
   failed: 'Fallito',
 }
 const commands = {
+  'docker.update': 'Aggiornamento immagine',
   'docker.start': 'Avvio',
   'docker.stop': 'Arresto',
   'docker.restart': 'Riavvio',
@@ -164,6 +165,23 @@ export function Operations({ initialHost, planId }) {
               {p.attempt > 0 &&
                 ' · Tentativo ' + p.attempt + (p.docker ? '' : '/3')}
             </p>
+            {p.docker?.update && (
+              <div>
+                <p>
+                  {p.docker.update.image} ·{' '}
+                  {p.docker.update.current.slice(7, 19)} →{' '}
+                  {p.docker.update.digest.slice(7, 19)}
+                </p>
+                {p.docker.update.dependents?.map((d) => (
+                  <p key={d.id}>
+                    Rete condivisa · {d.name} ·{' '}
+                    {d.state === 'running'
+                      ? 'Arresto e riavvio dopo verifica della rete'
+                      : 'Resta fermo'}
+                  </p>
+                ))}
+              </div>
+            )}
             {p.docker && (
               <ol>
                 {p.docker.steps.map((step, i) => (

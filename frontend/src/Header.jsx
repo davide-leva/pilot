@@ -82,6 +82,7 @@ const groups = demo
         [
           ['operations', 'Piani e job', Activity],
           ['logs', 'Log', ScrollText],
+          ['updates', 'Aggiornamenti', Download],
         ],
       ],
       ['Deployment', [['deployment/secrets', 'Secrets', KeyRound]]],

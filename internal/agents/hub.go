@@ -168,6 +168,15 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 				return unavailable
 			}
 		}
+		ack.ScanRequested = 0
+		if slices.Contains(beat.Capabilities, "docker.update.v1") && beat.Snapshot != nil {
+			err = h.db.QueryRowContext(ctx, `UPDATE docker_environments SET scan_completed=CASE WHEN scan_requested=$2 AND available THEN $2 ELSE scan_completed END
+   WHERE host_id=$1 AND local_id='local' AND scan_requested>scan_completed AND scan_requested_at>now()-interval '2 minutes'
+   RETURNING CASE WHEN scan_requested>scan_completed THEN scan_requested ELSE 0 END`, ack.HostId, beat.ScanCompleted).Scan(&ack.ScanRequested)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return unavailable
+			}
+		}
 		if err = stream.Send(ack); err != nil {
 			return err
 		}

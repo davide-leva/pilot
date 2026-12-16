@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
@@ -19,7 +20,8 @@ type Target struct {
 }
 type dockerPlan struct {
 	Target
-	Steps []inventory.Step `json:"steps"`
+	Update *inventory.UpdatePlan `json:"update,omitempty"`
+	Steps  []inventory.Step      `json:"steps"`
 }
 
 func containers(ctx context.Context, tx *sql.Tx, host int64) ([]inventory.Container, error) {
@@ -51,7 +53,22 @@ func dockerBaseline(ctx context.Context, tx *sql.Tx, host int64, action string, 
 	if err != nil {
 		return nil, err
 	}
-	plan, err := json.Marshal(dockerPlan{target, steps})
+	d := dockerPlan{Target: target, Steps: steps}
+	if action == inventory.UpdateAction {
+		var enabled bool
+		if err = tx.QueryRowContext(ctx, `SELECT 'docker.update.v1'=ANY(a.capabilities) AND scan_requested=scan_completed FROM agents a JOIN docker_environments d USING(host_id) WHERE host_id=$1 AND local_id='local'`, host).Scan(&enabled); err != nil {
+			return nil, err
+		}
+		if !enabled {
+			return nil, ErrDocker
+		}
+		d.Update, err = inventory.PlanUpdate(rows, target.Container)
+		if err != nil {
+			return nil, err
+		}
+		d.Steps = steps[:1]
+	}
+	plan, err := json.Marshal(d)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +87,7 @@ func (e *Engine) runDocker(ctx context.Context, id string, job int64) error {
 		return err
 	}
 	_, err = e.db.ExecContext(ctx, `UPDATE operations SET state='failed',results=CASE WHEN dispatched_at IS NOT NULL THEN results||'["unknown"]'::jsonb ELSE results END,message='Tempo scaduto. Verifica lo stato dei container prima di riprovare.'
- WHERE id=$1 AND job_id=$2 AND state='running' AND (dispatched_at<now()-interval '45 seconds'
+ WHERE id=$1 AND job_id=$2 AND state='running' AND (dispatched_at<now()-CASE WHEN action='docker.update' THEN interval '6 minutes' ELSE interval '45 seconds' END
  OR (dispatched_at IS NULL AND confirmed_at<now()-interval '45 seconds'))`, id, job)
 	if err != nil {
 		return err
@@ -127,7 +144,12 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 	} else if err != nil {
 		return nil, err
 	}
-	if !sent.Valid {
+	if !sent.Valid && action == inventory.UpdateAction {
+		current, err := inventory.PlanUpdate(rows, step.ID)
+		if err != nil || !reflect.DeepEqual(current, plan.Update) {
+			return fail("Immagine o dipendenze cambiate")
+		}
+	} else if !sent.Valid {
 		reviewed, err := inventory.Steps(rows, action, plan.Container, plan.Stack)
 		if err != nil || !slices.Equal(reviewed, plan.Steps) {
 			return fail("Piano cambiato prima dell’esecuzione")
@@ -137,7 +159,23 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 		if result == nil || result.Operation != id || result.Id != step.ID {
 			return nil, nil
 		}
-		if !result.Success || !inventory.Verified(action, step, rows) {
+		verified := inventory.Verified(action, step, rows)
+		if action == inventory.UpdateAction {
+			verified = plan.Update != nil && plan.Update.Verified(rows, result)
+			if !result.Success {
+				switch result.FailureStage {
+				case "pull":
+					return fail("Download o digest non verificato")
+				case "network":
+					return fail("Rete o VPN non verificata. Controlla i dipendenti prima di riavviarli.")
+				case "recreate":
+					return fail("Ricreazione incompleta. Controlla i container e le copie arrestate.")
+				default:
+					return fail("Controllo preliminare non superato. Verifica configurazione e immagine.")
+				}
+			}
+		}
+		if !result.Success || !verified {
 			return fail("Esito non verificato. Controlla il container.")
 		}
 		pos++
@@ -164,5 +202,9 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	return &pb.DockerCommand{Operation: id, Action: action, Id: step.ID, Started: step.Started, Mode: step.Mode, Owner: step.Owner, Expires: time.Now().Add(15 * time.Second).Unix()}, nil
+	var update []byte
+	if plan.Update != nil {
+		update, _ = json.Marshal(plan.Update)
+	}
+	return &pb.DockerCommand{UpdatePlan: update, Operation: id, Action: action, Id: step.ID, Started: step.Started, Mode: step.Mode, Owner: step.Owner, Expires: time.Now().Add(15 * time.Second).Unix()}, nil
 }

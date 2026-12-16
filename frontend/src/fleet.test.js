@@ -132,3 +132,27 @@ test('SSE session expiry is handled separately from records', async () => {
   )
   assert.deepEqual(events, [{ expired: true }])
 })
+
+test('An accepted update waits for a verified replacement', async () => {
+  const { followUpdate } = await import('./fleet.js')
+  const statuses = []
+  const jobs = [
+    { state: 'running', dispatched_at: 'now' },
+    { state: 'completed', verified_at: 'now' },
+  ]
+  const run = () =>
+    followUpdate(
+      { id: 'job' },
+      async () => ({ state: 'queued' }),
+      async () => [{ id: 'job', ...jobs.shift() }],
+      (status) => statuses.push(status),
+      async () => {},
+    )
+  await run()
+  assert.deepEqual(statuses, ['In coda', 'Aggiornamento in corso'])
+  assert.equal(jobs.length, 0)
+  jobs.push({ state: 'completed' })
+  await assert.rejects(run(), /non verificato/)
+  jobs.push({ state: 'failed', message: 'VPN non verificata' })
+  await assert.rejects(run(), /VPN non verificata/)
+})
