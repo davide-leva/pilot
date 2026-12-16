@@ -51,12 +51,19 @@ function example() {
   }
   return data
 }
-async function request(path, method = 'GET', body, expectList = true) {
+async function request(
+  path,
+  method = 'GET',
+  body,
+  expectList = true,
+  revision,
+) {
   const token = demo ? null : sessionStorage.getItem('pilot.session')
   const response = await fetch('/api/' + path, {
     method,
     headers: {
       ...(token && { Authorization: 'Bearer ' + token }),
+      ...(revision && { 'If-Match': revision }),
       ...(body && { 'Content-Type': 'application/json' }),
     },
     body: JSON.stringify(body),
@@ -539,3 +546,22 @@ export function changeSecret(action, item, fields = {}) {
 }
 
 export const scanImages = () => request('docker-envs/scan', 'POST', {})
+
+export const catalogResources = (kind) => request('resources/' + kind)
+export const providerList = () => request('providers')
+export const syncProvider = (kind) =>
+  request('providers/' + kind + '/sync', 'POST', {})
+export const configureProvider = (provider, values) =>
+  request(
+    'providers/' + provider.kind,
+    values ? 'PUT' : 'DELETE',
+    values,
+    true,
+    provider.revision,
+  )
+export const bindResource = (kind, values) =>
+  request('resources/' + kind + '/binding', 'PUT', values)
+export const saveService = (id, values) =>
+  id
+    ? request('services/' + id, values ? 'PUT' : 'DELETE', values)
+    : createService(values)

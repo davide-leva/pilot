@@ -30,7 +30,7 @@ export function dockerCell(key, row, onPort) {
   return (
     <div className="ports">
       {row.ports.map((port) => {
-        if (!demo || port.type !== 'tcp' || !port.links)
+        if (port.type !== 'tcp' || !port.links)
           return <span key={port.label}>{port.label}</span>
         return (port.links.length ? port.links : [null]).map((service) => {
           const title = service

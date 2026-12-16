@@ -93,7 +93,7 @@ export function Confirm({ title, description, action, run, close, children }) {
     </Dialog>
   )
 }
-function Metric({ title, count, caption, kind, href, containers }) {
+export function Metric({ title, count, caption, kind, href, containers }) {
   return (
     <a className={'panel ' + kind} href={href}>
       <Artwork kind={kind} containerCount={containers} id={'summary-' + kind} />

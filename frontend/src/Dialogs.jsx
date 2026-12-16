@@ -284,7 +284,9 @@ export function ResourceDialog({ kind, row, close, refresh, draft }) {
                         name="tls"
                         defaultChecked={row?.tls ?? true}
                       />{' '}
-                      TLS · Richiedi certificato tramite Pilot
+                      {demo
+                        ? 'TLS · Richiedi certificato tramite Pilot'
+                        : 'TLS richiesto · Solo catalogo'}
                     </label>
                     <label>
                       <input

@@ -1,0 +1,167 @@
+// Package catalog contains read-only provider adapters. Never retain raw responses:
+// certificate metadata and advanced configurations can contain credentials.
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const Cloudflare = "https://api.cloudflare.com/client/v4"
+
+var ZoneID = regexp.MustCompile("^[a-fA-F0-9]{32}$")
+var ErrProvider = errors.New("inventario del provider non verificabile")
+
+type Resource struct {
+	Key        string `json:"key"`
+	Name       string `json:"name,omitempty"`
+	Domain     string `json:"domain,omitempty"`
+	RecordType string `json:"record_type,omitempty"`
+	Value      string `json:"value,omitempty"`
+	TTL        int    `json:"ttl,omitempty"`
+	Proxied    bool   `json:"proxied,omitempty"`
+	Upstream   string `json:"upstream,omitempty"`
+	Enabled    *bool  `json:"enabled,omitempty"`
+	TLS        bool   `json:"tls"`
+	Websocket  bool   `json:"websocket"`
+	Expires    string `json:"expires_at,omitempty"`
+}
+type Snapshot map[string][]Resource
+
+type Adapter struct {
+	Endpoint string
+	Token    string
+	Client   *http.Client
+}
+
+func (a Adapter) get(ctx context.Context, path string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", a.Endpoint+path, nil)
+	if err != nil || a.Token == "" {
+		return ErrProvider
+	}
+	req.Header.Set("Authorization", "Bearer "+a.Token)
+	client := http.Client{Timeout: 10 * time.Second}
+	if a.Client != nil {
+		client = *a.Client
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Do(req)
+	if err != nil {
+		return ErrProvider
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return ErrProvider
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil || len(data) >= 8<<20 || json.Unmarshal(data, out) != nil {
+		return ErrProvider
+	}
+	return nil
+}
+func (a Adapter) Cloudflare(ctx context.Context, zone string) (Snapshot, error) {
+	if !ZoneID.MatchString(zone) {
+		return nil, ErrProvider
+	}
+	rows := []Resource{}
+	seen := map[string]bool{}
+	for page := 1; page <= 100; page++ {
+		var response struct {
+			Success bool
+			Result  []struct {
+				ID, Type, Name, Content string
+				TTL                     int
+				Proxied                 bool
+			}
+			Info struct {
+				Page       int
+				TotalPages int `json:"total_pages"`
+				Total      int `json:"total_count"`
+			} `json:"result_info"`
+		}
+		path := fmt.Sprintf("/zones/%s/dns_records?page=%d&per_page=100", zone, page)
+		if a.get(ctx, path, &response) != nil || !response.Success || response.Result == nil || response.Info.Page != page {
+			return nil, ErrProvider
+		}
+		for _, item := range response.Result {
+			if item.ID == "" || seen[item.ID] || item.Type == "" || item.Name == "" {
+				return nil, ErrProvider
+			}
+			seen[item.ID] = true
+			rows = append(rows, Resource{Key: item.ID, Name: strings.ToLower(item.Name), RecordType: item.Type, Value: item.Content, TTL: item.TTL, Proxied: item.Proxied})
+		}
+		if page >= response.Info.TotalPages {
+			if len(rows) != response.Info.Total {
+				return nil, ErrProvider
+			}
+			return Snapshot{"records": rows}, nil
+		}
+	}
+	return nil, ErrProvider
+}
+func (a Adapter) NPM(ctx context.Context) (Snapshot, error) {
+	var hosts []struct {
+		ID          int
+		Domains     []string `json:"domain_names"`
+		Scheme      string   `json:"forward_scheme"`
+		Host        string   `json:"forward_host"`
+		Port        int      `json:"forward_port"`
+		Enabled     *bool
+		Certificate int  `json:"certificate_id"`
+		Websocket   bool `json:"allow_websocket_upgrade"`
+	}
+	var certs []struct {
+		ID      int
+		Domains []string `json:"domain_names"`
+		Expires string   `json:"expires_on"`
+	}
+	if a.get(ctx, "/api/nginx/proxy-hosts", &hosts) != nil || hosts == nil || a.get(ctx, "/api/nginx/certificates", &certs) != nil || certs == nil {
+		return nil, ErrProvider
+	}
+	s := Snapshot{"routes": {}, "certs": {}}
+	for _, h := range hosts {
+		if h.ID <= 0 || len(h.Domains) == 0 || h.Host == "" || h.Port < 1 || h.Port > 65535 || h.Enabled == nil || h.Scheme != "http" && h.Scheme != "https" {
+			return nil, ErrProvider
+		}
+		for _, domain := range h.Domains {
+			domain = strings.ToLower(domain)
+			if domain == "" {
+				return nil, ErrProvider
+			}
+			addr := net.JoinHostPort(strings.Trim(h.Host, "[]"), strconv.Itoa(h.Port))
+			s["routes"] = append(s["routes"], Resource{Key: strconv.Itoa(h.ID) + "/" + domain, Domain: domain, Upstream: h.Scheme + "://" + addr, TLS: h.Certificate > 0, Websocket: h.Websocket, Enabled: h.Enabled})
+		}
+	}
+	for _, c := range certs {
+		if c.ID <= 0 || len(c.Domains) == 0 {
+			return nil, ErrProvider
+		}
+		for _, domain := range c.Domains {
+			domain = strings.ToLower(domain)
+			if domain == "" {
+				return nil, ErrProvider
+			}
+			expires := c.Expires
+			if ts, err := time.Parse("2006-01-02 15:04:05", expires); err == nil {
+				expires = ts.Format(time.RFC3339)
+			}
+			s["certs"] = append(s["certs"], Resource{Key: strconv.Itoa(c.ID) + "/" + domain, Domain: domain, Expires: expires})
+		}
+	}
+	return s, nil
+}
+
+func ValidEndpoint(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Scheme == "http" || u.Scheme == "https")
+}

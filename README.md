@@ -126,3 +126,14 @@ Con l’agent 0.8.0 aprire **Operazioni → Aggiornamenti** e premere **Verifica
 Selezionare i container attivi, controllare il piano e confermare. Pilot attende la nuova ispezione di ciascun container prima di passare al successivo. Tenere aperta la pagina durante la sequenza. I job confermati sono consultabili in **Piani e job**. Aggiornare in due passaggi distinti l’immagine di un proprietario di rete e quelle dei suoi dipendenti.
 
 La ricreazione riprende la configurazione corrente di Docker. Non rilegge i file Compose e non applica nuovi secret. I dati nello strato scrivibile del container vengono persi alla sostituzione. Usare volumi nominati o bind mount per i dati persistenti. Configurazioni con volumi anonimi, IP statici, rimozione automatica o volumi ereditati vengono bloccate. Se il job si interrompe controllare i container e le eventuali copie arrestate `pilot-old-…` prima di intervenire. Per Gluetun mantenere attivo il controllo di salute della VPN. L’agent verifica anche la presenza del tunnel e il collegamento al nuovo namespace.
+
+## Servizi e provider
+
+Da **Infrastruttura → Servizi** registrare un dominio, un upstream HTTP o HTTPS e, se necessario, un container Docker. Una porta TCP pubblicata in Docker permette di precompilare il servizio. Il dettaglio mostra il container, il collegamento ai log e il numero di risorse associate. «Container attivo» descrive lo stato Docker. Il monitoraggio applicativo è previsto in B11.
+
+1. In **Deployment → Secrets** creare un riferimento per ciascun token Bearer. Inserire solo il valore del token, senza prefisso. Usare credenziali con permessi di lettura.
+2. In **Risorse → Provider** scegliere **Collega**. Per Cloudflare inserire l’ID di una zona e selezionare il secret con accesso DNS in lettura. Per Nginx Proxy Manager impostare prima `PILOT_NPM_URL` in `.env` con l’origine raggiungibile dal server, per esempio `https://npm.example.internal`, senza `/api`. Ricreare il server con `docker compose up -d --wait server` e scegliere il secret del token API. Preferire HTTPS. Su HTTP il token viaggia in chiaro. Compose monta il bundle CA dell’host Linux in sola lettura.
+3. Premere **Verifica** sul provider. La lettura è manuale. Un inventario scaduto dopo 15 minuti, un token ruotato o una lettura fallita lasciano lo stato sconosciuto. La dashboard continua a mostrare le altre fonti.
+4. In **Risorse** aprire un record DNS, un proxy o un certificato. Le risorse osservate nascono esterne. Per registrare una configurazione indipendente scegliere **Statica**. Per associarla a un servizio compatibile scegliere **Gestita**. La scelta modifica il catalogo locale. Le API remote vengono usate solo in lettura.
+
+Pilot supporta una zona Cloudflare e un’istanza Nginx Proxy Manager. Per cambiare zona o destinazione scollegare il provider e configurarlo nuovamente. Lo scollegamento elimina anche le associazioni locali di quel provider. La rotazione del secret le conserva.

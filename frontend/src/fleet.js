@@ -85,7 +85,7 @@ export async function readLogs(stream, rows, append, notify = () => {}) {
 }
 
 // Agent host IDs and Docker environment IDs belong to different tables.
-export function logSources(nodes, hosts) {
+export function logSources(nodes, hosts, services = []) {
   return nodes.flatMap((node) => {
     const host = { id: node.host_id, name: node.hostname }
     const env = hosts.find((h) => h.hostNodeId === host.id)
@@ -100,7 +100,15 @@ export function logSources(nodes, hosts) {
           c,
           name: c.names?.[0]?.replace(/^\//, '') || c.id.slice(0, 12),
           key: host.id + ':' + c.id,
-          services: stack && service ? [stack + ' / ' + service] : [],
+          services: [
+            ...(stack && service ? [stack + ' / ' + service] : []),
+            ...services
+              .filter(
+                (s) =>
+                  s.docker_env_id === env.id && s.docker_container_id === c.id,
+              )
+              .map((s) => 'Pilot · ' + s.name + ' · ' + s.domain),
+          ],
         }
       }),
     ]

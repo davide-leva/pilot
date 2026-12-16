@@ -55,7 +55,7 @@ func (v *Vault) List(ctx context.Context, user int64, targets bool) (json.RawMes
 	if err := admin(ctx, v.db, user); err != nil {
 		return nil, err
 	}
-	query := `SELECT s.id,s.ref,s.version,s.revision,s.updated_at,
+	query := `SELECT s.id,s.ref,s.version,s.revision,s.updated_at,coalesce((SELECT json_agg(kind) FROM providers WHERE secret_id=s.id),'[]') providers,
  coalesce((SELECT json_agg(json_build_object('env_id',b.env_id,'hostname',h.hostname,'stack',b.stack,'service',b.service,'variable',b.variable)
  ORDER BY b.env_id,b.stack,b.service,b.variable) FROM secret_bindings b JOIN docker_environments d ON b.env_id=d.id JOIN hosts h ON h.id=d.host_id WHERE b.secret_id=s.id),'[]') bindings,
  (SELECT json_agg(t) FROM (SELECT e.action,e.version,e.occurred_at,u.username FROM secret_events e JOIN users u ON e.actor_id=u.id WHERE e.secret_id=s.id ORDER BY e.id DESC LIMIT 20)t) events
@@ -153,6 +153,12 @@ func (v *Vault) Apply(ctx context.Context, user int64, id, action string, c Chan
 		}
 		return "", err
 	}
+	if action == "rotate" {
+		// Discard the freshness of reads made with the previous token, including in-flight requests.
+		if _, err = tx.ExecContext(ctx, "UPDATE providers SET healthy=false,checked_at=NULL,revision=$1 WHERE secret_id=$2", rand.Text(), id); err != nil {
+			return "", err
+		}
+	}
 	if action != "create" && action != "delete" {
 		if _, err = tx.ExecContext(ctx, "UPDATE secrets SET updated_at=now(),revision=revision+1 WHERE id=$1", id); err != nil {
 			return "", err
@@ -177,6 +183,23 @@ func (v *Vault) Resolve(ctx context.Context, user int64, id string, version int6
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrDenied
 	}
+	if err != nil {
+		return nil, err
+	}
+	return v.aead.Open(nil, nil, encrypted, aad(id, ref, version))
+}
+
+// ProviderToken resolves only the binding saved for this exact destination.
+// A concurrent change of provider cannot redirect an in-flight credential.
+func (v *Vault) ProviderToken(ctx context.Context, user int64, kind, endpoint, revision string) ([]byte, error) {
+	if err := admin(ctx, v.db, user); err != nil {
+		return nil, err
+	}
+	var id, ref string
+	var encrypted []byte
+	var version int64
+	err := v.db.QueryRowContext(ctx, `SELECT s.id,s.ref,s.version,s.ciphertext FROM providers p JOIN secrets s ON s.id=p.secret_id
+ WHERE p.kind=$1 AND p.endpoint=$2 AND p.revision=$3`, kind, endpoint, revision).Scan(&id, &ref, &version, &encrypted)
 	if err != nil {
 		return nil, err
 	}

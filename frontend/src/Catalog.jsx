@@ -1,0 +1,825 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Alert,
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  FormField,
+  Input,
+} from '@avel/ui'
+import {
+  Activity,
+  Boxes,
+  Link2,
+  Plus,
+  RefreshCw,
+  Pencil,
+  Trash2,
+} from 'lucide-react'
+import {
+  list,
+  containers,
+  secretList,
+  providerList,
+  configureProvider,
+  syncProvider,
+  bindResource,
+  catalogResources,
+  saveService,
+} from './api'
+import { Picker } from './Picker'
+import { AgentList } from './ServerHome'
+import { Metric, Status, Confirm } from './Overview'
+import { serviceState } from './operations'
+import { labels } from './Dialogs'
+import { endpoint } from './dockerData'
+import './catalog.css'
+
+const titles = {
+  records: 'Record DNS',
+  routes: 'Record proxy',
+  certs: 'Certificati',
+}
+const providers = { cloudflare: 'Cloudflare', npm: 'Nginx Proxy Manager' }
+const source = (kind) => (kind === 'records' ? 'cloudflare' : 'npm')
+const date = (value) => new Date(value).toLocaleString('it-IT')
+function ProviderState({ item }) {
+  const ready = item.status === 'ready'
+  return (
+    <Badge
+      tone={
+        ready ? 'success' : item.status === 'unknown' ? 'warning' : 'neutral'
+      }
+    >
+      {ready
+        ? 'Verificato'
+        : item.status === 'unknown'
+          ? 'Sconosciuto'
+          : 'Da configurare'}
+    </Badge>
+  )
+}
+
+function Editor({
+  title,
+  description,
+  close,
+  save,
+  children,
+  disabled = false,
+}) {
+  const [error, fail] = useState(''),
+    [busy, setBusy] = useState(false)
+  async function submit(e) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      await save(new FormData(e.currentTarget))
+      close()
+    } catch (e) {
+      fail(e.message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v && !busy) close()
+      }}
+    >
+      <DialogContent>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
+        <form onSubmit={submit}>
+          {children}
+          {error && <Alert tone="danger">{error}</Alert>}
+          <footer>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={close}
+            >
+              Annulla
+            </Button>
+            <Button type="submit" disabled={busy || disabled}>
+              {busy ? 'Salvataggio…' : 'Salva'}
+            </Button>
+          </footer>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ServiceEditor({ item, close, refresh }) {
+  const [targets, set] = useState([]),
+    [error, fail] = useState('')
+  const [target, select] = useState(
+    item.docker_env_id
+      ? item.docker_env_id + ':' + item.docker_container_id
+      : '',
+  )
+  const [upstream, change] = useState(item.upstream || '')
+  useEffect(() => {
+    let live = true
+    list('docker')
+      .then(async (hosts) => {
+        const rows = await Promise.allSettled(
+          hosts
+            .filter((h) => h.stats?.reachable)
+            .map(async (h) =>
+              (await containers(h)).map((c) => ({
+                key: h.id + ':' + c.id,
+                label:
+                  h.name +
+                  ' · ' +
+                  (c.names?.[0]?.replace(/^\//, '') || c.id.slice(0, 12)),
+                address: (c.ports || [])
+                  .filter((p) => p.published && p.type === 'tcp')
+                  .map((p) => endpoint(h, p))[0],
+              })),
+            ),
+        )
+        if (live) {
+          set(rows.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
+          if (rows.some((r) => r.status === 'rejected'))
+            fail('Inventario parziale. Alcuni host non sono disponibili.')
+        }
+      })
+      .catch((e) => {
+        if (live) fail(e.message)
+      })
+    return () => {
+      live = false
+    }
+  }, [])
+  const selected = targets.find((t) => t.key === target)
+  async function save(form) {
+    const [env, id] = target.split(':')
+    await saveService(item.id, {
+      name: form.get('name'),
+      domain: form.get('domain'),
+      upstream,
+      tls: form.has('tls'),
+      websocket: form.has('websocket'),
+      ...(target
+        ? { docker_env_id: Number(env), docker_container_id: id }
+        : {}),
+    })
+    refresh()
+  }
+  return (
+    <Editor
+      title={item.id ? 'Modifica servizio' : 'Nuovo servizio'}
+      description="Il catalogo registra la destinazione. DNS, proxy e certificati restano invariati."
+      save={save}
+      close={close}
+      disabled={!!target && !selected}
+    >
+      <FormField label="Nome">
+        <Input name="name" required maxLength={120} defaultValue={item.name} />
+      </FormField>
+      <FormField label="Dominio">
+        <Input
+          name="domain"
+          required
+          placeholder="app.example.com"
+          defaultValue={item.domain}
+        />
+      </FormField>
+      <FormField label="Origine">
+        <Picker
+          aria-label="Origine"
+          options={[
+            ['', 'Destinazione esterna'],
+            ...(target && !selected
+              ? [[target, item.docker_name || 'Container associato']]
+              : []),
+            ...targets.map((t) => [t.key, t.label]),
+          ]}
+          value={target}
+          onValueChange={(v) => {
+            if (v === target) return
+            select(v)
+            change(targets.find((t) => t.key === v)?.address || '')
+          }}
+        />
+      </FormField>
+      {target && !selected && (
+        <p>
+          Container non disponibile. Seleziona un’altra origine per sostituirlo.
+        </p>
+      )}
+      {error && <Alert tone="warning">{error}</Alert>}
+      <FormField label="Destinazione">
+        <Input
+          required
+          type="url"
+          name="upstream"
+          placeholder="http://10.0.0.10:8080"
+          value={upstream}
+          onValueChange={change}
+        />
+      </FormField>
+      <label>
+        <input type="checkbox" name="tls" defaultChecked={item.tls ?? true} />{' '}
+        TLS richiesto
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          name="websocket"
+          defaultChecked={item.websocket}
+        />{' '}
+        WebSocket
+      </label>
+    </Editor>
+  )
+}
+
+function ProviderEditor({ item, close, refresh }) {
+  const [secrets, set] = useState([]),
+    [error, fail] = useState('')
+  const [secret, choose] = useState(item.secret_id || '')
+  useEffect(() => {
+    secretList().then(set, (e) => fail(e.message))
+  }, [])
+  async function save(data) {
+    await configureProvider(item, {
+      secret_id: secret,
+      zone: data.get('zone') || '',
+      revision: item.revision || '',
+    })
+    refresh()
+  }
+  return (
+    <Editor
+      title={providers[item.kind]}
+      description="Associa un token API Bearer con permessi di lettura. Avvia la verifica dopo il salvataggio."
+      close={close}
+      save={save}
+      disabled={!secret || !item.endpoint}
+    >
+      {item.endpoint ? (
+        <p className="catalog-url">{item.endpoint}</p>
+      ) : (
+        <Alert tone="warning">
+          Imposta PILOT_NPM_URL sul server per indicare la destinazione del
+          token.
+        </Alert>
+      )}
+      {item.endpoint?.startsWith('http:') && (
+        <Alert tone="warning">
+          Il token verrà trasmesso in HTTP senza cifratura.
+        </Alert>
+      )}
+      {item.kind === 'cloudflare' && (
+        <FormField label="ID zona">
+          <Input
+            required
+            pattern="[a-fA-F0-9]{32}"
+            readOnly={!!item.zone}
+            name="zone"
+            defaultValue={item.zone || ''}
+          />
+        </FormField>
+      )}
+      <FormField label="Secret del token">
+        <Picker
+          aria-label="Secret del token"
+          options={[
+            ['', 'Seleziona un secret'],
+            ...(secret && !secrets.some((s) => s.id === secret)
+              ? [[secret, item.ref]]
+              : []),
+            ...secrets.map((s) => [s.id, s.ref]),
+          ]}
+          value={secret}
+          onValueChange={choose}
+        />
+      </FormField>
+      <a href="#/deployment/secrets" className="host-link">
+        Gestisci secret
+      </a>
+      {error && <Alert tone="danger">{error}</Alert>}
+    </Editor>
+  )
+}
+
+function ResourceEditor({ kind, item, services, close, refresh }) {
+  const [type, manage] = useState(item.type),
+    [id, link] = useState(item.service_id || '')
+  const name = item.domain || item.name
+  const choices = services.filter(
+    (s) =>
+      s.domain === name ||
+      (kind === 'certs' &&
+        '*.' + s.domain.split('.').slice(1).join('.') === name),
+  )
+  async function save() {
+    await bindResource(kind, {
+      key: item.key,
+      type,
+      revision: item.revision,
+      service_id: type === 'managed' ? Number(id) : 0,
+    })
+    refresh()
+  }
+  return (
+    <Editor
+      title={name}
+      description="La scelta cambia solo la gestione in Pilot. Una risorsa statica è indipendente dai servizi. Una risorsa esterna resta in sola lettura."
+      close={close}
+      save={save}
+      disabled={type === 'managed' && !id}
+    >
+      <p className="catalog-url">
+        {item.value ||
+          item.upstream ||
+          item.expires_at ||
+          'Scadenza sconosciuta'}
+      </p>
+      <FormField label="Gestione">
+        <Picker
+          aria-label="Gestione risorsa"
+          value={type}
+          onValueChange={manage}
+          options={Object.entries(labels)}
+        />
+      </FormField>
+      {type === 'managed' && (
+        <FormField label="Servizio">
+          <Picker
+            aria-label="Servizio"
+            value={id}
+            onValueChange={link}
+            options={[
+              ['', 'Seleziona servizio'],
+              ...choices.map((s) => [s.id, s.name + ' · ' + s.domain]),
+            ]}
+          />
+        </FormField>
+      )}
+      {type === 'managed' && !choices.length && (
+        <p>
+          Nessun servizio con dominio corrispondente.{' '}
+          <a href="#/services">Apri il catalogo</a>
+        </p>
+      )}
+    </Editor>
+  )
+}
+
+function Dashboard({ data }) {
+  const { services, activities, docker } = data
+  const counts = Object.assign(
+    {},
+    ...(data.providers || []).map(
+      (p) =>
+        p.counts &&
+        Object.fromEntries(
+          Object.entries(p.counts).filter(([, v]) => v != null),
+        ),
+    ),
+  )
+  const online = docker?.filter((h) => h.stats?.reachable)
+  return (
+    <>
+      <div className="summary-cards">
+        <Metric
+          title="Servizi"
+          count={services?.length ?? '—'}
+          caption="Nel catalogo"
+          kind="routes"
+          href="#/services"
+        />
+        <Metric
+          title="Host Docker"
+          count={docker ? online.length + ' / ' + docker.length : '—'}
+          containers={
+            online?.reduce((n, h) => n + h.stats.num_containers, 0) || 0
+          }
+          caption="Raggiungibili"
+          kind="docker"
+          href="#/docker"
+        />
+        <Metric
+          title="Record DNS"
+          count={counts.records ?? '—'}
+          caption="Cloudflare"
+          kind="records"
+          href="#/resources/records"
+        />
+        <Metric
+          title="Certificati"
+          count={counts.certs ?? '—'}
+          caption={
+            counts.routes == null
+              ? 'Nginx Proxy Manager'
+              : counts.routes + ' record proxy'
+          }
+          kind="certs"
+          href="#/resources/certs"
+        />
+      </div>
+      <div className="overview-grid catalog">
+        <div className="catalog-stack">
+          <section className="panel">
+            <div className="line">
+              <Link2 />
+              <h2>Provider</h2>
+              <a className="host-link" href="#/providers">
+                Gestisci
+              </a>
+            </div>
+            {data.providers?.map((p) => (
+              <a key={p.kind} href="#/providers" className="summary-line">
+                <strong>{providers[p.kind]}</strong>
+                <ProviderState item={p} />
+              </a>
+            ))}
+          </section>
+          <section className="panel">
+            <div className="line">
+              <Boxes />
+              <h2>Servizi</h2>
+              <a href="#/services" className="host-link">
+                Catalogo
+              </a>
+            </div>
+            {services?.slice(0, 6).map((s) => (
+              <a
+                key={s.id}
+                className="summary-line"
+                href={'#/services/' + s.id}
+              >
+                <strong>{s.name}</strong>
+                <Status value={serviceState(s)} />
+              </a>
+            ))}
+            {services?.length === 0 && (
+              <p>
+                Nessun servizio registrato.{' '}
+                <a className="host-link" href="#/services">
+                  Aggiungi un servizio
+                </a>
+              </p>
+            )}
+          </section>
+          <div className="panel">
+            <AgentList />
+          </div>
+        </div>
+        <section className="panel">
+          <div className="line">
+            <Activity />
+            <h2>Attività recenti</h2>
+            <a className="host-link" href="#/operations">
+              Piani e job
+            </a>
+          </div>
+          {activities?.slice(0, 10).map((e, i) => (
+            <div className="summary-line" key={i}>
+              <span>{e.message}</span>
+              <small>{date(e.occurred_at)}</small>
+            </div>
+          ))}
+          {activities?.length === 0 && <p>Nessuna attività registrata.</p>}
+        </section>
+      </div>
+    </>
+  )
+}
+
+export function Catalog({ page, kind, id, query, Inventory }) {
+  const [data, set] = useState({}),
+    [errors, fail] = useState([]),
+    [version, reload] = useState(0),
+    [busy, wait] = useState(false),
+    [dialog, edit] = useState(null)
+  const refresh = () => reload((v) => v + 1)
+  const close = () => edit(null)
+  const resources = page === 'resources'
+  const dashboard = page === 'dashboard'
+  const service = data.services?.find((s) => String(s.id) === id)
+  const provider = data.providers?.find((p) => p.kind === source(kind))
+  useEffect(() => {
+    let active = true
+    const next = {},
+      problems = []
+    const jobs = {}
+    if (dashboard || resources || page === 'providers' || id)
+      jobs.providers = providerList()
+    if (page !== 'providers') jobs.services = list('services')
+    if (dashboard) {
+      jobs.activities = list('activities')
+      jobs.docker = list('docker')
+    }
+    wait(true)
+    async function load() {
+      await Promise.all(
+        Object.entries(jobs).map(async ([key, promise]) => {
+          try {
+            next[key] = await promise
+          } catch (e) {
+            problems.push(e.message)
+          }
+        }),
+      )
+      if (resources || id)
+        await Promise.all(
+          (resources ? [kind] : Object.keys(titles)).map(async (k) => {
+            if (
+              next.providers?.find((p) => p.kind === source(k))?.status !==
+              'ready'
+            )
+              return
+            try {
+              next[k] = await catalogResources(k)
+            } catch (e) {
+              problems.push(e.message)
+            }
+          }),
+        )
+      if (active) {
+        set(next)
+        fail(problems)
+        wait(false)
+      }
+    }
+    load()
+    const timer = setInterval(refresh, dashboard ? 15000 : 60000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [version])
+  async function sync(p) {
+    wait(true)
+    try {
+      await syncProvider(p.kind)
+      refresh()
+    } catch (e) {
+      fail([e.message])
+      wait(false)
+    }
+  }
+  const title = dashboard
+    ? 'Panoramica'
+    : resources
+      ? titles[kind]
+      : page === 'providers'
+        ? 'Provider'
+        : id
+          ? service?.name || 'Dettaglio servizio'
+          : 'Servizi'
+  return (
+    <main className="wrap">
+      <div className="heading">
+        <div>
+          <h1>{title}</h1>
+          <p>
+            {dashboard ? (
+              'Infrastruttura, servizi e attività di Pilot.'
+            ) : resources ? (
+              providers[source(kind)]
+            ) : page === 'providers' ? (
+              'Collega i token del vault e verifica gli inventari in sola lettura.'
+            ) : id ? (
+              <a className="host-link" href="#/services">
+                Torna ai servizi
+              </a>
+            ) : (
+              'Configura le destinazioni Docker ed esterne senza modificare i provider.'
+            )}
+          </p>
+        </div>
+        <div className="actions">
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() =>
+              resources && provider?.secret_id ? sync(provider) : refresh()
+            }
+          >
+            <RefreshCw className={busy ? 'spin' : ''} />
+            {resources && provider?.secret_id
+              ? 'Verifica provider'
+              : 'Aggiorna'}
+          </Button>
+          {page === 'services' && !id && (
+            <Button onClick={() => edit({ service: {} })}>
+              <Plus />
+              Nuovo servizio
+            </Button>
+          )}
+          {service && (
+            <Button onClick={() => edit({ service })}>
+              <Pencil />
+              Modifica
+            </Button>
+          )}
+        </div>
+      </div>
+      {errors.map((e, i) => (
+        <Alert key={i} tone="danger">
+          {e}
+        </Alert>
+      ))}
+      {dashboard ? (
+        <Dashboard data={data} />
+      ) : page === 'providers' ? (
+        <div className="overview-grid catalog">
+          {data.providers?.map((p) => (
+            <section className="panel plan" key={p.kind}>
+              <div className="plan-row">
+                <h2>{providers[p.kind]}</h2>
+                <ProviderState item={p} />
+              </div>
+              <p>{p.ref || 'Nessun token associato'}</p>
+              {p.zone && <p>Zona · {p.zone}</p>}
+              {p.checked_at && <p>Ultimo controllo · {date(p.checked_at)}</p>}
+              {p.status === 'unknown' && (
+                <Alert tone="warning">
+                  Dati assenti, scaduti o non verificabili. Controlla la
+                  connessione e i permessi del token.
+                </Alert>
+              )}
+              {Object.keys(titles)
+                .filter((k) => source(k) === p.kind)
+                .map((k) => (
+                  <a key={k} className="summary-line" href={'#/resources/' + k}>
+                    {titles[k]}
+                    <strong>{p.counts?.[k] ?? '—'}</strong>
+                  </a>
+                ))}
+              <div className="actions">
+                <Button disabled={busy} onClick={() => edit({ provider: p })}>
+                  {p.secret_id ? 'Configura' : 'Collega'}
+                </Button>
+                {p.secret_id && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => sync(p)}
+                    >
+                      Verifica
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() => edit({ disconnect: p })}
+                    >
+                      Scollega
+                    </Button>
+                  </>
+                )}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : resources ? (
+        <>
+          {data[kind] ? (
+            <Inventory
+              kind={kind}
+              initialQuery={query}
+              rows={data[kind]}
+              open={(resource) => edit({ resource })}
+            />
+          ) : (
+            !busy && (
+              <section className="panel plan">
+                <h2>Inventario sconosciuto</h2>
+                <p>
+                  {provider?.secret_id
+                    ? 'Verifica di nuovo il provider per consultare le risorse.'
+                    : 'Collega il provider per leggere le risorse.'}
+                </p>
+                <a className="host-link" href="#/providers">
+                  Gestisci provider
+                </a>
+              </section>
+            )
+          )}
+        </>
+      ) : !id ? (
+        data.services && (
+          <Inventory
+            kind="services"
+            rows={data.services}
+            open={(s) => (location.hash = '/services/' + s.id)}
+          />
+        )
+      ) : service ? (
+        <div className="overview-grid catalog">
+          <section className="panel plan">
+            <div className="plan-row">
+              <h2>{service.domain}</h2>
+              <Status value={serviceState(service)} />
+            </div>
+            <p>{service.upstream}</p>
+            <p>
+              {service.tls ? 'TLS richiesto' : 'HTTP'} · WebSocket{' '}
+              {service.websocket ? 'attivo' : 'disattivo'}
+            </p>
+            {service.docker_env_id ? (
+              <>
+                <a
+                  className="host-link"
+                  href={
+                    '#/docker/container/' +
+                    service.docker_env_id +
+                    '/' +
+                    service.docker_container_id
+                  }
+                >
+                  {service.docker_name?.replace(/^\//, '')}
+                </a>
+                <a
+                  className="host-link"
+                  href={
+                    '#/logs/' +
+                    service.host_id +
+                    '/' +
+                    service.docker_container_id
+                  }
+                >
+                  Log del container
+                </a>
+              </>
+            ) : (
+              <p>Destinazione esterna · Disponibilità non monitorata</p>
+            )}
+            <Button variant="ghost" onClick={() => edit({ remove: service })}>
+              <Trash2 />
+              Rimuovi dal catalogo
+            </Button>
+          </section>
+          <section className="panel">
+            <h2>Risorse associate</h2>
+            {Object.entries(titles).map(([k, label]) => (
+              <a key={k} className="summary-line" href={'#/resources/' + k}>
+                {label}
+                <strong>
+                  {data[k]?.filter((r) => r.service_id === service.id).length ??
+                    'Sconosciuto'}
+                </strong>
+              </a>
+            ))}
+          </section>
+        </div>
+      ) : (
+        !busy && <Alert tone="warning">Servizio non disponibile</Alert>
+      )}
+      {dialog?.service && (
+        <ServiceEditor item={dialog.service} close={close} refresh={refresh} />
+      )}
+      {dialog?.provider && (
+        <ProviderEditor
+          item={dialog.provider}
+          close={close}
+          refresh={refresh}
+        />
+      )}
+      {dialog?.resource && (
+        <ResourceEditor
+          kind={kind}
+          item={dialog.resource}
+          services={data.services || []}
+          close={close}
+          refresh={refresh}
+        />
+      )}
+      {dialog?.remove && (
+        <Confirm
+          title="Rimuovere il servizio?"
+          description="Pilot rimuove le associazioni locali. Le risorse sul provider e il container restano invariati."
+          close={close}
+          action="Rimuovi"
+          run={async () => {
+            await saveService(dialog.remove.id, null)
+            location.hash = '/services'
+          }}
+        />
+      )}
+      {dialog?.disconnect && (
+        <Confirm
+          title="Scollegare il provider?"
+          description="Pilot rimuove l’inventario e le associazioni locali del provider. Le risorse remote restano invariate."
+          close={close}
+          action="Scollega"
+          run={async () => {
+            await configureProvider(dialog.disconnect, null)
+            refresh()
+          }}
+        />
+      )}
+    </main>
+  )
+}

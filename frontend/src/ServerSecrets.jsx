@@ -333,7 +333,16 @@ export function ServerSecrets() {
               {copied === item.id ? 'Copiato' : 'Copia riferimento'}
             </Button>
           </div>
-          <strong>Associazioni · {item.bindings.length}</strong>
+          <strong>
+            Associazioni ·{' '}
+            {item.bindings.length + (item.providers?.length || 0)}
+          </strong>
+          {item.providers?.map((kind) => (
+            <a key={kind} href="#/providers" className="host-link">
+              {kind === 'npm' ? 'Nginx Proxy Manager' : 'Cloudflare'} · Gestisci
+              provider
+            </a>
+          ))}
           {item.bindings.map((b) => (
             <div className="secret-binding" key={JSON.stringify(b)}>
               <span>
@@ -359,9 +368,9 @@ export function ServerSecrets() {
           <div className="mg-buttons">
             <Button
               variant="ghost"
-              disabled={!!item.bindings.length}
+              disabled={!!item.bindings.length || !!item.providers?.length}
               title={
-                item.bindings.length
+                item.bindings.length || item.providers?.length
                   ? 'Scollega prima tutte le destinazioni'
                   : 'Elimina secret'
               }

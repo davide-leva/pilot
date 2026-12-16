@@ -592,7 +592,7 @@ export function NetworkPage({
             active={active}
             choose={choose}
             select={select}
-            unavailable={!demo || !!errors.services}
+            unavailable={!!errors.services}
           />
         </div>
       ) : (

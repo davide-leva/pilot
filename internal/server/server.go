@@ -66,6 +66,7 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 		a.inventory(r)
 		if vault != nil {
 			a.secretRoutes(r, vault)
+			a.catalogRoutes(r, vault)
 		}
 		if engine != nil {
 			a.operations(r, engine)

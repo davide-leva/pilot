@@ -54,7 +54,7 @@ export function ServerHome() {
   )
 }
 
-function AgentList() {
+export function AgentList() {
   const [rows, setRows] = useState(null)
   const [failure, setFailure] = useState('')
   const [problem, setProblem] = useState('')

@@ -73,7 +73,7 @@ export function Fleet({ page, logKey }) {
     async function load() {
       const [hosts, services, nodes] = await Promise.all([
         list('docker'),
-        logs && demo
+        logs
           ? list('services').catch((e) => {
               errors.push('Servizi · ' + e.message)
               return []
@@ -99,7 +99,7 @@ export function Fleet({ page, logKey }) {
           scanning,
           rows:
             logs && !demo
-              ? logSources(nodes, hosts)
+              ? logSources(nodes, hosts, services)
               : inventory(hosts, services),
           errors,
         })
@@ -500,11 +500,15 @@ function Logs({ rows, logKey }) {
     [archive, enableArchive] = useState(false),
     [tail, setTail] = useState(100),
     [warning, warn] = useState('')
-  const service = demo ? '' : filters.service
+  const target =
+    !demo && filters.service.startsWith('Pilot · ')
+      ? rows.find((r) => r.services.includes(filters.service))
+      : null
+  const service = demo || target ? '' : filters.service
   const [node, source] = demo
     ? []
-    : filters.container
-      ? filters.container.split(':')
+    : target || filters.container
+      ? (target?.key || filters.container).split(':')
       : [filters.host]
   useEffect(() => {
     const controller = new AbortController()
@@ -631,7 +635,7 @@ function Logs({ rows, logKey }) {
       <div className="fleet-tools log-filters">
         <Hosts rows={rows} value={filters.host} change={change('host')} />
         <Select
-          label={demo ? 'Tutti i servizi' : 'Servizi Compose'}
+          label="Tutti i servizi"
           options={[...new Set(scoped.flatMap((r) => r.services))]
             .sort()
             .map((s) => [s, s])}

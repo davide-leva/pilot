@@ -226,9 +226,7 @@ export function HostPage({
                   {total ?? '—'}
                 </Fact>
                 <Fact icon={Boxes} label="Servizi">
-                  {!demo || errors.services
-                    ? '—'
-                    : String(host.services.length)}
+                  {errors.services ? '—' : String(host.services.length)}
                 </Fact>
               </div>
               {!ready ? (
@@ -334,7 +332,7 @@ export function HostPage({
                     ))
                   ) : (
                     <p>
-                      {!demo || errors.services
+                      {errors.services
                         ? 'Servizi non disponibili'
                         : 'Nessun servizio associato'}
                     </p>

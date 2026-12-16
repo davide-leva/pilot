@@ -27,6 +27,7 @@ import './styles.css'
 import { origins, certificates } from './resources'
 import { ServerSecrets } from './ServerSecrets'
 import { Operations } from './Operations'
+import { Catalog } from './Catalog'
 import { ServerHome } from './ServerHome'
 import { demo, list, endSession } from './api'
 import { ResourceDialog, Login, labels, provider } from './Dialogs'
@@ -49,6 +50,7 @@ const categories = {
 }
 const pages = {
   dashboard: 'Panoramica',
+  ...(!demo ? { providers: 'Provider' } : {}),
   resources: 'Risorse',
   services: 'Servizi',
   docker: 'Docker',
@@ -118,6 +120,11 @@ function cell(k, r) {
   }
   if (k === 'record_type') return <span className={'code ' + v}>{v}</span>
   if (k === 'ttl') return v === 1 ? 'Auto' : v + ' s'
+  if (
+    ['expires_at', 'validity'].includes(k) &&
+    !Number.isFinite(Date.parse(r.expires_at))
+  )
+    return 'Sconosciuta'
   if (k === 'expires_at')
     return new Date(v).toLocaleDateString('it', {
       day: 'numeric',
@@ -470,10 +477,10 @@ function App() {
     load(true)
     const keys = realInventory
       ? page === 'network'
-        ? ['network', 'interfaces', 'docker']
+        ? ['network', 'interfaces', 'docker', 'services']
         : hostId
-          ? ['network', 'docker']
-          : ['docker']
+          ? ['network', 'docker', 'services']
+          : ['docker', 'services']
       : resources
         ? [...Object.keys(categories), ...(demo ? ['docker'] : [])]
         : page === 'network' && !hostId
@@ -528,6 +535,16 @@ function App() {
         <ServerSecrets />
       ) : !demo && page === 'operations' ? (
         <Operations key={planId || tab} initialHost={tab} planId={planId} />
+      ) : !demo &&
+        ['dashboard', 'services', 'resources', 'providers'].includes(page) ? (
+        <Catalog
+          key={[page, category, serviceId, resourceQuery].join('/')}
+          page={page}
+          kind={category}
+          id={serviceId}
+          query={resourceQuery}
+          Inventory={Inventory}
+        />
       ) : !demo && !realInventory && !['logs', 'updates'].includes(page) ? (
         <ServerHome />
       ) : (

@@ -34,6 +34,7 @@ export function published(host, container, services) {
       protocol !== 'tcp'
         ? []
         : services?.filter((service) => {
+            if (service.docker_env_id === null) return false
             let url
             try {
               url = new URL(service.upstream)

@@ -1,0 +1,24 @@
+.catalog-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.catalog .summary-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.catalog .summary-line small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.catalog .agent-list {
+  border-top: 0;
+}
+.catalog .line {
+  flex-wrap: wrap;
+}
+.catalog .panel,
+.catalog-url {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

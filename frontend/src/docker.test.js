@@ -59,3 +59,13 @@ test('Stack shows only the Compose project, never the service', () => {
   labels['com.docker.compose.project'] = 'media'
   assert.equal(containerRow(host, { ...container, labels }, []).stack, 'media')
 })
+
+test('An external catalog upstream does not claim a matching Docker port', () => {
+  const host = { id: 1, ipAddr: '192.0.2.1' }
+  const c = {
+    id: 'abc',
+    ports: [{ published: true, public_port: 8080, type: 'tcp', ip: '0.0.0.0' }],
+  }
+  const s = { docker_env_id: null, upstream: 'http://192.0.2.1:8080' }
+  assert.deepEqual(published(host, c, [s])[0].links, [])
+})

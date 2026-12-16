@@ -96,7 +96,25 @@ test('Logs distinguish host ID from Docker environment and filter Compose servic
         ],
       },
     ],
+    [
+      {
+        name: 'Studio',
+        domain: 'studio.example',
+        docker_env_id: 19,
+        docker_container_id: 'abc',
+      },
+      {
+        name: 'Altro',
+        domain: 'other.example',
+        docker_env_id: 7,
+        docker_container_id: 'abc',
+      },
+    ],
   )
+  assert.deepEqual(rows[1].services, [
+    'studio / web',
+    'Pilot · Studio · studio.example',
+  ])
   assert.deepEqual(
     rows.map((r) => r.key),
     ['7:host', '7:abc'],

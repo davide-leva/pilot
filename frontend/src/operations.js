@@ -19,6 +19,8 @@ export const states = {
 }
 export const serviceStates = {
   up: ['Online', 'success'],
+  running: ['Container attivo', 'success'],
+  unknown: ['Da verificare', 'neutral'],
   down: ['Offline', 'danger'],
   maintenance: ['Manutenzione', 'warning'],
   conflict: ['Conflitto', 'danger'],
@@ -40,6 +42,7 @@ export function serviceState(s) {
   )
 }
 export function serviceTarget(service, hosts = []) {
+  if (service.docker_env_id === null) return {}
   let ip
   try {
     ip = new URL(service.upstream).hostname.replace(/^\[|\]$/g, '')

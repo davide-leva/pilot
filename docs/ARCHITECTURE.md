@@ -81,6 +81,14 @@ Per DNS, proxy e certificati, la provenienza determina quali modifiche Pilot pu�
 
 La riconciliazione confronta lo stato desiderato con quello osservato sul provider. Se la lettura fallisce, lo stato resta sconosciuto. Un errore di lettura non dimostra che la risorsa sia assente. Un conflitto con una risorsa esterna richiede una decisione esplicita.
 
+### Catalogo e inventari in lettura
+
+In B09 il servizio associa il dominio a una destinazione HTTP o HTTPS. Il collegamento Docker usa ambiente e ID completo. Se l’ID scompare dopo una ricreazione, la vista `service_targets` può ritrovare la stessa istanza Compose per ambiente, progetto, servizio e nome del container. Una destinazione esplicitamente esterna rimane tale anche se coincide con una porta pubblicata. Il filtro dei log risolve il servizio nella coppia host e container.
+
+Il server usa il token Bearer collegato nel vault e legge la [lista DNS di Cloudflare](https://developers.cloudflare.com/api/dns/records/methods/list/) con paginazione. Per Nginx Proxy Manager legge gli [host proxy](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/develop/backend/schema/paths/nginx/proxy-hosts/get.json) e i [certificati](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/develop/backend/schema/paths/nginx/certificates/get.json). L’origine NPM è configurata sul server. L’adattatore rifiuta i redirect e salva solo i campi necessari all’inventario. I token, le direttive avanzate e i metadati privati dei certificati non sono inclusi nelle risposte del catalogo.
+
+La verifica aggiorna uno snapshot per provider. La revisione impedisce di salvare una lettura iniziata prima di una riconfigurazione o rotazione del token. Dopo 15 minuti o in caso di errore, i conteggi sono sconosciuti e le nuove associazioni sono bloccate fino alla prossima lettura valida. Le associazioni salvano il riferimento del provider e la configurazione osservata al momento della scelta. Un oggetto con più domini produce una riga per dominio. B10 dovrà rileggere il documento completo prima di scrivere e preservare le regole non rappresentate in B09.
+
 ### Reti condivise, proxy e stream
 
 Pilot gestirà una sola infrastruttura. Un servizio logico potrà avere più punti di accesso indipendenti. Ogni percorso collegherà una regola di ingresso alla destinazione, all’eventuale pubblicazione Docker e all’applicazione. Le regole potranno avere provenienze diverse anche per lo stesso servizio.

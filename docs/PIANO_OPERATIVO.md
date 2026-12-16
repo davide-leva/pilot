@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. Il prossimo blocco è B09, dedicato al catalogo servizi e ai provider.
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. B09 collega il catalogo servizi e gli inventari dei provider. Il prossimo blocco è B10, dedicato alla riconciliazione e alle regole di esposizione.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -59,7 +59,7 @@ Per B10 provare prima una singola regola HTTPS. Poi modificare un percorso di St
 
 - [x] **B01.1** Creare server, migrazioni, configurazione Compose e controlli di disponibilità. Provare un avvio pulito e un secondo avvio sullo stesso volume.
 - [x] **B01.2** Descrivere in OpenAPI login, sessione, errori e letture del primo inventario. Confrontare le risposte con i formati attesi da `frontend/src/api.js`, inclusa l’ispezione Docker.
-- [x] **B01.3** Servire la build reale e collegare il login. Rendere esplicite le funzionalità ancora indisponibili. La dashboard oggi richiede anche dati di provider e servizi che arriveranno con B09.
+- [x] **B01.3** Servire la build reale e collegare il login. Rendere esplicite le funzionalità ancora indisponibili. La dashboard integra i dati di provider e servizi da B09.
 - [x] **B02.1** Definire in Protobuf registrazione, identità, capacità, heartbeat e snapshot. Provare due agent con nomi host uguali e certificati distinti.
 - [x] **B02.2** Collegare un agent di prova, interrompere lo stream e verificare riconnessione e scadenza dello stato online.
 - [x] **B03.1** Collegare le letture di `/api/network/nodes`, `/api/agents/metrics`, `/api/docker-envs` e dei relativi container. Confrontare il risultato con l’host di prova.
@@ -119,7 +119,7 @@ La ricreazione coordinata del proprietario e la verifica specifica del tunnel VP
 - [x] Verificare nel browser ricerca, filtri per host, servizio Compose, container e livello, pausa, ripresa e riconnessione dopo il riavvio dell’agent.
 - [x] Verificare l’archiviazione opzionale con dati sintetici su VictoriaLogs e la lettura delle ultime 24 ore.
 
-I servizi definiti nel catalogo Pilot si aggiungeranno ai filtri con B09. I servizi Compose sono già identificati dalle etichette Docker.
+Da B09 i filtri includono i servizi Pilot collegati a un container. I servizi Compose sono già identificati dalle etichette Docker.
 
 ## Estensione di B07 · Console host
 
@@ -135,3 +135,12 @@ La console è un’estensione fuori dalla numerazione iniziale.
 - [x] Preparare i piani dalla vista Aggiornamenti, mostrare i dipendenti e attendere la verifica di ogni job prima della conferma successiva.
 - [x] Verificare immagine e configurazione prima della sostituzione, coordinare i consumatori del namespace e bloccare il riavvio se rete o VPN non sono verificabili.
 - [x] Verificare il nuovo inventario e mantenere lo storico in Piani e job.
+
+## B09 · Servizi e provider
+
+- [x] Registrare, modificare e rimuovere un servizio con upstream Docker o esterno. Mostrare le associazioni in Docker, Rete e Log.
+- [x] Collegare i secret del vault ai provider. Leggere i record della zona Cloudflare e gli host proxy e certificati di Nginx Proxy Manager.
+- [x] Distinguere le risorse esterne, statiche e gestite con associazioni locali esplicite. Un errore di lettura o la scadenza dello snapshot produce stato sconosciuto.
+- [x] Integrare nella panoramica lo stato parziale delle fonti, l’attività recente e la gestione degli agent.
+
+Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali di produzione. La scrittura sui provider è prevista in B10.

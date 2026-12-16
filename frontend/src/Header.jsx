@@ -12,6 +12,7 @@ import {
   Globe,
   KeyRound,
   LayoutDashboard,
+  Link2,
   LogOut,
   Menu,
   Moon,
@@ -73,8 +74,18 @@ const groups = demo
       [
         'Infrastruttura',
         [
+          ['services', 'Servizi', Boxes],
           ['docker', 'Docker', Container],
           ['network', 'Rete', Network],
+        ],
+      ],
+      [
+        'Risorse',
+        [
+          ['resources/records', 'Record DNS', Globe],
+          ['resources/routes', 'Record proxy', Waypoints],
+          ['resources/certs', 'Certificati', ShieldCheck],
+          ['providers', 'Provider', Link2],
         ],
       ],
       [

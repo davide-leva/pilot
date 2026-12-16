@@ -19,6 +19,7 @@ services:
         condition: service_healthy
     environment:
       PILOT_VICTORIALOGS_URL: ${PILOT_VICTORIALOGS_URL:-}
+      PILOT_NPM_URL: ${PILOT_NPM_URL:-}
       PGHOST: db
       PGUSER: pilot
       PGDATABASE: pilot
@@ -27,6 +28,7 @@ services:
       PILOT_ADMIN_PASSWORD: ${PILOT_ADMIN_PASSWORD:?Imposta PILOT_ADMIN_PASSWORD}
     volumes:
       - agentca:/state
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
 
     ports:
       - "127.0.0.1:8090:8090"

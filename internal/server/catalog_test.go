@@ -1,0 +1,126 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/fstest"
+
+	"pilot/internal/secrets"
+	"pilot/internal/testdb"
+)
+
+func TestCatalog(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := context.Background()
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	check(Bootstrap(ctx, db, "test-password-3"))
+	vault, err := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
+	check(err)
+	var offline atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer TEST_ONLY" || r.Method != "GET" {
+			t.Error("invalid provider auth")
+		}
+		if offline.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/nginx/proxy-hosts":
+			fmt.Fprint(w, `[{"id":7,"domain_names":["app.example","alias.example"],"enabled":true,"forward_scheme":"http","forward_host":"::1","forward_port":3000,"certificate_id":2,"advanced_config":"PRIVATE"}]`)
+		case "/api/nginx/certificates":
+			fmt.Fprint(w, `[{"id":2,"domain_names":["app.example"],"expires_on":"2030-10-10 14:30:00","meta":{"secret":"PRIVATE"}}]`)
+		default:
+			t.Error(r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("PILOT_NPM_URL", srv.URL)
+	h := Router(db, fstest.MapFS{}, nil, nil, vault)
+	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
+	list := func(path string) []map[string]any {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/api/"+path, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "PRIVATE") || strings.Contains(w.Body.String(), "TEST_ONLY") {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+		var rows []map[string]any
+		check(json.Unmarshal(w.Body.Bytes(), &rows))
+		return rows
+	}
+	call(t, h, "GET", "services", "", "", 401)
+	if list("providers")[1]["status"] != "unconfigured" {
+		t.Fatal("missing initial state")
+	}
+	id := strings.Repeat("a", 64)
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('host'); INSERT INTO agents(id,host_id,certificate_hash,last_seen) VALUES('agent',1,'hash',now())`)
+	check(err)
+	_, err = db.Exec(`INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),$1)`, fmt.Sprintf(`[{"id":"%s","names":["/app"],"state":"running","labels":{"com.docker.compose.project":"web","com.docker.compose.service":"app"}}]`, id))
+	check(err)
+	service := fmt.Sprintf(`{"name":"App","domain":"APP.example","upstream":"http://[::1]:3000","docker_env_id":1,"docker_container_id":"%s"}`, id)
+	call(t, h, "POST", "services", service, token, 200)
+	call(t, h, "POST", "services", service, token, 409)
+	call(t, h, "POST", "services", `{"name":"Remote","domain":"web.example","upstream":"https://up.example"}`, token, 200)
+	call(t, h, "POST", "services", `{"name":"Bad","domain":"bad.example","upstream":"http://a:b@host"}`, token, 400)
+	if list("services")[0]["container_state"] != "running" {
+		t.Fatal("docker service")
+	}
+	_, err = db.Exec(`UPDATE docker_environments SET containers=jsonb_set(containers,'{0,id}',to_jsonb($1::text))`, strings.Repeat("b", 64))
+	check(err)
+	if list("services")[0]["docker_container_id"] == id {
+		t.Fatal("lost association after recreation")
+	}
+	secret, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://npm/api", Value: "TEST_ONLY"})
+	check(err)
+	call(t, h, "PUT", "providers/npm", fmt.Sprintf(`{"secret_id":"%s"}`, secret), token, 200)
+	call(t, h, "POST", "providers/npm/sync", "{}", token, 200)
+	if list("providers")[1]["status"] != "ready" || len(list("resources/certs")) != 1 {
+		t.Fatal("provider unavailable")
+	}
+	routes := list("resources/routes")
+	if len(routes) != 2 || routes[0]["type"] != "external" || routes[0]["upstream"] != "http://[::1]:3000" {
+		t.Fatal(routes)
+	}
+	bind := func(key, kind string, id int, want int) {
+		call(t, h, "PUT", "resources/routes/binding", fmt.Sprintf(`{"key":%q,"revision":%q,"type":%q,"service_id":%d}`, key, routes[0]["revision"], kind, id), token, want)
+	}
+	bind("7/alias.example", "managed", 1, 409)
+	bind("7/app.example", "managed", 1, 200)
+	bind("7/alias.example", "static", 0, 200)
+	routes = list("resources/routes")
+	if routes[0]["type"] != "managed" || routes[1]["type"] != "static" {
+		t.Fatal(routes)
+	}
+	_, err = vault.Apply(ctx, 1, secret, "rotate", secrets.Change{Revision: 1, Value: "TEST_ONLY"})
+	check(err)
+	if list("providers")[1]["status"] != "unknown" {
+		t.Fatal("old token still considered current")
+	}
+	bind("7/app.example", "external", 0, 409)
+	call(t, h, "POST", "providers/npm/sync", "{}", token, 200)
+	if list("resources/routes")[0]["type"] != "managed" {
+		t.Fatal("lost ownership after refresh")
+	}
+	offline.Store(true)
+	call(t, h, "POST", "providers/npm/sync", "{}", token, 200)
+	if list("providers")[1]["status"] != "unknown" || len(list("activities")) == 0 {
+		t.Fatal("partial status")
+	}
+	call(t, h, "GET", "resources/routes", "", token, 409)
+	call(t, h, "DELETE", "services/1", "", token, 200)
+}
