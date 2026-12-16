@@ -1,0 +1,25 @@
+{
+  "name": "pilot",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "vite",
+    "build": "vite build",
+    "demo": "PILOT_DEMO=1 vite",
+    "preview": "node preview.js"
+  },
+  "dependencies": {
+    "@avel/ui": "^0.4.0",
+    "@radix-ui/react-select": "2.3.7",
+    "ipaddr.js": "2.5.0",
+    "lucide-react": "1.52.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "private": true,
+  "devDependencies": {
+    "vite": "7.3.8"
+  }
+}

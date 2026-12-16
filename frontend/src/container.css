@@ -1,0 +1,138 @@
+.container-page {
+  overflow-wrap: anywhere;
+}
+.container-title .device {
+  width: 52px;
+  height: 52px;
+  border-radius: 13px;
+  border: 1px solid color-mix(in srgb, var(--blue) 16%, transparent);
+}
+.container-title .device svg {
+  width: 28px;
+  height: 28px;
+}
+.container-title .line {
+  flex-wrap: wrap;
+}
+.container-title p {
+  margin: 2px 0 0;
+  font: 13px var(--avel-font-mono);
+}
+.container-page .facts {
+  grid-template-columns: 1fr 1.15fr 0.85fr 1fr 0.9fr 1.55fr;
+  margin-bottom: 18px;
+}
+.container-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  font-size: 13px;
+}
+.container-sections section {
+  padding: 20px 22px;
+}
+.container-sections h2 {
+  font-size: 16px;
+}
+.container-sections section > .line {
+  margin-bottom: 16px;
+  color: var(--ink);
+}
+.container-sections section > .line svg {
+  color: var(--blue);
+  width: 19px;
+  height: 19px;
+}
+.container-sections h3 {
+  margin: 10px 0 4px;
+  font-size: 14px;
+}
+.container-sections dl {
+  margin: 0;
+}
+.container-sections dl div {
+  grid-template-columns: 1fr 1.8fr;
+  padding: 9px 0;
+}
+.container-sections dl div:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+.container-sections code {
+  font: 12px var(--avel-font-mono);
+}
+.port-row,
+.mount {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.port-row {
+  grid-template-columns: 0.6fr 1fr 1.4fr;
+}
+.port-row svg,
+.mount svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: middle;
+  color: var(--muted);
+}
+.port-header {
+  font-size: 12px;
+  color: var(--muted);
+  border: 0;
+  padding: 0 0 8px;
+}
+.service-entry span,
+.mount code {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.service-entry svg {
+  color: var(--blue);
+}
+.mount {
+  grid-template-columns: 1fr auto;
+}
+.container-page .avel-alert {
+  margin: 14px 0;
+}
+@media (max-width: 980px) {
+  .container-page .facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .container-page .facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .container-sections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .container-sections section {
+    padding: 16px;
+  }
+  .container-title {
+    max-width: 100%;
+  }
+  .container-title > div {
+    min-width: 0;
+  }
+  .container-title h1 {
+    font-size: 24px;
+  }
+  .port-row {
+    gap: 5px;
+  }
+  .port-row code {
+    font-size: 11px;
+  }
+  .mount {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+}

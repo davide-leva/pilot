@@ -1,0 +1,128 @@
+.management {
+  max-width: 1024px;
+  margin: auto;
+}
+.management .p-tabs button,
+.mg-line,
+.mg-title,
+.mg-buttons,
+.mg-toggle,
+.mg-port {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mg-title {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.mg-buttons {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.mg-item {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding: 18px 0 0;
+}
+.management code,
+.management summary {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.management summary {
+  color: var(--blue);
+  cursor: pointer;
+  margin-top: 12px;
+}
+.management .mg-line {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.management .mg-item p {
+  margin: 6px 0 10px;
+  white-space: pre-line;
+}
+.mg-form {
+  background: var(--avel-surface-subtle);
+  border: 1px solid var(--line);
+  padding: 18px;
+  border-radius: 10px;
+}
+.mg-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.management label {
+  font-size: 13px;
+  font-weight: 550;
+  min-width: 0;
+}
+.management .avel-input {
+  width: 100%;
+  margin-top: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 400;
+}
+.management textarea.avel-input {
+  height: 74px;
+  padding: 10px;
+}
+.mg-port {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.mg-port label {
+  margin-left: auto;
+  min-width: 180px;
+}
+.management .mg-toggle {
+  align-self: center;
+}
+.management .mg-line span {
+  color: var(--muted);
+}
+.management .mg-item code {
+  padding: 4px 7px;
+  background: var(--avel-surface-subtle);
+  border-radius: 5px;
+}
+@media (max-width: 590px) {
+  .mg-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mg-port label {
+    width: 100%;
+  }
+  .management .p-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .management .p-tabs button {
+    font-size: 12px;
+    padding: 10px 2px;
+    gap: 4px;
+  }
+  .mg-form {
+    padding: 12px;
+  }
+}
+.mg-test[open] {
+  margin-top: 16px;
+  padding: 14px;
+  background: var(--avel-surface-subtle);
+  border-radius: 8px;
+}
+.management .mg-test[open] summary {
+  margin: 0 0 12px;
+}
+.mg-test output {
+  font-family: monospace;
+}
+.management.config-panel {
+  max-width: none;
+}

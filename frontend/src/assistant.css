@@ -1,0 +1,238 @@
+.account .ai-launch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 650;
+  flex-shrink: 0;
+}
+.avel-dialog.ai-drawer {
+  width: min(468px, 100vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  inset: 0 0 0 auto;
+  transform: none;
+  border-radius: 16px 0 0 16px;
+  padding: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  font-size: 14px;
+}
+.ai-drawer .avel-dialog-close {
+  top: 22px;
+  right: 14px;
+}
+.ai-top,
+.ai-mark,
+.ai-idea,
+.ai-byline,
+.ai-compose > div,
+.ai-data strong,
+.ai-data > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ai-top {
+  padding: 18px 58px 18px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.ai-top button {
+  margin-left: auto;
+}
+.ai-mark {
+  background: var(--avel-primary-subtle);
+  color: var(--blue);
+  border-radius: 11px;
+  width: 40px;
+  height: 40px;
+  justify-content: center;
+}
+.ai-mark svg {
+  width: 22px;
+  height: 22px;
+}
+.ai-top h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.ai-top p,
+.ai-compose small,
+.ai-reply small {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 2px 0;
+}
+.ai-log {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+.ai-intro h3 {
+  font-size: 23px;
+  letter-spacing: -0.6px;
+  margin: 12px 0 6px;
+}
+.ai-intro h4 {
+  margin: 26px 0 12px;
+}
+.ai-intro p {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.ai-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 22px 0;
+  padding: 16px 0;
+  background: var(--avel-surface-subtle);
+  border-radius: 12px;
+}
+.ai-stats div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ai-stats div + div {
+  border-left: 1px solid var(--line);
+}
+.ai-stats b {
+  font-size: 21px;
+  color: var(--ink);
+}
+.ai-idea {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 13px;
+  margin: 9px 0;
+  line-height: 1.45;
+}
+.ai-idea svg:first-child,
+.ai-byline svg,
+.ai-data strong {
+  color: var(--blue);
+}
+.ai-idea svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.ai-idea:hover {
+  background: var(--avel-surface-subtle);
+  border-color: var(--blue);
+}
+.ai-user {
+  max-width: 85%;
+  width: fit-content;
+  margin: 6px 0 18px auto;
+  background: var(--blue);
+  color: var(--avel-on-primary, white);
+  border-radius: 14px 14px 3px 14px;
+  padding: 10px 14px;
+  white-space: pre-wrap;
+}
+.ai-reply {
+  margin-bottom: 24px;
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.ai-byline {
+  font-size: 13px;
+  font-weight: 650;
+  gap: 6px;
+}
+.ai-byline time {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 11px;
+}
+.ai-text {
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.ai-data {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.ai-data strong,
+.ai-data > div {
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+.ai-data strong {
+  justify-content: flex-start;
+  background: var(--avel-surface-subtle);
+}
+.ai-data > * + * {
+  border-top: 1px solid var(--line);
+}
+.ai-data b {
+  font-weight: 550;
+  text-align: right;
+}
+.ai-data span {
+  color: var(--muted);
+}
+.ai-compose {
+  padding: 14px 18px max(16px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.ai-compose > div {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  align-items: flex-end;
+}
+.ai-compose > div:focus-within {
+  border-color: var(--blue);
+}
+.ai-compose textarea {
+  border: 0;
+  resize: none;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  color: inherit;
+  outline: 0;
+  font: inherit;
+  line-height: 1.5;
+}
+.ai-compose button {
+  padding: 9px;
+}
+.ai-compose small {
+  display: block;
+  text-align: center;
+  margin-top: 8px;
+}
+@media (max-width: 480px) {
+  .avel-dialog.ai-drawer {
+    border-radius: 0;
+  }
+  .ai-log {
+    padding: 16px;
+  }
+  .ai-top {
+    padding-left: 14px;
+  }
+  .ai-top p {
+    font-size: 11px;
+  }
+  .ai-stats div {
+    padding: 0 9px;
+  }
+  .account .ai-launch span {
+    display: none;
+  }
+}

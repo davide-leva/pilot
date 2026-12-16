@@ -1,0 +1,22 @@
+// Bundle the local demo in one file that also works without a web server.
+import { readFile, writeFile } from 'node:fs/promises'
+import { build } from 'vite'
+process.env.PILOT_DEMO = '1'
+const { output } = await build({
+  build: { write: false, modulePreload: false },
+})
+const js = output.find((asset) => asset.isEntry)
+const css = output.find((asset) => asset.fileName.endsWith('.css'))
+const html = await readFile('index.html', 'utf8')
+await writeFile(
+  'pilot-demo.html',
+  html
+    .replace('</head>', () => '<style>' + css.source + '</style></head>')
+    .replace(
+      /<script type="module" src="\/src\/main.jsx"><\/script>/,
+      () =>
+        '<script type="module">' +
+        js.code.replaceAll('</script', '<\\/script') +
+        '</script>',
+    ),
+)

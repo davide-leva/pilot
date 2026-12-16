@@ -1,0 +1,252 @@
+.host-link,
+.back {
+  display: inline-flex;
+  align-items: center;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  gap: 4px;
+}
+.host-link:hover,
+.back:hover {
+  text-decoration: underline;
+}
+.host-heading .host-link {
+  display: flex;
+  margin-top: 8px;
+  width: fit-content;
+}
+.host-heading .host-link svg {
+  width: 14px;
+}
+.back {
+  margin-bottom: 13px;
+}
+.host-page .heading h1 {
+  overflow-wrap: anywhere;
+}
+.host-page .heading p {
+  overflow-wrap: anywhere;
+}
+.facts {
+  display: grid;
+  grid-template-columns: 1.35fr 1.5fr repeat(4, 1fr);
+  margin: 22px 0 28px;
+  padding: 20px 0;
+}
+.facts > div {
+  padding: 0 20px;
+  min-width: 0;
+}
+.facts > div + div {
+  border-left: 1px solid var(--line);
+}
+.facts span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.facts svg {
+  width: 16px;
+}
+.facts strong {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.history-heading,
+.periods,
+.host-row,
+.times,
+.reading {
+  display: flex;
+  align-items: center;
+}
+.history-heading {
+  justify-content: space-between;
+  margin-bottom: 15px;
+  gap: 10px;
+}
+.history-heading p {
+  font-size: 12px;
+  margin: 2px 0;
+  color: var(--muted);
+}
+.periods {
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+.periods button {
+  padding: 6px 15px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.periods [aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--avel-primary-subtle);
+}
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.charts section {
+  padding: 18px 22px;
+}
+.chart {
+  --series: var(--blue);
+}
+.chart.ram,
+.reading .up,
+.plot .up {
+  --series: var(--purple);
+  color: var(--purple);
+}
+.chart.disk {
+  --series: var(--green);
+}
+.chart h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+}
+.chart .line span {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+}
+.chart .line svg,
+.plot svg {
+  color: var(--series);
+}
+.chart .line svg {
+  width: 19px;
+  height: 19px;
+}
+.reading {
+  color: var(--ink);
+  font-weight: 620;
+  font-size: 24px;
+  min-height: 36px;
+  margin: 5px 0 13px;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.reading strong {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--series);
+}
+.plot,
+.no-samples {
+  height: 133px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.no-samples {
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+.plot {
+  margin-left: 40px;
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.plot svg {
+  display: block;
+  width: 100%;
+  height: 110px;
+  overflow: visible;
+}
+.ticks {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: -8px;
+  height: 126px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+}
+.times {
+  justify-content: space-between;
+  margin-top: 7px;
+}
+.more-info {
+  margin-top: 16px;
+}
+.more-info h2 {
+  font-size: 16px;
+  margin-bottom: 10px;
+}
+.host-row {
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+}
+.host-row strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.host-row span:last-child {
+  margin-left: auto;
+  text-align: right;
+}
+@media (max-width: 980px) {
+  .facts {
+    grid-template-columns: repeat(3, 1fr);
+    row-gap: 16px;
+  }
+  .facts > div:nth-child(4) {
+    border: none;
+  }
+}
+@media (max-width: 760px) {
+  .charts {
+    grid-template-columns: 1fr;
+  }
+  .facts {
+    grid-template-columns: repeat(2, 1fr);
+    margin: 16px 0;
+  }
+  .facts > div {
+    padding: 0 12px;
+  }
+  .facts > div:nth-child(odd) {
+    border: none;
+  }
+  .facts > div:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+  .charts section {
+    padding: 16px;
+  }
+  .periods button {
+    padding: 5px 9px;
+  }
+  .history-heading {
+    flex-wrap: wrap;
+  }
+  .reading strong {
+    font-size: 15px;
+  }
+  .toolbar > .line:has(.host-link) {
+    flex-wrap: wrap;
+  }
+}
