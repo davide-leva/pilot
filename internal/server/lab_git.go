@@ -141,7 +141,6 @@ func (a api) labProjects(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Pilot non riesce a verificare il repository e il commit su Gitea.")
 		return
 	}
-	policy := studioPolicy()
 	connector, err := a.studio(ctx)
 	if err != nil {
 		unavailable(w)
@@ -156,7 +155,7 @@ func (a api) labProjects(w http.ResponseWriter, r *http.Request) {
 	stack := projectFile(get, sha, ".pilot/compose.yml")
 	issue := "Pilot non riesce a leggere entrambi i file .pilot a questo commit."
 	if config != nil && stack != nil {
-		issue = policy.Check(config, stack)
+		issue = connector.Check(config, stack)
 	}
 	view["sha"] = sha
 	view["received_at"] = received

@@ -22,7 +22,11 @@ func studioPolicy() projects.Policy {
 func (a api) studio(ctx context.Context) (projects.Connector, error) {
 	var id int64
 	err := a.db.QueryRowContext(ctx, "SELECT repo_id FROM lab_pushes ORDER BY received_at,repo_id LIMIT 1").Scan(&id)
-	return projects.Connector{Policy: studioPolicy(), Repository: projects.Repository{ID: id, Name: labRepo}, Origin: "http://gitea:3000", Token: os.Getenv("LAB_READER"), InsecureLab: true}, err
+	policy := studioPolicy()
+	policy.Domain, policy.Provider = "release.pilot.test", "npm"
+	policy.Port, policy.Publish = 9000, 9000
+	policy.Healthcheck, policy.Rollback, policy.Monitor = true, true, true
+	return projects.Connector{Policy: policy, Repository: projects.Repository{ID: id, Name: labRepo}, Origin: "http://gitea:3000", Token: os.Getenv("LAB_READER"), InsecureLab: true}, err
 }
 
 func (a api) labWorkflow(w http.ResponseWriter, r *http.Request) {

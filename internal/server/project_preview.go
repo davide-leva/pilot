@@ -82,7 +82,7 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 	if c.Domain != "" {
 		var healthy, occupied bool
 		err = a.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM providers WHERE kind=$1 AND healthy AND checked_at>now()-interval '15 minutes'),
- EXISTS(SELECT 1 FROM providers CROSS JOIN LATERAL jsonb_array_elements(snapshot->'routes') r WHERE kind=$1 AND r->>'domain'=$2)`, c.Provider, c.Domain).Scan(&healthy, &occupied)
+ EXISTS(SELECT 1 FROM providers CROSS JOIN LATERAL jsonb_array_elements(snapshot->'routes') r WHERE kind=$1 AND r->>'domain'=$2 AND NOT EXISTS(SELECT FROM resource_bindings b JOIN services s ON b.service_id=s.id WHERE b.kind='routes' AND b.resource=r->>'key' AND s.domain=$2))`, c.Provider, c.Domain).Scan(&healthy, &occupied)
 		if err != nil {
 			return nil, err
 		}

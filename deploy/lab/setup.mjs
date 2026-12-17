@@ -50,6 +50,7 @@ assert.equal(domain.name, zone)
 const records = '/zones/' + domain.id + '/dns_records'
 const existing = (await cf(records)).result
 for (const [name, type, content] of [
+  ['release.pilot.test', 'A', '192.0.2.12'],
   ['studio.pilot.test', 'A', '192.0.2.10'],
   ['gitea.pilot.test', 'A', '192.0.2.11'],
   ['www.pilot.test', 'CNAME', 'studio.pilot.test'],
@@ -71,7 +72,11 @@ const pairs = (await new Response(process.stdin).text())
   .split(/(?=-----BEGIN (?:PRIVATE KEY|CERTIFICATE)-----)/)
   .filter((s) => s.trim())
 const certificates = {}
-for (const domain of ['studio.pilot.test', 'gitea.pilot.test']) {
+for (const domain of [
+  'studio.pilot.test',
+  'gitea.pilot.test',
+  'release.pilot.test',
+]) {
   const certName = 'Pilot Lab · ' + domain
   const pem = pairs.splice(0, 2).join('')
   let cert = (await proxy(certsPath)).find(
@@ -148,6 +153,20 @@ if (
     forward_host: 'gitea',
     forward_port: 3000,
     certificate_id: certificates['gitea.pilot.test'],
+    access_list_id: 0,
+    locations: [],
+  })
+if (
+  !(await proxy(hosts)).some((h) =>
+    h.domain_names.includes('release.pilot.test'),
+  )
+)
+  await proxy(hosts, {
+    domain_names: ['release.pilot.test'],
+    forward_scheme: 'http',
+    forward_host: 'runtime',
+    forward_port: 9000,
+    certificate_id: certificates['release.pilot.test'],
     access_list_id: 0,
     locations: [],
   })
@@ -313,13 +332,11 @@ try {
       assert.equal((await api('/lab/gitea')).sha, result.commit.sha),
     )
   }
-  // Only seed an untouched project. Never overwrite operator edits.
-  if (
-    !(await git(repo + '/contents/.pilot/pilot.yml')) &&
-    !(await git(repo + '/contents/.pilot/compose.yml'))
-  ) {
-    const declarations = {
-      'pilot.yml': `version: 1
+  // Migrate only the exact original B12 lab template.
+  const previous = await git(repo + '/contents/.pilot/pilot.yml')
+  const stack = await git(repo + '/contents/.pilot/compose.yml')
+  const declarations = {
+    'pilot.yml': `version: 1
 name: studio
 deploy:
   host: pilot-lab-agent
@@ -330,18 +347,45 @@ deploy:
 secrets:
   API_KEY: secret://studio/api-key
 `,
-      'compose.yml': `services:
+    'compose.yml': `services:
   studio:
     image: registry:5000/pilotlab/studio
     environment:
       API_KEY: \${API_KEY}
 `,
-    }
+  }
+  const original = (file, text) =>
+    file && Buffer.from(file.content, 'base64').toString() === text
+  if (
+    ((!previous && !stack) ||
+      (original(previous, declarations['pilot.yml']) &&
+        original(stack, declarations['compose.yml']))) &&
+    !(await git(repo + '/contents/.pilot/proxy.yml')) &&
+    !(await git(repo + '/contents/.pilot/monitoring.yml'))
+  ) {
+    declarations['pilot.yml'] =
+      declarations['pilot.yml'].replace(
+        '  triggers:',
+        `  healthcheck: {url: https://release.pilot.test/api/health, timeout: 60s, retries: 5}
+  rollback: {enabled: true, on_failure: true}
+  triggers:`,
+      ) + 'resources: {proxy: proxy.yml, monitoring: monitoring.yml}\n'
+    declarations['compose.yml'] += '    ports: ["9000:9000"]\n'
+    declarations['proxy.yml'] = `hosts:
+  - domain: release.pilot.test
+    provider: npm
+    ssl: automatic
+    routes: [{path: /, service: studio, port: 9000}]
+`
+    declarations['monitoring.yml'] =
+      'url: https://release.pilot.test/api/health\ninterval: 60s\n'
+    const old = { 'pilot.yml': previous, 'compose.yml': stack }
     const result = await git(repo + '/contents', {
       branch: 'main',
-      message: 'Aggiunge il manifest e Compose per l’anteprima di Studio',
+      message: 'Distribuisce Studio con proxy, monitoraggio e rollback',
       files: Object.entries(declarations).map(([name, text]) => ({
-        operation: 'create',
+        operation: old[name] ? 'update' : 'create',
+        sha: old[name]?.sha,
         path: '.pilot/' + name,
         content: Buffer.from(text).toString('base64'),
       })),
@@ -351,6 +395,18 @@ secrets:
       assert.equal(project?.sha, result.commit.sha)
       assert.equal(project.issue, '')
     })
+  }
+  const releaseDomain = 'release.pilot.test'
+  let release = (await api('/services')).find((s) => s.domain === releaseDomain)
+  if (!release) {
+    await api('/services', {
+      name: 'Studio Release',
+      domain: releaseDomain,
+      upstream: 'http://runtime:9000',
+      tls: true,
+      websocket: false,
+    })
+    release = (await api('/services')).find((s) => s.domain === releaseDomain)
   }
   let service = (await api('/services')).find(
     (s) => s.domain === 'gitea.pilot.test',
@@ -376,7 +432,11 @@ secrets:
     'streams',
   ]) {
     for (const r of await api('/resources/' + kind)) {
+      const deployment =
+        (r.domain || r.name) === releaseDomain &&
+        ['routes', 'certs', 'records'].includes(kind)
       const managed =
+        deployment ||
         (r.domain || r.name) === 'gitea.pilot.test' ||
         (kind === 'streams' && r.upstream === 'gitea:2222')
       const fixture =
@@ -390,7 +450,7 @@ secrets:
             key: r.key,
             revision: r.revision,
             type: managed ? 'managed' : 'static',
-            service_id: managed ? service.id : 0,
+            service_id: deployment ? release.id : managed ? service.id : 0,
           },
           'PUT',
         )

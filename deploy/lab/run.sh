@@ -40,7 +40,7 @@ compose exec -T npm nginx -s reload
 compose up -d --force-recreate --no-deps agent
 nohup python3 listeners.py </dev/null >.inventory/log 2>&1 &
 # Generate a separate self-signed pair for each fixture.
-for domain in studio.pilot.test gitea.pilot.test; do
+for domain in studio.pilot.test gitea.pilot.test release.pilot.test; do
   openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN="$domain" \
     -addext subjectAltName=DNS:"$domain" -keyout /dev/stdout -out /dev/stdout 2>/dev/null
 done |

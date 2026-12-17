@@ -392,3 +392,32 @@ func (a Adapter) certificate(ctx context.Context, c *Change, domain string, curr
 
 	return nil
 }
+
+// ReleaseHealth pins the lab certificate and always connects to the configured
+// proxy. Neither the repository nor the service chooses the network address.
+func (a Adapter) ReleaseHealth(ctx context.Context, domain string) bool {
+	if !Lab || a.Endpoint != "http://npm:81" {
+		return false
+	}
+	var c Change
+	if a.certificate(ctx, &c, domain, 0, map[string]any{}) != nil {
+		return false
+	}
+	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{ServerName: domain, RootCAs: c.roots, MinVersion: tls.VersionTLS12}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://npm/api/health", nil)
+	if err != nil {
+		return false
+	}
+	req.Host = domain
+	res, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode >= 200 && res.StatusCode < 300
+}
+
+func (a Adapter) ValidCertificate(ctx context.Context, domain, key string) bool {
+	var c Change
+	return a.certificate(ctx, &c, domain, 0, map[string]any{}) == nil && key == fmt.Sprintf("%d/%s", c.Certificate, domain)
+}

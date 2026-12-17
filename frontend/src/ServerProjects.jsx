@@ -302,8 +302,13 @@ function Detail({ p, section, reload }) {
   async function prepare() {
     wait(true)
     fail('')
-    try {showReview(await deployProject(p.id,{release:plan}))}
-    catch(e){ fail(e.message) } finally { wait(false) }
+    try {
+      showReview(await deployProject(p.id, { release: plan }))
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      wait(false)
+    }
   }
   const policy = p.policy
   const signature = JSON.stringify(plan)
@@ -518,16 +523,72 @@ function Detail({ p, section, reload }) {
                   <p>Il deploy sulla destinazione è disabilitato.</p>
                 )}
                 {injection}
-                <Button disabled={busy || !plan || !!p.blockers.length} onClick={prepare}>Verifica e distribuisci</Button>
-                {review && <Confirm title="Conferma deploy" description={`Pilot aggiornerà lo stack ${p.stack} su ${p.host.name}. Il piano resta valido per cinque minuti.`} action="Distribuisci" close={()=>showReview(null)} run={async()=>{await deployProject(p.id,{id:review.id});await reload()}}>
-                  <div style={{overflowWrap:'anywhere'}}>
-                  <p>Build #{review.plan.run_id} · {review.plan.sha}</p>
-                  <p>Immagine attuale · {review.plan.before || 'Prima installazione'}</p>
-                  <p>Nuova immagine · {review.plan.target}</p>
-                  {Object.entries(review.plan.pins || {}).map(([k,v])=><p key={k}>{k} · versione {v.version}</p>)}
-                  {policy.Domain && <p>DNS, certificato e proxy per {policy.Domain}{policy.Monitor && ' con monitoraggio'}</p>}
-                  </div>
-                </Confirm>}
+                <Button
+                  disabled={busy || !plan || !!p.blockers.length}
+                  onClick={prepare}
+                >
+                  Verifica e distribuisci
+                </Button>
+                {review && (
+                  <Confirm
+                    title="Conferma deploy"
+                    description={`Pilot aggiornerà lo stack ${p.stack} su ${p.host.name}. Il piano resta valido per cinque minuti.`}
+                    action="Distribuisci"
+                    close={() => showReview(null)}
+                    run={async () => {
+                      await deployProject(p.id, { id: review.id })
+                      await reload()
+                    }}
+                  >
+                    <div style={{ overflowWrap: 'anywhere' }}>
+                      <p>
+                        Build #{review.plan.run_id} · {review.plan.sha}
+                      </p>
+                      <p>
+                        Immagine attuale ·{' '}
+                        {review.plan.before || 'Prima installazione'}
+                      </p>
+                      <p>Nuova immagine · {review.plan.target}</p>
+                      {Object.entries(review.plan.pins || {}).map(([k, v]) => (
+                        <p key={k}>
+                          {k} · versione {v.version}
+                        </p>
+                      ))}
+                      {policy.Domain && (
+                        <p>
+                          DNS, certificato e proxy per {policy.Domain}
+                          {policy.Monitor && ' con monitoraggio'}
+                        </p>
+                      )}
+                      {review.plan.resources?.map(({ change }) => (
+                        <div key={change.kind}>
+                          <strong>
+                            {
+                              {
+                                records: 'DNS',
+                                certs: 'Certificato',
+                                routes: 'Proxy',
+                              }[change.kind]
+                            }
+                          </strong>{' '}
+                          ·{' '}
+                          {change.changes.length
+                            ? change.changes
+                                .map(
+                                  (d) =>
+                                    d.field +
+                                    ' ' +
+                                    d.actual +
+                                    ' → ' +
+                                    d.expected,
+                                )
+                                .join(', ')
+                            : 'già configurato'}
+                        </div>
+                      ))}
+                    </div>
+                  </Confirm>
+                )}
               </div>
             </section>
             <aside>

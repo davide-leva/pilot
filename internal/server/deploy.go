@@ -15,16 +15,17 @@ import (
 
 type releasePlan struct {
 	injectionPlan
-	HostID int64  `json:"host_id"`
-	Agent  string `json:"agent"`
-	Before string `json:"before"`
-	Target string `json:"target"`
-	Scope  string `json:"scope"`
+	Resources []resourceStep `json:"resources"`
+	HostID    int64          `json:"host_id"`
+	Agent     string         `json:"agent"`
+	Before    string         `json:"before"`
+	Target    string         `json:"target"`
+	Scope     string         `json:"scope"`
 }
 
 var stalePlan = errors.New("Il piano è scaduto o le dipendenze sono cambiate. Verifica di nuovo la release.")
 
-func (a api) review(ctx context.Context, c projects.Connector, i injectionPlan) (releasePlan, error) {
+func (a executor) review(ctx context.Context, c projects.Connector, i injectionPlan) (releasePlan, error) {
 	p := releasePlan{injectionPlan: i, Scope: scopeOf(c), Target: c.Image + "@" + i.Digest}
 	view, err := a.projectView(ctx, c)
 	if err != nil {
@@ -44,9 +45,11 @@ func (a api) review(ctx context.Context, c projects.Connector, i injectionPlan) 
 	if err != nil {
 		return p, stalePlan
 	}
-	return p, nil
+	r, err := a.resources(ctx, c)
+	p.Resources = r.steps
+	return p, err
 }
-func (a api) deployPlan(engine *operations.Engine) http.HandlerFunc {
+func (a executor) deployPlan(engine *operations.Engine) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			ID      string        `json:"id"`

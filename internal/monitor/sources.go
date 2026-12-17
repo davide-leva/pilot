@@ -64,8 +64,8 @@ func collect(ctx context.Context, db *sql.DB, now time.Time) (Resources, []Servi
 		}
 	}
 	rows, e := db.QueryContext(ctx, `SELECT t.id,t.name,t.upstream,t.tls,coalesce(s.maintenance_until>now(),false),
- CASE WHEN d.collected_at IS NULL OR d.collected_at<now()-interval '16 seconds' THEN 'unknown' WHEN t.container_state='running' THEN 'up' WHEN t.container_state IS NOT NULL THEN 'down' ELSE 'unknown' END,d.collected_at
- FROM service_targets t JOIN services s USING(id) LEFT JOIN docker_environments d ON d.id=t.docker_env_id ORDER BY t.id`)
+ CASE WHEN rc.service_id IS NOT NULL THEN CASE WHEN rc.checked_at<now()-interval '90 seconds' THEN 'unknown' WHEN rc.healthy THEN 'up' ELSE 'down' END WHEN d.collected_at IS NULL OR d.collected_at<now()-interval '16 seconds' THEN 'unknown' WHEN t.container_state='running' THEN 'up' WHEN t.container_state IS NOT NULL THEN 'down' ELSE 'unknown' END,coalesce(rc.checked_at,d.collected_at)
+ FROM service_targets t JOIN services s USING(id) LEFT JOIN release_checks rc ON rc.service_id=s.id AND rc.domain=s.domain AND rc.upstream=s.upstream LEFT JOIN docker_environments d ON d.id=t.docker_env_id ORDER BY t.id`)
 	if e != nil {
 		return nil, nil, e
 	}

@@ -23,6 +23,7 @@ type executor struct {
 func ConfigureDeployments(db *sql.DB, e *operations.Engine, h *agents.Hub, v *secrets.Vault) {
 	x := executor{api{db: db}, h, v}
 	e.Deploy = x.execute
+	go x.checkServices(context.Background())
 }
 func (x executor) apply(ctx context.Context, id string, c projects.Connector, p releasePlan) error {
 	return x.withReleaseEnvironment(ctx, x.vault, c, p.injectionPlan, func(env [][]byte) error {
@@ -48,7 +49,14 @@ func (x executor) execute(ctx context.Context, id string) error {
 		if fresh, err := x.review(ctx, c, p.injectionPlan); err == nil && reflect.DeepEqual(fresh, p) {
 			state, message = "manual", "Compose non confermato. Controlla lo stato dello stack sull’host."
 			if x.apply(ctx, id, c, p) == nil {
-				state, message = "healthy", "Compose ha confermato l’avvio del servizio."
+				if _, ok := x.reconcileRelease(ctx, c, p); ok {
+					state, message = "healthy", "Compose ha confermato l’avvio del servizio."
+					if c.Healthcheck {
+						message = "Servizio raggiungibile via HTTPS. Verifica di salute superata."
+					}
+				} else {
+					state, message = "manual", "Verifica del servizio o delle risorse non riuscita."
+				}
 			}
 		}
 	}
