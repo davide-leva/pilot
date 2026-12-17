@@ -250,6 +250,52 @@ func sessionDigest(r *http.Request) [32]byte {
 	return sha256.Sum256([]byte(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")))
 }
 
+// A review is transient UI state. Only the authenticated grant endpoint
+// can open a terminal, and restoring a saved turn never requests a grant.
+type consoleTarget struct {
+	Host int64  `json:"host_id"`
+	Name string `json:"hostname"`
+}
+
+func (o observer) consoleRequest(ctx context.Context, p principal, args []string) (chatReply, error) {
+	r := chatReply{Model: "guided", Sources: []source{}}
+	switch {
+	case !copilotEnabled() || p.client != "chat":
+		r.Answer = "La console richiede la modalità Copilot e una delega dell’amministratore."
+	case len(args) == 0:
+		r.Answer = "Scrivi `/console nome-host` oppure apri **Console host** sopra la conversazione. Dopo l’autorizzazione puoi usare `/console status`, `/console repair` e `/console verify`."
+	case len(args) != 1:
+		r.Answer = "Usa `/console nome-host` per richiedere una delega. Il terminale accetta soltanto `status`, `repair` e `verify` senza argomenti."
+	case args[0] == "status" || args[0] == "repair" || args[0] == "verify":
+		if p.terminal.matches(p) {
+			return o.consoleCommand(ctx, p, args[0])
+		}
+		r.Answer = "Nessuna delega attiva in questa conversazione. Scrivi `/console nome-host` e conferma la sessione prima di riprovare."
+	case p.terminal.matches(p):
+		r.Answer = fmt.Sprintf("Hai già una sessione attiva sull’host #%d. Usa **Revoca** prima di richiedere una nuova delega.", p.terminal.host)
+	default:
+		var target consoleTarget
+		var online, enabled bool
+		err := o.db.QueryRowContext(ctx, `SELECT id,hostname,online,enabled FROM (SELECT h.id,h.hostname,count(*) OVER () matches,coalesce(a.last_seen>now()-interval '30 seconds',false) online,coalesce('console.assistant.v1'=ANY(a.capabilities),false) enabled
+ FROM hosts h JOIN agents a ON a.host_id=h.id WHERE lower(h.hostname)=lower($1) OR h.id::text=$1
+ ) candidates WHERE matches=1`, args[0]).Scan(&target.Host, &target.Name, &online, &enabled)
+		switch {
+		case err == sql.ErrNoRows:
+			r.Answer = "Non trovo un host univoco. Apri **Console host** per scegliere tra quelli disponibili."
+		case err != nil:
+			return r, missingRead
+		case !online:
+			r.Answer = "L’host è offline. Attendi che l’agent si riconnetta e riprova."
+		case !enabled:
+			r.Answer = "L’host non ha il terminale dedicato abilitato. Verifica la configurazione dell’agent con `--assistant-console`."
+		default:
+			r.ConsoleReview = &target
+			r.Answer = fmt.Sprintf("Ho selezionato l’host #%d. Controlla la durata e premi **Autorizza sessione** per attivare la console.", target.Host)
+		}
+	}
+	return r, nil
+}
+
 func (o observer) consoleCommand(ctx context.Context, p principal, cmd string) (chatReply, error) {
 	r := chatReply{Model: "guided"}
 	if !p.terminal.matches(p) {

@@ -70,3 +70,33 @@ func TestAssistantConsoleBoundary(t *testing.T) {
 		t.Fatal("expired grant")
 	}
 }
+
+func TestAssistantConsoleRequest(t *testing.T) {
+	db := testdb.Open(t)
+	t.Setenv("PILOT_AI_MODE", "copilot")
+	t.Setenv("PILOT_AI_PROVIDER", "openai")
+	_, err := db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-console-lab'),('offline'),('ordinary');
+ INSERT INTO agents(id,host_id,certificate_hash,capabilities,last_seen) VALUES
+ ('a',1,'a','{console.assistant.v1}',now()),('b',2,'b','{console.assistant.v1}',now()-interval '10 minutes'),('c',3,'c','{}',now())`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := observer{api: api{db: db}}
+	p := principal{client: "chat", user: 1}
+	for _, tc := range []struct {
+		q      string
+		review bool
+	}{
+		{"/console pilot-console-lab", true}, {"/console 1", true}, {"/console unknown", false}, {"/console offline", false}, {"/console ordinary", false}, {"/console status", false}, {"/console repair", false}, {"/console echo hello", false}, {"/console", false},
+	} {
+		reply, err := o.respond(context.Background(), p, tc.q, nil)
+		if err != nil || reply.Answer == "" || (reply.ConsoleReview != nil) != tc.review || tc.review && reply.ConsoleReview.Host != 1 {
+			t.Fatalf("%s: %+v %v", tc.q, reply, err)
+		}
+	}
+	t.Setenv("PILOT_AI_MODE", "observer")
+	reply, err := o.respond(context.Background(), p, "/console pilot-console-lab", nil)
+	if err != nil || reply.ConsoleReview != nil {
+		t.Fatal(reply, err)
+	}
+}

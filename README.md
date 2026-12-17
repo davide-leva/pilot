@@ -273,7 +273,7 @@ Il Copilot può anche proporre il riallineamento di un singolo record DNS o di u
 
 ### Console host
 
-La console richiede una delega separata. In laboratorio inviare `/console`, aprire **Console host**, scegliere **pilot-console-lab**, controllare account, privilegi e durata, quindi autorizzare la sessione. Questo secondo agent è isolato dal socket Docker. Serve unicamente a provare un servizio HTTP locale che inizialmente risponde 503.
+La console richiede una delega separata. In laboratorio inviare `/console pilot-console-lab` per aprire il dialog con l’host preselezionato. Controllare account, privilegi e durata, quindi autorizzare la sessione. Questo secondo agent è isolato dal socket Docker. Serve unicamente a provare un servizio HTTP locale che inizialmente risponde 503.
 
 - Con `/console status` si controlla lo stato. Il codice 1 indica che il servizio di prova è ancora fermo.
 - Con `/console repair` il terminale esegue il ripristino e avvia anche `verify`, che interroga il servizio locale. Il codice 0 indica successo.

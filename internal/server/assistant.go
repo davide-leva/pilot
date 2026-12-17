@@ -29,10 +29,11 @@ type source struct {
 	Missing bool      `json:"missing"`
 }
 type chatReply struct {
-	Conversation string   `json:"conversation_id"`
-	Answer       string   `json:"answer"`
-	Sources      []source `json:"sources"`
-	Model        string   `json:"model"`
+	ConsoleReview *consoleTarget `json:"console_review,omitempty"`
+	Conversation  string         `json:"conversation_id"`
+	Answer        string         `json:"answer"`
+	Sources       []source       `json:"sources"`
+	Model         string         `json:"model"`
 }
 
 func (r *chatReply) cite(obs observation) {
@@ -177,12 +178,8 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 }
 func (o observer) respond(ctx context.Context, p principal, q string, history []chatTurn) (chatReply, error) {
 	r := chatReply{Model: "guided", Sources: []source{}}
-	if strings.HasPrefix(q, "/console ") {
-		return o.consoleCommand(ctx, p, strings.TrimSpace(strings.TrimPrefix(q, "/console ")))
-	}
-	if q == "/console" && copilotEnabled() {
-		r.Answer = "Apri **Console host** sopra la conversazione per scegliere l’host e la durata. Dopo l’autorizzazione puoi usare `/console status`, `/console repair` e `/console verify`."
-		return r, nil
+	if fields := strings.Fields(q); len(fields) > 0 && fields[0] == "/console" {
+		return o.consoleRequest(ctx, p, fields[1:])
 	}
 	if f := strings.Fields(q); len(f) == 4 && f[0] == "/stack" && p.allow.permits("docker:plan", f[1]) {
 		args, _ := json.Marshal(object{"resource": f[1], "action": "docker." + f[2], "container": "", "stack": f[3]})

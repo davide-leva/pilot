@@ -10,7 +10,13 @@ import { Terminal } from 'lucide-react'
 import { agents, consoleAccess } from './api'
 import { Picker } from './Picker'
 
-export function ConsoleGrant({ conversation, provider, busy }) {
+export function ConsoleGrant({
+  conversation,
+  provider,
+  busy,
+  target,
+  consumeTarget,
+}) {
   const [open, toggle] = useState(false)
   const [hosts, setHosts] = useState([])
   const [host, select] = useState('')
@@ -36,6 +42,15 @@ export function ConsoleGrant({ conversation, provider, busy }) {
       clearTimeout(timer)
     }
   }, [conversation, grant?.id, waiting])
+  useEffect(() => {
+    if (!target) return
+    consumeTarget(null)
+    setHosts([target])
+    select(String(target.host_id))
+    duration('1')
+    report('')
+    toggle(true)
+  }, [target, consumeTarget])
   async function review() {
     report('')
     try {

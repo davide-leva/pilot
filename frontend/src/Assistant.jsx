@@ -162,6 +162,7 @@ function Reply({ item, view, close, plans }) {
   )
 }
 export function Assistant({ inspect }) {
+  const [consoleReview, reviewConsole] = useState(null)
   const [open, toggle] = useState(false),
     [messages, set] = useState([]),
     [input, type] = useState(''),
@@ -202,6 +203,7 @@ export function Assistant({ inspect }) {
     }
   }, [open])
   async function restore(id) {
+    reviewConsole(null)
     if (!id) return clear()
     const seq = ++version.current
     wait(true)
@@ -250,6 +252,7 @@ export function Assistant({ inspect }) {
     if (open && log.current) log.current.scrollTop = log.current.scrollHeight
   }, [messages, open, busy])
   function clear() {
+    reviewConsole(null)
     version.current++
     choose('')
     report('')
@@ -303,6 +306,7 @@ export function Assistant({ inspect }) {
         const response = await sendChat(text, current)
         if (id !== version.current) return
         choose(response.conversation_id)
+        reviewConsole(response.console_review || null)
         remember((prev) =>
           [
             {
@@ -411,6 +415,8 @@ export function Assistant({ inspect }) {
                 <ConsoleGrant
                   key={current}
                   conversation={current}
+                  target={consoleReview}
+                  consumeTarget={reviewConsole}
                   provider={provider}
                   busy={busy}
                 />
