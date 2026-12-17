@@ -26,6 +26,7 @@ import (
 )
 
 type Hub struct {
+	deployments dispatch
 	pb.UnimplementedAgentsServer
 	LogsBroker *logs.Broker
 	consoles   consoleRegistry
@@ -177,7 +178,17 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 				return unavailable
 			}
 		}
-		if err = stream.Send(ack); err != nil {
+		ack.Deployment = nil
+		if ack.Command == nil && slices.Contains(beat.Capabilities, "compose.deploy.v1") {
+			ack.Deployment = h.deployments.exchange(ack.AgentId, beat.Deployment)
+		}
+		err = stream.Send(ack)
+		if ack.Deployment != nil {
+			for _, entry := range ack.Deployment.Environment {
+				clear(entry)
+			}
+		}
+		if err != nil {
 			return err
 		}
 	}

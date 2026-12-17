@@ -21,9 +21,9 @@ fi
 # Keep the UI private until both inventories have been verified, also on restart.
 mkdir -p -m 700 .inventory
 mkdir -p -m 711 .inventory/feed
-compose build server cloudflare runner
+compose build server cloudflare runner agent
 compose stop gateway
-compose up -d --wait --no-build gitea registry
+compose up -d --wait --no-build gitea registry runtime
 if ! compose exec -T gitea gitea admin user list | grep -qw pilotlab; then
   sed -n 's/^LAB_GITEA=//p' .env | compose exec -T gitea sh -ec '
     read -r password

@@ -24,12 +24,14 @@ message Heartbeat {
   Snapshot snapshot = 3;
   DockerResult result = 4;
   int64 scan_completed = 5;
+  DeployResult deployment = 6;
 }
 message Receipt {
   int64 host_id = 1;
   string agent_id = 2;
   DockerCommand command = 3;
   int64 scan_requested = 4;
+  DeployCommand deployment = 5;
 }
 message DockerCommand {
   string operation = 1;
@@ -123,4 +125,19 @@ message TerminalOutput {
   bytes output = 2;
   bool failed = 3;
   string account = 4;
+}
+
+message DeployCommand {
+  string id = 1;
+  string stack = 2;
+  string service = 3;
+  string image = 4;
+  int32 port = 5;
+  int32 publish = 6;
+  repeated bytes environment = 7;
+  int64 expires = 8;
+}
+message DeployResult {
+  string id = 1;
+  bool success = 2;
 }

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -90,6 +91,11 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console bool) error {
 	}
 	go logClient(ctx, conn)
 	caps := []string{"heartbeat.v1", "inventory.v1", "network.v1", "docker.control.v1", "docker.update.v1", "logs.v1"}
+	if exec.CommandContext(ctx, "docker", "compose", "version").Run() == nil {
+		caps = append(caps, "compose.deploy.v1")
+	}
+	var deployment *pb.DeployResult
+	var deployed chan *pb.DeployResult
 	if console {
 		caps = append(caps, "console.v1")
 		go consoleClient(ctx, conn)
@@ -107,7 +113,7 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console bool) error {
 	for {
 		watchdog := time.AfterFunc(15*time.Second, cancel)
 		snapshot := collector.Collect(ctx)
-		err = stream.Send(&pb.Heartbeat{Result: result, Version: "0.8.0", Capabilities: caps, Snapshot: snapshot, ScanCompleted: completed})
+		err = stream.Send(&pb.Heartbeat{Deployment: deployment, Result: result, Version: "0.8.0", Capabilities: caps, Snapshot: snapshot, ScanCompleted: completed})
 		if err != nil {
 			watchdog.Stop()
 			return err
@@ -122,6 +128,16 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console bool) error {
 			first = false
 		}
 		result = nil
+		deployment = nil
+		if ack.Deployment != nil {
+			if deployed != nil || commandDone != nil {
+				deployment = &pb.DeployResult{Id: ack.Deployment.Id}
+			} else {
+				done := make(chan *pb.DeployResult, 1)
+				deployed = done
+				go func() { done <- compose(ctx, ack.Deployment) }()
+			}
+		}
 		if ack.Command != nil && commandDone == nil {
 			var plan inventory.UpdatePlan
 			json.Unmarshal(ack.Command.UpdatePlan, &plan)
@@ -139,6 +155,8 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console bool) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case deployment = <-deployed:
+			deployed = nil
 		case result = <-commandDone:
 			commandDone = nil
 			if result.Success && updateDigest != "" {

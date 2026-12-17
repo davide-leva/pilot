@@ -109,12 +109,28 @@ services:
     volumes:
       - state:/state
       - ./.inventory/feed:/inventory:ro
+  # Dedicated nested daemon. No host paths, TCP API or CI network.
+  runtime:
+    image: docker:28-dind
+    privileged: true
+    entrypoint: [dockerd]
+    command: ["--host=unix:///run/pilot/docker.sock", "--group=1000", "--insecure-registry=registry:5000", "--storage-driver=vfs"]
+    volumes:
+      - runtime-data:/var/lib/docker
+      - runtime-socket:/run/pilot
+    healthcheck:
+      test: ["CMD", "docker", "-H", "unix:///run/pilot/docker.sock", "info"]
+      interval: 3s
+      retries: 20
   agent:
-    image: node:24-bookworm-slim
+    build:
+      context: .
+      dockerfile: agent.Dockerfile
     hostname: pilot-lab-agent
     user: node
     volumes:
       - ../pilot-agent:/pilot-agent:ro
+      - runtime-socket:/var/run
       - identity:/home/node
       - enrollment:/tmp
     entrypoint: ["/bin/sh", "-ec"]
@@ -143,6 +159,8 @@ services:
       LAB_NPM: ${LAB_NPM:?}
       LAB_LOOKALYKE: ${LAB_LOOKALYKE:?}
 volumes:
+  runtime-data:
+  runtime-socket:
   registrydata:
   runnerdata:
   identity:

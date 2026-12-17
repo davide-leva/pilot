@@ -48,9 +48,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = engine.Start(context.Background()); err != nil {
-		log.Fatal(err)
-	}
 	go monitor.Run(context.Background(), db, vault)
 	web, err := fs.Sub(pilot.Assets, pilot.WebRoot)
 	if err != nil {
@@ -58,6 +55,10 @@ func main() {
 	}
 	hub, rpc, err := agents.New(db, "/state/ca.json")
 	if err != nil {
+		log.Fatal(err)
+	}
+	server.ConfigureDeployments(db, engine, hub, vault)
+	if err = engine.Start(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 	archive, err := logs.OpenArchive(context.Background(), os.Getenv("PILOT_VICTORIALOGS_URL"))

@@ -148,6 +148,7 @@ type Heartbeat struct {
 	Snapshot      *Snapshot              `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
 	Result        *DockerResult          `protobuf:"bytes,4,opt,name=result,proto3" json:"result,omitempty"`
 	ScanCompleted int64                  `protobuf:"varint,5,opt,name=scan_completed,json=scanCompleted,proto3" json:"scan_completed,omitempty"`
+	Deployment    *DeployResult          `protobuf:"bytes,6,opt,name=deployment,proto3" json:"deployment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -217,12 +218,20 @@ func (x *Heartbeat) GetScanCompleted() int64 {
 	return 0
 }
 
+func (x *Heartbeat) GetDeployment() *DeployResult {
+	if x != nil {
+		return x.Deployment
+	}
+	return nil
+}
+
 type Receipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	HostId        int64                  `protobuf:"varint,1,opt,name=host_id,json=hostId,proto3" json:"host_id,omitempty"`
 	AgentId       string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	Command       *DockerCommand         `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
 	ScanRequested int64                  `protobuf:"varint,4,opt,name=scan_requested,json=scanRequested,proto3" json:"scan_requested,omitempty"`
+	Deployment    *DeployCommand         `protobuf:"bytes,5,opt,name=deployment,proto3" json:"deployment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -283,6 +292,13 @@ func (x *Receipt) GetScanRequested() int64 {
 		return x.ScanRequested
 	}
 	return 0
+}
+
+func (x *Receipt) GetDeployment() *DeployCommand {
+	if x != nil {
+		return x.Deployment
+	}
+	return nil
 }
 
 type DockerCommand struct {
@@ -1239,6 +1255,158 @@ func (x *TerminalOutput) GetAccount() string {
 	return ""
 }
 
+type DeployCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Stack         string                 `protobuf:"bytes,2,opt,name=stack,proto3" json:"stack,omitempty"`
+	Service       string                 `protobuf:"bytes,3,opt,name=service,proto3" json:"service,omitempty"`
+	Image         string                 `protobuf:"bytes,4,opt,name=image,proto3" json:"image,omitempty"`
+	Port          int32                  `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
+	Publish       int32                  `protobuf:"varint,6,opt,name=publish,proto3" json:"publish,omitempty"`
+	Environment   [][]byte               `protobuf:"bytes,7,rep,name=environment,proto3" json:"environment,omitempty"`
+	Expires       int64                  `protobuf:"varint,8,opt,name=expires,proto3" json:"expires,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeployCommand) Reset() {
+	*x = DeployCommand{}
+	mi := &file_api_proto_agent_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeployCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeployCommand) ProtoMessage() {}
+
+func (x *DeployCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeployCommand.ProtoReflect.Descriptor instead.
+func (*DeployCommand) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *DeployCommand) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DeployCommand) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+func (x *DeployCommand) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *DeployCommand) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *DeployCommand) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *DeployCommand) GetPublish() int32 {
+	if x != nil {
+		return x.Publish
+	}
+	return 0
+}
+
+func (x *DeployCommand) GetEnvironment() [][]byte {
+	if x != nil {
+		return x.Environment
+	}
+	return nil
+}
+
+func (x *DeployCommand) GetExpires() int64 {
+	if x != nil {
+		return x.Expires
+	}
+	return 0
+}
+
+type DeployResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Success       bool                   `protobuf:"varint,2,opt,name=success,proto3" json:"success,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeployResult) Reset() {
+	*x = DeployResult{}
+	mi := &file_api_proto_agent_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeployResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeployResult) ProtoMessage() {}
+
+func (x *DeployResult) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeployResult.ProtoReflect.Descriptor instead.
+func (*DeployResult) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *DeployResult) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DeployResult) GetSuccess() bool {
+	if x != nil {
+		return x.Success
+	}
+	return false
+}
+
 var File_api_proto_agent_proto protoreflect.FileDescriptor
 
 const file_api_proto_agent_proto_rawDesc = "" +
@@ -1251,18 +1419,24 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\bIdentity\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\x03R\x06hostId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12'\n" +
-	"\x0fcertificate_der\x18\x03 \x01(\fR\x0ecertificateDer\"\xd0\x01\n" +
+	"\x0fcertificate_der\x18\x03 \x01(\fR\x0ecertificateDer\"\x88\x02\n" +
 	"\tHeartbeat\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\"\n" +
 	"\fcapabilities\x18\x02 \x03(\tR\fcapabilities\x12.\n" +
 	"\bsnapshot\x18\x03 \x01(\v2\x12.pilot.v1.SnapshotR\bsnapshot\x12.\n" +
 	"\x06result\x18\x04 \x01(\v2\x16.pilot.v1.DockerResultR\x06result\x12%\n" +
-	"\x0escan_completed\x18\x05 \x01(\x03R\rscanCompleted\"\x97\x01\n" +
+	"\x0escan_completed\x18\x05 \x01(\x03R\rscanCompleted\x126\n" +
+	"\n" +
+	"deployment\x18\x06 \x01(\v2\x16.pilot.v1.DeployResultR\n" +
+	"deployment\"\xd0\x01\n" +
 	"\aReceipt\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\x03R\x06hostId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x121\n" +
 	"\acommand\x18\x03 \x01(\v2\x17.pilot.v1.DockerCommandR\acommand\x12%\n" +
-	"\x0escan_requested\x18\x04 \x01(\x03R\rscanRequested\"\xd4\x01\n" +
+	"\x0escan_requested\x18\x04 \x01(\x03R\rscanRequested\x127\n" +
+	"\n" +
+	"deployment\x18\x05 \x01(\v2\x17.pilot.v1.DeployCommandR\n" +
+	"deployment\"\xd4\x01\n" +
 	"\rDockerCommand\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x0e\n" +
@@ -1351,7 +1525,19 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\x05ready\x18\x01 \x01(\bR\x05ready\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\fR\x06output\x12\x16\n" +
 	"\x06failed\x18\x03 \x01(\bR\x06failed\x12\x18\n" +
-	"\aaccount\x18\x04 \x01(\tR\aaccount2\xef\x01\n" +
+	"\aaccount\x18\x04 \x01(\tR\aaccount\"\xcf\x01\n" +
+	"\rDeployCommand\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05stack\x18\x02 \x01(\tR\x05stack\x12\x18\n" +
+	"\aservice\x18\x03 \x01(\tR\aservice\x12\x14\n" +
+	"\x05image\x18\x04 \x01(\tR\x05image\x12\x12\n" +
+	"\x04port\x18\x05 \x01(\x05R\x04port\x12\x18\n" +
+	"\apublish\x18\x06 \x01(\x05R\apublish\x12 \n" +
+	"\venvironment\x18\a \x03(\fR\venvironment\x12\x18\n" +
+	"\aexpires\x18\b \x01(\x03R\aexpires\"8\n" +
+	"\fDeployResult\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\asuccess\x18\x02 \x01(\bR\asuccess2\xef\x01\n" +
 	"\x06Agents\x126\n" +
 	"\bRegister\x12\x16.pilot.v1.Registration\x1a\x12.pilot.v1.Identity\x12@\n" +
 	"\aConsole\x12\x18.pilot.v1.TerminalOutput\x1a\x17.pilot.v1.TerminalInput(\x010\x01\x124\n" +
@@ -1370,7 +1556,7 @@ func file_api_proto_agent_proto_rawDescGZIP() []byte {
 	return file_api_proto_agent_proto_rawDescData
 }
 
-var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_api_proto_agent_proto_goTypes = []any{
 	(*Registration)(nil),      // 0: pilot.v1.Registration
 	(*Identity)(nil),          // 1: pilot.v1.Identity
@@ -1388,30 +1574,34 @@ var file_api_proto_agent_proto_goTypes = []any{
 	(*LogLine)(nil),           // 13: pilot.v1.LogLine
 	(*TerminalInput)(nil),     // 14: pilot.v1.TerminalInput
 	(*TerminalOutput)(nil),    // 15: pilot.v1.TerminalOutput
+	(*DeployCommand)(nil),     // 16: pilot.v1.DeployCommand
+	(*DeployResult)(nil),      // 17: pilot.v1.DeployResult
 }
 var file_api_proto_agent_proto_depIdxs = []int32{
 	7,  // 0: pilot.v1.Heartbeat.snapshot:type_name -> pilot.v1.Snapshot
 	5,  // 1: pilot.v1.Heartbeat.result:type_name -> pilot.v1.DockerResult
-	4,  // 2: pilot.v1.Receipt.command:type_name -> pilot.v1.DockerCommand
-	8,  // 3: pilot.v1.Snapshot.interfaces:type_name -> pilot.v1.NetworkInterface
-	9,  // 4: pilot.v1.Snapshot.docker_environments:type_name -> pilot.v1.DockerEnvironment
-	10, // 5: pilot.v1.Snapshot.memory:type_name -> pilot.v1.Capacity
-	10, // 6: pilot.v1.Snapshot.root:type_name -> pilot.v1.Capacity
-	6,  // 7: pilot.v1.Snapshot.listeners:type_name -> pilot.v1.Listener
-	13, // 8: pilot.v1.LogBatch.lines:type_name -> pilot.v1.LogLine
-	0,  // 9: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
-	15, // 10: pilot.v1.Agents.Console:input_type -> pilot.v1.TerminalOutput
-	12, // 11: pilot.v1.Agents.Logs:input_type -> pilot.v1.LogBatch
-	2,  // 12: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
-	1,  // 13: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
-	14, // 14: pilot.v1.Agents.Console:output_type -> pilot.v1.TerminalInput
-	11, // 15: pilot.v1.Agents.Logs:output_type -> pilot.v1.LogControl
-	3,  // 16: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
-	13, // [13:17] is the sub-list for method output_type
-	9,  // [9:13] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	17, // 2: pilot.v1.Heartbeat.deployment:type_name -> pilot.v1.DeployResult
+	4,  // 3: pilot.v1.Receipt.command:type_name -> pilot.v1.DockerCommand
+	16, // 4: pilot.v1.Receipt.deployment:type_name -> pilot.v1.DeployCommand
+	8,  // 5: pilot.v1.Snapshot.interfaces:type_name -> pilot.v1.NetworkInterface
+	9,  // 6: pilot.v1.Snapshot.docker_environments:type_name -> pilot.v1.DockerEnvironment
+	10, // 7: pilot.v1.Snapshot.memory:type_name -> pilot.v1.Capacity
+	10, // 8: pilot.v1.Snapshot.root:type_name -> pilot.v1.Capacity
+	6,  // 9: pilot.v1.Snapshot.listeners:type_name -> pilot.v1.Listener
+	13, // 10: pilot.v1.LogBatch.lines:type_name -> pilot.v1.LogLine
+	0,  // 11: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
+	15, // 12: pilot.v1.Agents.Console:input_type -> pilot.v1.TerminalOutput
+	12, // 13: pilot.v1.Agents.Logs:input_type -> pilot.v1.LogBatch
+	2,  // 14: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
+	1,  // 15: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
+	14, // 16: pilot.v1.Agents.Console:output_type -> pilot.v1.TerminalInput
+	11, // 17: pilot.v1.Agents.Logs:output_type -> pilot.v1.LogControl
+	3,  // 18: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
+	15, // [15:19] is the sub-list for method output_type
+	11, // [11:15] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_agent_proto_init() }
@@ -1426,7 +1616,7 @@ func file_api_proto_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_agent_proto_rawDesc), len(file_api_proto_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
