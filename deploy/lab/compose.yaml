@@ -3,6 +3,8 @@ networks:
   default:
     internal: true
   ingress: {}
+  ci:
+    internal: true
 services:
   gateway:
     image: haproxy:3.2-alpine
@@ -15,8 +17,21 @@ services:
       - "127.0.0.1:4100:4100"
       - "127.0.0.1:8181:8181"
       - "127.0.0.1:8190:8190"
+  registry:
+    image: registry:2.8.3
+    networks: [ci, default]
+    volumes:
+      - registrydata:/var/lib/registry
+  runner:
+    build: ./runner
+    networks: [ci]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - runnerdata:/home/node
   gitea:
-    image: gitea/gitea:1.24.6-rootless
+    networks: [ci, default]
+    image: gitea/gitea:1.25.5-rootless
     environment:
       GITEA__security__INSTALL_LOCK: "true"
       GITEA__service__DISABLE_REGISTRATION: "true"
@@ -81,6 +96,7 @@ services:
       db:
         condition: service_healthy
     environment:
+      LAB_READER: ${LAB_READER:-}
       LAB_HOOK: ${LAB_HOOK:?}
       PILOT_NPM_URL: http://npm:81
       PILOT_MONITOR_URLS: http://gitea:3000
@@ -118,6 +134,7 @@ services:
     entrypoint: ["node", "/setup.mjs"]
     volumes:
       - ./setup.mjs:/setup.mjs:ro
+      - ./actions.mjs:/actions.mjs:ro
       - enrollment:/tmp
     environment:
       LAB_HOOK: ${LAB_HOOK:?}
@@ -126,6 +143,8 @@ services:
       LAB_NPM: ${LAB_NPM:?}
       LAB_LOOKALYKE: ${LAB_LOOKALYKE:?}
 volumes:
+  registrydata:
+  runnerdata:
   identity:
   enrollment:
   gitdata:

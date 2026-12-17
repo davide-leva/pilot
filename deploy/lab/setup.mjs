@@ -332,7 +332,7 @@ secrets:
 `,
       'compose.yml': `services:
   studio:
-    image: gitea:3000/pilotlab/studio
+    image: registry:5000/pilotlab/studio
     environment:
       API_KEY: \${API_KEY}
 `,

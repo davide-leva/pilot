@@ -459,4 +459,12 @@ L’endpoint amministrativo `GET /api/lab/projects` usa il primo ID di repositor
 
 La policy del lab è definita nel server. Ammette il solo servizio Studio, host e stack prestabiliti, una sola immagine e un riferimento al secret. Lo schema ridotto rifiuta campi aggiuntivi, mount, privilegi, alias, documenti multipli e valori letterali nelle variabili. La risposta espone la policy, l’esito e la presenza del riferimento. Il contenuto YAML e gli errori del parser restano esclusi.
 
-[Gitea 1.24.6](https://github.com/go-gitea/gitea/blob/v1.24.6/modules/webhook/type.go) espone l’evento di job `workflow_job`. Manca l’evento di conclusione dell’intero workflow richiesto da P3. La verifica del push è utile per l’anteprima. La creazione di release rimane disabilitata.
+La versione iniziale del lab [Gitea 1.24.6](https://github.com/go-gitea/gitea/blob/v1.24.6/modules/webhook/type.go) esponeva l’evento di job `workflow_job`. Mancava l’evento di conclusione dell’intero workflow richiesto da P3. La verifica del push è utile per l’anteprima. B12.2 aggiorna il lab per verificare le release.
+
+### B12.2 · Identità della release
+
+Il laboratorio usa Gitea 1.25.5 con [workflow_run](https://github.com/go-gitea/gitea/blob/v1.25.5/modules/webhook/type.go), un runner riservato a Studio e un registro OCI interno. La CI legge i sorgenti allo SHA della build, esegue i test, compila il servizio e pubblica l’immagine. Il runner gira come utente non privilegiato sulla rete CI, senza socket Docker. Il laboratorio è destinato soltanto a codice di prova fidato.
+
+Pilot verifica HMAC sul corpo originale, ID e nome del repository, percorso del workflow, evento push, ramo, stato e conclusione. Confronta nuovamente questi dati con le API Gitea. Per una build riuscita legge i file allo SHA verificato e cerca l’unico artefatto v4 `pilot-release` associato a quella esecuzione. Lo ZIP contiene il solo file `release.json` con `run_id` numerico, `sha`, `image` senza tag e `digest` SHA-256. Pilot richiede il manifest per digest, calcola l’hash dei byte del manifest e della configurazione e verifica l’etichetta OCI `org.opencontainers.image.revision`. Il registro deve servire direttamente questi documenti. Gli indici multiarch restano esclusi.
+
+La chiave univoca comprende progetto, origine, ID repository, esecuzione e tentativo. Solo una riga verificata conserva un digest. Una consegna duplicata restituisce l’esito registrato. Una build fallita o una verifica bloccata resta nello storico e richiede una nuova esecuzione per produrre una release. La selezione del digest per il deploy spetta a B13.

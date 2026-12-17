@@ -180,7 +180,7 @@ Il comando `node --env-file=deploy/lab/.env deploy/lab/check.mjs` collauda le re
 
 In [Deployment → Progetti](http://127.0.0.1:8190/#/deployment/projects) il lab mostra l’ultimo push distinto di Studio, lo SHA verificato, i permessi e l’esito del controllo sui file. Se entrambi i file mancano, il setup aggiunge insieme `.pilot/pilot.yml` e `.pilot/compose.yml` su `main`. Il riferimento `secret://studio/api-key` può risultare mancante. Il setup lascia a chi gestisce il lab la scelta del valore.
 
-Gitea conserva il repository di prova nei volumi del lab. Il primo avvio crea un commit su `main`. Il webhook firmato usa la chiave `LAB_HOOK`. Le API interne viaggiano in HTTP sulla rete Docker isolata. Usare esclusivamente dati di prova. Non è configurato alcun runner e un push non autorizza un deployment.
+Gitea conserva il repository di prova nei volumi del lab. Il primo avvio crea un commit su `main`. Il webhook firmato usa la chiave `LAB_HOOK`. Le API interne viaggiano in HTTP sulla rete Docker isolata. Usare esclusivamente dati di prova. Il runner dedicato a Studio pubblica un’immagine nel registro interno e un artefatto Gitea Actions. Un push da solo non autorizza un deployment.
 
 ## Monitoraggio
 

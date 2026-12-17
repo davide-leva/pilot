@@ -43,6 +43,7 @@ export function LabProjects() {
       )}
       {projects?.map(
         ({
+          builds,
           repo,
           repo_id,
           sha,
@@ -95,12 +96,41 @@ export function LabProjects() {
                 </>
               )}
             </p>
-            <h3>Deploy bloccato</h3>
-            <p>
-              Gitea nel lab comunica l’esito dei singoli job. Per creare una
-              release, Pilot deve verificare l’intero workflow e il digest
-              dell’immagine.
-            </p>
+            <h3>Build e release</h3>
+            {!builds.length && (
+              <p>In attesa della prima build di Gitea Actions.</p>
+            )}
+            {builds.map((build) => (
+              <details
+                key={build.run_id + '-' + build.attempt}
+                open={build === builds[0]}
+              >
+                <summary>
+                  #{build.run_id} ·{' '}
+                  {build.status === 'verified'
+                    ? 'Release verificata'
+                    : build.status === 'failed'
+                      ? 'Build fallita'
+                      : 'Verifica bloccata'}{' '}
+                  · {build.sha.slice(0, 12)}
+                </summary>
+                <p>
+                  Commit <code>{build.sha}</code>
+                </p>
+                {build.issue && <Alert tone="danger">{build.issue}</Alert>}
+                {build.digest && (
+                  <code>
+                    {build.image}@{build.digest}
+                  </code>
+                )}
+                {!build.current_policy && (
+                  <p>
+                    I permessi del progetto sono cambiati. Serve una nuova
+                    verifica.
+                  </p>
+                )}
+              </details>
+            ))}
           </article>
         ),
       )}

@@ -162,5 +162,5 @@ Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali d
 ## B12 · Progetti e release
 
 - [x] **B12.1** Nel lab mostrare Studio in Deployment → Progetti. Verificare identità, firma, deduplica e lettura dei due file allo SHA ricevuto. Confrontare le dichiarazioni con i permessi di Pilot e segnalare i riferimenti mancanti.
-- [ ] **B12.2** Verificare la disponibilità di `workflow_run` completo sul connettore, gestire successo e fallimento e verificare la provenienza del digest per il commit. Deduplicare le release e collaudare un avanzamento di ramo durante la build.
+- [x] **B12.2** Verificare la disponibilità di `workflow_run` completo sul connettore, gestire successo e fallimento e verificare la provenienza del digest per il commit. Deduplicare le release e collaudare un avanzamento di ramo durante la build.
 - [ ] **B12.3** Estendere la configurazione dei repository e dei permessi fuori dal lab, validare le risorse e il Compose risolto e presentare l’anteprima della release verificata.

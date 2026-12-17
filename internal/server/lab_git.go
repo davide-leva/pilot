@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"pilot/internal/catalog"
-	"pilot/internal/projects"
+
 	"pilot/internal/secrets"
 )
 
@@ -141,7 +141,17 @@ func (a api) labProjects(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Pilot non riesce a verificare il repository e il commit su Gitea.")
 		return
 	}
-	policy := projects.Policy{Name: "studio", Host: "pilot-lab-agent", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "gitea:3000/pilotlab/studio", Variable: "API_KEY", Ref: "secret://studio/api-key"}
+	policy := studioPolicy()
+	connector, err := a.studio(ctx)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	builds, err := a.builds(ctx, connector)
+	if err != nil {
+		unavailable(w)
+		return
+	}
 	config := projectFile(get, sha, ".pilot/pilot.yml")
 	stack := projectFile(get, sha, ".pilot/compose.yml")
 	issue := "Pilot non riesce a leggere entrambi i file .pilot a questo commit."
@@ -154,6 +164,6 @@ func (a api) labProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	json.NewEncoder(w).Encode([]any{map[string]any{
-		"repo": labRepo, "repo_id": id, "sha": sha, "received_at": received, "policy": policy, "issue": issue, "secret_present": present,
+		"builds": builds, "repo": labRepo, "repo_id": id, "sha": sha, "received_at": received, "policy": policy, "issue": issue, "secret_present": present,
 	}})
 }

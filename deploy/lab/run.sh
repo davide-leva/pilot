@@ -21,21 +21,30 @@ fi
 # Keep the UI private until both inventories have been verified, also on restart.
 mkdir -p -m 700 .inventory
 mkdir -p -m 711 .inventory/feed
-compose build server cloudflare
+compose build server cloudflare runner
 compose stop gateway
-compose up -d --wait --no-build server npm cloudflare studio gitea
-compose up -d --force-recreate --no-deps agent
-nohup python3 listeners.py </dev/null >.inventory/log 2>&1 &
+compose up -d --wait --no-build gitea registry
 if ! compose exec -T gitea gitea admin user list | grep -qw pilotlab; then
   sed -n 's/^LAB_GITEA=//p' .env | compose exec -T gitea sh -ec '
     read -r password
     gitea admin user create --username pilotlab --email pilotlab@pilot.test --password "$password" --must-change-password=false --admin'
 fi
+if ! grep -q '^LAB_READER=' .env; then
+  token=$(compose exec -T gitea gitea admin user generate-access-token --username pilotlab --token-name pilot-reader-b12 --scopes public-only,read:repository --raw)
+  test -n "$token"
+  printf 'LAB_READER=%s\n' "$token" >> .env
+fi
+compose up -d --wait --no-build server npm cloudflare studio
+# NPM stream upstreams cache the address resolved when nginx starts.
+compose exec -T npm nginx -s reload
+compose up -d --force-recreate --no-deps agent
+nohup python3 listeners.py </dev/null >.inventory/log 2>&1 &
 # Generate a separate self-signed pair for each fixture.
 for domain in studio.pilot.test gitea.pilot.test; do
   openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN="$domain" \
     -addext subjectAltName=DNS:"$domain" -keyout /dev/stdout -out /dev/stdout 2>/dev/null
 done |
   compose run -T --rm --no-deps setup
+sh ci.sh
 compose up -d --wait --no-deps gateway
 echo 'Pilot pronto · http://127.0.0.1:8190/#/providers · admin · LAB_ADMIN in deploy/lab/.env'
