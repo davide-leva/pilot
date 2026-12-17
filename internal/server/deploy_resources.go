@@ -49,7 +49,7 @@ func (x executor) resources(ctx context.Context, c projects.Connector) (releaseR
 	if c.Domain == "" {
 		return r, nil
 	}
-	if !catalog.Lab || providerURL("npm") != "http://npm:81" {
+	if !releaseProvidersWritable() {
 		return r, resourceConflict
 	}
 	host := c.Host
@@ -169,4 +169,8 @@ func (x executor) checkServices(ctx context.Context) {
 		ok := err == nil && a.ReleaseHealth(ctx, domain)
 		x.db.ExecContext(ctx, "UPDATE release_checks SET healthy=$1,probed_at=$4 WHERE service_id=$2 AND domain=$3 AND checked_at=$4", ok, id, domain, started)
 	}
+}
+
+func releaseProvidersWritable() bool {
+	return catalog.Writable(providerURL("npm")) && catalog.Writable(providerURL("cloudflare"))
 }

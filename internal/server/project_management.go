@@ -141,7 +141,7 @@ func sources(ctx context.Context, q projectQuery, c projects.Connector) (map[str
 	rows, err := q.QueryContext(ctx, `SELECT DISTINCT s.id,s.ref,s.version FROM secret_bindings b
  JOIN secrets s ON s.id=b.secret_id JOIN docker_environments d ON d.id=b.env_id JOIN hosts h ON h.id=d.host_id
  WHERE h.hostname=$1 AND d.local_id='local' AND b.stack=$2 AND b.service IN ('',$3)
- AND s.ref <> 'secret://assistant/openai' AND s.ref NOT LIKE 'secret://git-%' AND NOT EXISTS(SELECT 1 FROM providers WHERE secret_id=s.id)
+ AND s.ref <> 'secret://assistant/openai' AND s.ref NOT LIKE 'secret://monitor/%' AND s.ref NOT LIKE 'secret://git-%' AND NOT EXISTS(SELECT 1 FROM providers WHERE secret_id=s.id)
  AND (SELECT count(*) FROM hosts WHERE hostname=$1)=1`, c.Host, c.Stack, c.Service)
 	if err != nil {
 		return nil, err

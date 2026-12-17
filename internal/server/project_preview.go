@@ -86,8 +86,8 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 		if err != nil {
 			return nil, err
 		}
-		if !catalog.Lab {
-			blockers = append(blockers, "La riconciliazione dei provider è disponibile solo nel laboratorio.")
+		if !releaseProvidersWritable() {
+			blockers = append(blockers, "Abilita le scritture e configura i provider HTTPS prima di distribuire un dominio.")
 		} else if !healthy && !c.InsecureLab {
 			blockers = append(blockers, "Aggiorna l’inventario del proxy prima del deploy.")
 		}
