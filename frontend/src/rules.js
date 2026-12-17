@@ -1,3 +1,5 @@
+import phrases from '../../internal/monitor/phrases.json' with { type: 'json' }
+
 export const groups = {
   service: 'Servizi',
   host: 'Host Docker',
@@ -177,52 +179,72 @@ export function matches(rule, resources) {
   })
 }
 
-// Keep the unbound resource visible even when the editor has a specific
-// target. The server resolves it only for the resource that raised the alert.
-export function notificationPreview(rule) {
-  const subject = {
-    service: 'Servizio {service}',
-    host: 'Host {host}',
-    container: 'Container {container}',
-    cert: 'Certificato TLS {domain}',
-  }[rule.group]
-  const singleState =
-    rule.conditions.length === 1 &&
-    ['status', 'online', 'state'].includes(rule.conditions[0].key)
-  const conditions = rule.conditions.map(({ key, op, value }) => {
-    const [label, unit] = fields[rule.group][key]
-    const formatted =
-      typeof unit === 'string'
-        ? (value === '' ? '…' : String(value).replace('.', ',')) +
-          (unit === '%' ? '' : ' ') +
-          unit
-        : unit[value].toLowerCase()
-    if (singleState) {
-      const state = ['errore', 'conflitto'].includes(formatted)
-        ? 'in ' + formatted
-        : formatted
-      return operators[op] + ' ' + state
-    }
-    return label + ' ' + operators[op] + ' ' + formatted
-  })
-  const seconds = rule.duration || 0
-  const duration = seconds
-    ? ' da almeno ' +
-      (seconds % 60 === 0 ? seconds / 60 + ' min' : seconds + ' s')
-    : ''
-  const start = singleState
-    ? {
-        service: 'Il servizio {service} ',
-        host: 'L’host {host} ',
-        container: 'Il container {container} ',
-      }[rule.group]
-    : subject + ' · '
+function quantity(n, singular, plural) {
+  return n === 1
+    ? '1 ' + singular
+    : (n === '' ? '…' : String(n).replace('.', ',')) + plural
+}
+
+function describeCondition({ key, op, value }) {
+  if (['status', 'online', 'state', 'tls', 'image'].includes(key)) {
+    const binary = key === 'tls' || key === 'image'
+    const negative = (op === 'ne') !== (binary && value === 'no')
+    return phrases.states[binary ? key : value][Number(negative)]
+  }
+  const n = value === '' ? '' : Number(value)
+  if (key === 'expiry') {
+    if (n < 0)
+      return phrases.expired[op] + ' ' + quantity(-n, 'giorno', ' giorni')
+    if (n === 0 && op === 'lt') return 'è scaduto'
+    if (n === 0 && op === 'lte') return 'è scaduto o scade in questo momento'
+    return phrases.expiry[op] + ' ' + quantity(n, 'giorno', ' giorni')
+  }
+  if (key === 'offline')
+    return (
+      'risulta offline da ' +
+      phrases.amounts[op] +
+      ' ' +
+      quantity(n, 'minuto', ' minuti')
+    )
+  if (key === 'ram')
+    return (
+      'usa ' +
+      phrases.amounts[op] +
+      ' ' +
+      quantity(n, 'MiB', ' MiB') +
+      ' di memoria'
+    )
+  const percent = (n === '' ? '…' : String(n).replace('.', ',')) + '%'
+  const article = Number(/^(8|11?[%,])/.test(percent))
   return (
-    (rule.name.trim() || '{rule}') +
-    ' · ' +
-    start +
-    conditions.join(rule.join === 'all' ? ' e ' : ' oppure ') +
-    duration +
-    '.'
+    'usa ' + phrases.percent[op][article] + percent + ' ' + phrases.metrics[key]
+  )
+}
+
+export function notificationPreview(rule) {
+  const resource = rule.group === 'cert' ? '{domain}' : '{' + rule.group + '}'
+  const parts = rule.conditions.map(describeCondition)
+  let message =
+    phrases.subjects[rule.group] +
+    ' ' +
+    resource +
+    ' ' +
+    parts.join(rule.join === 'any' ? ' oppure ' : ' e ')
+  const seconds = Number(rule.duration)
+  if (seconds > 0) {
+    if (
+      parts.length > 1 ||
+      rule.conditions[0].key === 'offline' ||
+      rule.group === 'cert'
+    )
+      message += '. La situazione persiste'
+    message +=
+      ' da almeno ' +
+      (seconds % 60 === 0
+        ? quantity(seconds / 60, 'minuto', ' minuti')
+        : quantity(seconds, 'secondo', ' secondi'))
+  }
+  return (
+    message + '. È scattata la regola «' + (rule.name.trim() || '{rule}') + '».'
   )
 }

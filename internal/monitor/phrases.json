@@ -1,0 +1,68 @@
+{
+  "subjects": {
+    "service": "Il servizio",
+    "host": "L’host",
+    "container": "Il container",
+    "cert": "Il certificato TLS di"
+  },
+  "recovery": {
+    "service": "il servizio",
+    "host": "l’host",
+    "container": "il container",
+    "cert": "il certificato TLS di"
+  },
+  "states": {
+    "down": ["risulta offline", "non risulta offline"],
+    "up": ["è online", "non risulta online"],
+    "error": ["segnala un errore", "non segnala errori"],
+    "conflict": ["è in conflitto", "non è in conflitto"],
+    "running": ["è in esecuzione", "non è in esecuzione"],
+    "exited": ["risulta arrestato", "non risulta arrestato"],
+    "paused": ["è in pausa", "non è in pausa"],
+    "restarting": ["è in fase di riavvio", "non è in fase di riavvio"],
+    "dead": ["è in stato di errore", "non è in stato di errore"],
+    "tls": ["ha HTTPS attivo", "ha HTTPS disattivato"],
+    "image": [
+      "ha un aggiornamento disponibile",
+      "non ha aggiornamenti disponibili"
+    ]
+  },
+  "amounts": {
+    "eq": "esattamente",
+    "ne": "un valore diverso da",
+    "gt": "più di",
+    "gte": "almeno",
+    "lt": "meno di",
+    "lte": "al massimo"
+  },
+  "metrics": {
+    "cpu": "della CPU",
+    "memory": "della memoria",
+    "disk": "dello spazio su disco",
+    "ram": "di memoria"
+  },
+  "percent": {
+    "eq": ["esattamente il ", "esattamente l’"],
+    "ne": ["una percentuale diversa dal ", "una percentuale diversa dall’"],
+    "gt": ["più del ", "più dell’"],
+    "gte": ["almeno il ", "almeno l’"],
+    "lt": ["meno del ", "meno dell’"],
+    "lte": ["al massimo il ", "al massimo l’"]
+  },
+  "expiry": {
+    "eq": "scade tra",
+    "ne": "non scade tra",
+    "gt": "scadrà tra più di",
+    "gte": "scadrà tra almeno",
+    "lt": "è già scaduto o scadrà tra meno di",
+    "lte": "è già scaduto o scadrà entro"
+  },
+  "expired": {
+    "eq": "è scaduto da",
+    "ne": "non risulta scaduto da esattamente",
+    "gt": "è ancora valido o è scaduto da meno di",
+    "gte": "è ancora valido o è scaduto da non più di",
+    "lt": "è scaduto da più di",
+    "lte": "è scaduto da almeno"
+  }
+}

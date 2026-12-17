@@ -29,7 +29,7 @@ func TestNotificationMatchesPreview(t *testing.T) {
 		if got := c.Rule.message(resource, "alert"); got != expected {
 			t.Errorf("want %q got %q", expected, got)
 		}
-		if got := c.Rule.message(resource, "recovery"); !strings.Contains(got, resource) || !strings.Contains(got, "rientrata") {
+		if got := c.Rule.message(resource, "recovery"); !strings.Contains(got, resource) || !strings.Contains(got, "rientrato") {
 			t.Error(got)
 		}
 	}

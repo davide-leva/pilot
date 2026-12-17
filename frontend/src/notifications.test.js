@@ -14,7 +14,7 @@ test('The notification preview uses placeholders, without live matches', () => {
     assert.equal(notificationPreview(rule), preview)
   assert.equal(
     notificationPreview(blank()),
-    '{rule} · Il servizio {service} è offline.',
+    'Il servizio {service} risulta offline. È scattata la regola «{rule}».',
   )
 })
 
