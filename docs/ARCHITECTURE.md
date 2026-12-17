@@ -299,7 +299,7 @@ In AvelStudio l’amministratore vede host, account Linux, scopo, assistente, du
 
 L’agent usa il canale mTLS esistente e una sessione dedicata. L’assistente non eredita il terminale o le credenziali dell’amministratore. L’operatore può osservare e interrompere la sessione. Alla revoca o alla scadenza Pilot blocca nuovi input e l’agent termina la sessione. La chiusura non annulla modifiche già eseguite. L’audit registra delega, identità, host, durata, intervento ed esito, escludendo credenziali e trascrizioni grezze. Dopo l’intervento l’assistente verifica la risoluzione tramite gli strumenti di lettura.
 
-Il terminale B15 esegue tre programmi installati sull’host, `status`, `repair` e `verify`, senza argomenti. Quando è installato anche il programma opzionale `journal-test`, la sessione può includere una prova di scrittura e rilettura nel journal locale. Il dialog mostra questa facoltà prima della conferma. L’agent accetta solo questi ingressi e trasmette i codici di uscita. La delega vive in memoria e termina al riavvio del server. Le [istruzioni di configurazione](../README.md#console-host) descrivono i prerequisiti e la prova nel laboratorio.
+Il terminale B15 esegue tre programmi installati sull’host, `status`, `repair` e `verify`, senza argomenti. Quando è installato anche il programma opzionale `journal-test`, la sessione può includere una prova di scrittura e rilettura nel journal locale. Il dialog mostra questa facoltà prima della conferma. L’agent può offrire anche strumenti locali di diagnosi e intervento. Trasmette codici di uscita e misure numeriche filtrate. La delega vive in memoria e termina al riavvio del server. Le [istruzioni di configurazione](../README.md#console-host) descrivono i prerequisiti e la prova nel laboratorio.
 
 ### Dal piano all’esecuzione
 
@@ -308,7 +308,7 @@ Il terminale B15 esegue tre programmi installati sull’host, `status`, `repair`
 3. **Conferma.** Pilot verifica nuovamente identità, autorizzazioni, scadenza e stato delle risorse. Se lo stato è cambiato richiede un nuovo piano. In una sola transazione registra l’autorizzazione e accoda il job River. La chiave di idempotenza impedisce che una conferma ripetuta esegua due volte la stessa modifica.
 4. **Esecuzione e verifica.** Il worker ricontrolla le precondizioni prima della scrittura, usa i normali servizi applicativi e verifica il risultato. In caso di errore esegue il ripristino previsto quando possibile, altrimenti segnala la necessità di intervento. Chiudere la chat non annulla un job già accodato.
 
-Docker usa i piani Operations e i deploy usano la coda River delle release. Il riallineamento DNS e proxy del laboratorio mantiene la conferma sincrona del catalogo, con confronto dell’impronta e rilettura del provider. Non abilita la creazione arbitraria di record o stream. L’esito HTTP di un avvio Docker richiede una misura attiva successiva al job sullo stesso upstream o un controllo di release aggiornato.
+Docker usa i piani Operations e i deploy usano la coda River delle release. Il riallineamento DNS e proxy mantiene la conferma sincrona del catalogo, con confronto dell’impronta e rilettura del provider. Non abilita la creazione arbitraria di record o stream. L’esito HTTP di un avvio Docker richiede una misura attiva successiva al job sullo stesso upstream o un controllo di release aggiornato.
 
 **Esempio Gitea.** Alla richiesta di esporre Git via SSH sulla porta 22, Pilot consulta interfacce, socket dell’host, pubblicazioni Docker e stream esistenti. Se SSH amministrativo occupa `0.0.0.0:22`, il piano segnala il conflitto e blocca la modifica. Se l’indirizzo dedicato è libero, mostra il percorso fino a Gitea. Dopo la conferma verifica separatamente il servizio Git e la continuità dell’accesso amministrativo.
 
@@ -444,9 +444,9 @@ Il browser apre un WebSocket della stessa origine. Invia token e dimensioni nel 
 
 La sessione termina alla chiusura del collegamento, alla revoca della sessione web, dopo 15 minuti di inattività o dopo un’ora. Una nuova connessione usa un nuovo PTY. Pilot registra apertura e chiusura con amministratore e ID host. Input e output transitano per il server senza salvataggio nei log applicativi, nel database o in VictoriaLogs. Restano applicabili le regole locali di audit, journal e cronologia della shell.
 
-### Piani di riconciliazione nel laboratorio
+### Piani di riconciliazione
 
-B10.2 abilita gli endpoint di anteprima e conferma solo nella build `pilotlab`, vincolata ai due endpoint interni. I piani dei provider sono sincroni e separati dai job degli host. PostgreSQL conserva l’attore, la risorsa, la revisione, una scadenza di cinque minuti, l’esito e l’impronta SHA-256 della configurazione e del documento remoto. Il documento completo rimane in memoria per il confronto.
+La build `pilotlab` vincola i piani ai due endpoint interni. La versione standard consente le scritture sulle origini HTTPS configurate solo con `PILOT_PROVIDER_WRITES=1`. I piani dei provider sono sincroni e separati dai job degli host. PostgreSQL conserva l’attore, la risorsa, la revisione, una scadenza di cinque minuti, l’esito e l’impronta SHA-256 della configurazione e del documento remoto. Il documento completo rimane in memoria per il confronto.
 
 La conferma blocca il piano e la configurazione interessata, rilegge la risorsa e confronta l’impronta. Una nuova revisione, una modifica remota o la scadenza impediscono la scrittura. Una risorsa allineata non richiede un piano persistente. L’aggiornamento invia solo i campi selezionati e registra l’esito nel catalogo. Il blocco PostgreSQL serializza le richieste di Pilot. Un altro client del provider può intervenire tra l’ultima lettura e la scrittura. Il protocollo non offre una transazione distribuita e richiede una nuova lettura dopo un’interruzione.
 
