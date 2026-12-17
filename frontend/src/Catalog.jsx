@@ -32,6 +32,7 @@ import {
   comparison,
   editExpected,
   planProvider,
+  labGit,
   confirmProvider,
   saveService,
 } from './api'
@@ -44,6 +45,9 @@ import { endpoint } from './dockerData'
 import './catalog.css'
 
 const titles = {
+  locations: 'Percorsi',
+  redirects: 'Redirect',
+  streams: 'Stream TCP/UDP',
   records: 'Record DNS',
   routes: 'Record proxy',
   certs: 'Certificati',
@@ -329,9 +333,11 @@ function ProviderEditor({ item, close, refresh }) {
 function ResourceEditor({ kind, item, services, close, refresh }) {
   const [type, manage] = useState(item.type),
     [id, link] = useState(item.service_id || '')
-  const name = item.domain || item.name
+  const name = (item.domain || item.name) + (item.path || '')
   const choices = services.filter(
     (s) =>
+      kind === 'streams' ||
+      s.domain === item.domain ||
       s.domain === name ||
       (kind === 'certs' &&
         '*.' + s.domain.split('.').slice(1).join('.') === name),
@@ -531,6 +537,7 @@ export function Catalog({ page, kind, id, query, Inventory }) {
     if (dashboard || resources || page === 'providers' || id)
       jobs.providers = providerList()
     if (page !== 'providers') jobs.services = list('services')
+    if (lab && (page === 'providers' || id)) jobs.git = labGit()
     if (dashboard) {
       jobs.activities = list('activities')
       jobs.docker = list('docker')
@@ -667,6 +674,41 @@ export function Catalog({ page, kind, id, query, Inventory }) {
           {e}
         </Alert>
       ))}
+      {data.git &&
+        (page === 'providers' || service?.domain === 'gitea.pilot.test') && (
+          <section className="panel plan">
+            <div className="plan-row">
+              <h2>Gitea · Laboratorio</h2>
+              <a
+                className="host-link"
+                href="http://127.0.0.1:8191/pilotlab/studio"
+                target="_blank"
+                rel="noreferrer"
+              >
+                pilotlab/studio ↗
+              </a>
+            </div>
+            <p>
+              {data.git.sha
+                ? 'Push verificato via API · ' +
+                  data.git.sha.slice(0, 12) +
+                  ' · ' +
+                  date(data.git.received_at)
+                : 'In attesa di un push firmato'}
+            </p>
+            <p>
+              HTTPS · {data.git.https ? 'Verificato' : 'Da verificare'} · Git
+              SSH interno · {data.git.ssh ? 'Verificato' : 'Da verificare'}
+            </p>
+            <p>Il push di prova non avvia un deployment.</p>
+          </section>
+        )}
+      {resources && kind === 'streams' && (
+        <Alert tone="neutral">
+          L’ascolto è interno al proxy. NPM non può vincolarlo a un IP
+          specifico. Le pubblicazioni Docker dell’host restano invariate.
+        </Alert>
+      )}
       {dashboard ? (
         <Dashboard data={data} />
       ) : page === 'providers' ? (
@@ -983,13 +1025,19 @@ export function Reconciliation() {
               const editable =
                 !row.service &&
                 !['unknown', 'missing'].includes(row.status) &&
-                (row.kind === 'routes' ||
+                (['routes', 'locations', 'redirects', 'streams'].includes(
+                  row.kind,
+                ) ||
                   ['A', 'AAAA', 'CNAME'].includes(item.record_type))
               return (
                 <div key={row.kind + item.key} className="comparison-item">
                   <div className="plan-row">
                     <div>
-                      <strong>{item.domain || item.name}</strong>
+                      <strong>
+                        {item.domain || item.name}
+                        {item.path}
+                        {item.listen && ' · ' + item.listen}
+                      </strong>
                       <p>
                         {item.record_type || titles[row.kind]} ·{' '}
                         {row.service || 'Statica'} ·{' '}
@@ -1063,6 +1111,23 @@ export function Reconciliation() {
             }
           }}
         >
+          <p className="catalog-url">
+            {plan.comparison.kind === 'streams'
+              ? 'Container NPM · ' +
+                plan.comparison.desired.listen +
+                ' · ' +
+                plan.comparison.desired.protocol
+              : (plan.comparison.desired.domain ||
+                  plan.comparison.desired.name) +
+                (plan.comparison.desired.path || '')}{' '}
+            →{' '}
+            {plan.comparison.desired.upstream || plan.comparison.desired.value}
+          </p>
+          {plan.comparison.kind === 'streams' && (
+            <p>
+              Nessuna pubblicazione sull’host. SSH amministrativo invariato.
+            </p>
+          )}
           {plan.comparison.changes.map((c) => (
             <p className="catalog-url" key={c.field}>
               <strong>{c.field}</strong> · {c.actual} → {c.expected}
@@ -1078,6 +1143,7 @@ export function Reconciliation() {
           description={
             'Salva il valore atteso per ' +
             (editing.desired.domain || editing.desired.name) +
+            (editing.desired.path || '') +
             '. Il provider resta invariato.'
           }
           close={() => edit(null)}
@@ -1088,15 +1154,25 @@ export function Reconciliation() {
               editing.revision,
               form.get('value'),
               lab && editing.kind === 'routes' ? form.has('tls') : undefined,
+              editing.kind === 'redirects'
+                ? {
+                    code: Number(form.get('code')),
+                    preserve: form.has('preserve'),
+                  }
+                : editing.kind === 'streams'
+                  ? { listen: form.get('listen') }
+                  : {},
             )
             await refresh()
           }}
         >
           <FormField
             label={
-              editing.kind === 'routes'
-                ? 'Destinazione HTTP o HTTPS'
-                : 'Valore ' + editing.desired.record_type
+              editing.kind === 'streams'
+                ? 'Destinazione (host:porta)'
+                : editing.kind !== 'records'
+                  ? 'Destinazione HTTP o HTTPS'
+                  : 'Valore ' + editing.desired.record_type
             }
           >
             <Input
@@ -1105,6 +1181,40 @@ export function Reconciliation() {
               defaultValue={editing.desired.upstream || editing.desired.value}
             />
           </FormField>
+          {editing.kind === 'streams' && (
+            <FormField label="Ascolto interno NPM (IP:porta)">
+              <Input
+                required
+                name="listen"
+                defaultValue={editing.desired.listen}
+              />
+            </FormField>
+          )}
+          {editing.kind === 'locations' && (
+            <p>
+              Le altre regole e le direttive personalizzate restano invariate.
+            </p>
+          )}
+          {editing.kind === 'redirects' && (
+            <>
+              <FormField label="Codice HTTP">
+                <Input
+                  name="code"
+                  required
+                  pattern="30[12378]"
+                  defaultValue={editing.desired.code}
+                />
+              </FormField>
+              <label>
+                <input
+                  type="checkbox"
+                  name="preserve"
+                  defaultChecked={editing.desired.preserve}
+                />{' '}
+                Mantieni percorso e query
+              </label>
+            </>
+          )}
           {lab && editing.kind === 'routes' && (
             <label>
               <input

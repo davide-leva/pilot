@@ -84,6 +84,9 @@ const groups = demo
         [
           ['resources/records', 'Record DNS', Globe],
           ['resources/routes', 'Record proxy', Waypoints],
+          ['resources/locations', 'Percorsi', Waypoints],
+          ['resources/redirects', 'Redirect', Waypoints],
+          ['resources/streams', 'Stream TCP/UDP', Network],
           ['resources/certs', 'Certificati', ShieldCheck],
           ['providers', 'Provider', Link2],
           ['reconcile', 'Riconciliazione', GitCompareArrows],

@@ -44,6 +44,13 @@ import { Deployment, ProxyRules } from './Management'
 import { Tabs } from './NetworkTools'
 import { Artwork } from './Artwork'
 const categories = {
+  ...(!demo
+    ? {
+        locations: 'Percorsi',
+        redirects: 'Redirect',
+        streams: 'Stream TCP/UDP',
+      }
+    : {}),
   records: 'Record DNS',
   routes: 'Record proxy',
   certs: 'Certificati',
@@ -71,6 +78,28 @@ const icons = {
   static: Pin,
 }
 const columns = {
+  locations: {
+    domain: 'Dominio',
+    path: 'Percorso',
+    upstream: 'Destinazione',
+    tls: 'TLS',
+    websocket: 'WebSocket',
+    custom: 'Direttive personalizzate',
+    type: 'Gestione',
+  },
+  redirects: {
+    domain: 'Dominio',
+    code: 'HTTP',
+    upstream: 'Destinazione',
+    preserve: 'Percorso e query',
+    type: 'Gestione',
+  },
+  streams: {
+    protocol: 'Protocollo',
+    listen: 'Ascolto NPM',
+    upstream: 'Destinazione',
+    type: 'Gestione',
+  },
   records: {
     name: 'Nome',
     record_type: 'Tipo',
@@ -118,6 +147,7 @@ function cell(k, r) {
       </Badge>
     )
   }
+  if (k === 'preserve' || k === 'custom') return v ? 'Sì' : 'No'
   if (k === 'record_type') return <span className={'code ' + v}>{v}</span>
   if (k === 'ttl') return v === 1 ? 'Auto' : v + ' s'
   if (

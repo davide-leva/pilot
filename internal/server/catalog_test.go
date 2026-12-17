@@ -42,6 +42,8 @@ func TestCatalog(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/nginx/proxy-hosts":
 			fmt.Fprint(w, `[{"id":7,"domain_names":["app.example","alias.example"],"enabled":true,"forward_scheme":"http","forward_host":"::1","forward_port":3000,"certificate_id":2,"advanced_config":"PRIVATE"}]`)
+		case "/api/nginx/streams", "/api/nginx/redirection-hosts":
+			fmt.Fprint(w, "[]")
 		case "/api/nginx/certificates":
 			fmt.Fprint(w, `[{"id":2,"domain_names":["app.example"],"expires_on":"2030-10-10 14:30:00","meta":{"secret":"PRIVATE"}}]`)
 		default:

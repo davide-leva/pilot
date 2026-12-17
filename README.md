@@ -140,17 +140,18 @@ Pilot supporta una zona Cloudflare e un’istanza Nginx Proxy Manager. Per cambi
 
 ### Laboratorio locale dei provider
 
-Con Docker Compose, OpenSSL e le dipendenze di sviluppo installate, eseguire `make lab`. Il progetto Compose `pilot-lab` usa un database, un vault e volumi separati. Le password vengono generate in `deploy/lab/.env` al primo avvio. Conservare il file insieme ai volumi e usare solo dati di prova.
+Su Linux, con Docker locale, Compose, OpenSSL, Python 3, iproute2 e le dipendenze di sviluppo installate, eseguire `make lab`. Il progetto Compose `pilot-lab` usa un database, un vault e volumi separati. Le password vengono generate in `deploy/lab/.env` al primo avvio. Conservare il file insieme ai volumi e usare solo dati di prova.
 
 | Interfaccia | Accesso |
 | --- | --- |
 | [Pilot · Provider](http://127.0.0.1:8190/#/providers) | `admin` e password `LAB_ADMIN` |
 | [Nginx Proxy Manager](http://127.0.0.1:8181) | `admin@pilot.test` e password `LAB_NPM` |
+| [Gitea · pilotlab/studio](http://127.0.0.1:8191/pilotlab/studio) | `pilotlab` e password `LAB_GITEA` |
 | [Lookalyke](http://127.0.0.1:4100) | Al primo accesso creare un account locale. Usare il sandbox `main`. |
 
-Il server compilato con il tag `pilotlab` usa l’API Cloudflare simulata da [Lookalyke](https://lookalyke.dev/docs/services/cloudflare/). Nginx Proxy Manager gira nel container ufficiale. I servizi sono su una rete Docker interna. Solo il gateway pubblica le tre interfacce su loopback. Non vengono pubblicate le porte proxy 80 e 443. Il laboratorio non modifica il DNS pubblico e non può emettere certificati Let's Encrypt.
+Il server compilato con il tag `pilotlab` usa l’API Cloudflare simulata da [Lookalyke](https://lookalyke.dev/docs/services/cloudflare/). Nginx Proxy Manager gira nel container ufficiale. I servizi sono su una rete Docker interna. Solo il gateway pubblica le quattro interfacce su loopback. Non vengono pubblicate le porte proxy 80 e 443. Il laboratorio non modifica il DNS pubblico e non può emettere certificati Let's Encrypt.
 
-`make lab` rende accessibile Pilot solo dopo aver verificato entrambi i provider e sincronizzato gli inventari. Lo script di avvio configura i secret, la zona `pilot.test`, tre record DNS e il proxy `studio.pilot.test`. Dopo una modifica nei pannelli locali, premere **Verifica** in Pilot per aggiornare l’inventario. Ripetere `make lab` per rinnovare il token NPM scaduto e ripristinare gli esempi mancanti. `make lab-stop` arresta il laboratorio conservando i volumi.
+`make lab` rende accessibile Pilot solo dopo aver verificato entrambi i provider e sincronizzato gli inventari. Lo script di avvio configura i secret, la zona `pilot.test`, tre record DNS, i proxy Studio e Gitea, due percorsi, un redirect e due stream. Dopo una modifica nei pannelli locali, premere **Verifica** in Pilot per aggiornare l’inventario. Ripetere `make lab` per rinnovare il token NPM scaduto e ripristinare gli esempi mancanti. `make lab-stop` arresta il laboratorio conservando i volumi.
 
 ### Confrontare gli inventari
 
@@ -162,6 +163,19 @@ I proxy gestiti ereditano dal servizio destinazione, TLS e WebSocket. Per i cert
 
 Con `make lab` il setup genera un certificato autofirmato per `studio.pilot.test` e lo carica in NPM se manca o è scaduto. Il certificato resta nel laboratorio. Per provare HTTPS, impostare il proxy di Studio come **Statico**, aprire **Risorse → Riconciliazione**, premere **Modifica**, selezionare **TLS con certificato locale** e salvare. Per DNS si può usare l’esempio precedente.
 
-Premere **Anteprima** per rileggere il provider. Controllare le differenze e premere **Conferma e applica** entro cinque minuti. Ogni piano riguarda una sola risorsa esistente e può essere confermato una sola volta. Un’altra verifica dell’inventario invalida il piano. I proxy con più domini o direttive avanzate e i cambiamenti DNS diversi dal valore A, AAAA o CNAME sono esclusi da questo flusso.
+Premere **Anteprima** per rileggere il provider. Controllare le differenze e premere **Conferma e applica** entro cinque minuti. Ogni piano riguarda una sola risorsa esistente e può essere confermato una sola volta. Un’altra verifica dell’inventario invalida il piano. Le modifiche alla radice dei proxy con più domini o direttive avanzate e i cambiamenti DNS diversi dal valore A, AAAA o CNAME sono esclusi da questo flusso.
 
 Pilot rilegge l’inventario dopo la scrittura. Per i proxy verifica anche Nginx e invia una richiesta HEAD interna alla radice del dominio, senza seguire redirect. Per HTTPS controlla il nome e il certificato. Una risposta 4xx indica che il proxy risponde, senza attestare la salute dell’applicazione. In caso di errore del controllo proxy Pilot tenta di ripristinare i campi modificati se conservano i valori appena scritti. Se l’esito rimane incerto, controllare il pannello del provider prima di riprovare.
+
+### Studio e Git nel laboratorio
+
+In **Risorse → Percorsi**, **Redirect** e **Stream TCP/UDP** si consultano le regole NPM. In **Riconciliazione** si modificano i valori statici e si confermano le differenze. Il laboratorio prepara questi casi.
+
+- **Studio** ha due percorsi con header personalizzati. Cambiare `/api/` da `http://studio:9000` a `http://studio:9001` lascia invariati la radice e `/assets/`. Pilot rilegge l’intero elenco e controlla la porta che ha risposto.
+- **www.pilot.test** risponde con un redirect 302 verso Studio. Si possono cambiare destinazione, codice e conservazione di percorso e query. NPM gestisce questi ultimi con un’unica opzione. Pilot verifica la risposta senza seguire la destinazione.
+- **UDP** inoltra da `npm:19000` a `studio:9000`. La porta 9001 offre una seconda destinazione di prova. Il controllo invia un datagramma e identifica la porta dalla risposta.
+- **Gitea** è nel catalogo con DNS, proxy HTTPS, certificato e stream Git SSH interno `npm:2222 → gitea:2222`. La pagina **Provider** mostra separatamente l’esito HTTPS, il banner SSH e il commit verificato. L’accesso dal browser usa il gateway HTTP locale sulla porta 8191. Le porte 22 e 2222 non sono pubblicate sull’host.
+
+Il comando `node --env-file=deploy/lab/.env deploy/lab/check.mjs` collauda le regole iniziali dopo `make lab`. Usa un laboratorio senza modifiche concorrenti. Il test modifica temporaneamente le fixture, le riporta ai valori iniziali e provoca un errore controllato per verificare il ripristino.
+
+Gitea conserva il repository di prova nei volumi del lab. Il primo avvio crea un commit su `main`. Il webhook firmato usa la chiave `LAB_HOOK`. Le API interne viaggiano in HTTP sulla rete Docker isolata. Usare esclusivamente dati di prova. Non è configurato alcun runner e un push non autorizza un deployment.

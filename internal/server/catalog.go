@@ -41,7 +41,7 @@ const providerSQL = `SELECT k.kind,p.secret_id,s.ref,p.zone,p.checked_at,p.revis
  CASE WHEN k.kind='npm' THEN $1 ELSE $2 END endpoint,
  CASE WHEN p.kind IS NULL THEN 'unconfigured' WHEN ` + currentProvider + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN 'ready' ELSE 'unknown' END status,
  CASE WHEN ` + currentProvider + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN
- json_build_object('records',jsonb_array_length(p.snapshot->'records'),'routes',jsonb_array_length(p.snapshot->'routes'),'certs',jsonb_array_length(p.snapshot->'certs')) END counts
+ json_build_object('locations',jsonb_array_length(p.snapshot->'locations'),'redirects',jsonb_array_length(p.snapshot->'redirects'),'streams',jsonb_array_length(p.snapshot->'streams'),'records',jsonb_array_length(p.snapshot->'records'),'routes',jsonb_array_length(p.snapshot->'routes'),'certs',jsonb_array_length(p.snapshot->'certs')) END counts
  FROM (VALUES ('cloudflare'),('npm')) k(kind) LEFT JOIN providers p ON p.kind=k.kind LEFT JOIN secrets s ON s.id=p.secret_id ORDER BY k.kind`
 
 func providerURL(kind string) string {
@@ -81,6 +81,8 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
 	}
 	r.Get("/reconcile", admin(a.reconcile))
 	if catalog.Lab {
+		r.Post("/lab/gitea/push", a.labPush)
+		r.Get("/lab/gitea", admin(func(w http.ResponseWriter, r *http.Request) { a.labGitStatus(w, r, v) }))
 		r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
 		r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))
 	}
@@ -308,7 +310,7 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
 	switch kind {
 	case "records":
 		provider = "cloudflare"
-	case "certs", "routes":
+	case "certs", "routes", "locations", "redirects", "streams":
 	default:
 		fail(w, 404, "Risorsa non valida")
 		return
@@ -356,7 +358,7 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
 		res, err = tx.ExecContext(ctx, `INSERT INTO resource_bindings(provider,kind,resource,service_id,desired)
    SELECT p.kind,$2,$3,nullif($4::bigint,0),item FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->$2::text) item
    WHERE p.kind=$1 AND item->>'key'=$3 AND ($4=0 OR EXISTS(SELECT 1 FROM services s WHERE s.id=$4 AND
-   (s.domain=coalesce(item->>'domain',item->>'name') OR ($2='certs' AND item->>'domain'='*.'||regexp_replace(s.domain,'^[^.]+[.]','')))))
+   ($2='streams' OR s.domain=coalesce(item->>'domain',item->>'name') OR ($2='certs' AND item->>'domain'='*.'||regexp_replace(s.domain,'^[^.]+[.]','')))))
    ON CONFLICT(provider,kind,resource) DO UPDATE SET service_id=excluded.service_id,
    desired=CASE WHEN resource_bindings.service_id IS NOT DISTINCT FROM excluded.service_id
    THEN resource_bindings.desired ELSE excluded.desired END`, provider, kind, input.Key, input.Service)

@@ -22,6 +22,13 @@ var ZoneID = regexp.MustCompile("^[a-fA-F0-9]{32}$")
 var ErrProvider = errors.New("inventario del provider non verificabile")
 
 type Resource struct {
+	Path     string `json:"path,omitempty"`
+	Custom   bool   `json:"custom,omitempty"`
+	Code     int    `json:"code,omitempty"`
+	Preserve bool   `json:"preserve,omitempty"`
+	Protocol string `json:"protocol,omitempty"`
+	Listen   string `json:"listen,omitempty"`
+
 	Key        string `json:"key"`
 	Name       string `json:"name,omitempty"`
 	Domain     string `json:"domain,omitempty"`
@@ -124,6 +131,15 @@ func (a Adapter) Cloudflare(ctx context.Context, zone string) (Snapshot, error) 
 }
 func (a Adapter) NPM(ctx context.Context) (Snapshot, error) {
 	var hosts []struct {
+		Locations []struct {
+			Path        string
+			Scheme      string `json:"forward_scheme"`
+			Host        string `json:"forward_host"`
+			Port        int    `json:"forward_port"`
+			Advanced    string `json:"advanced_config"`
+			ForwardPath string `json:"forward_path"`
+		}
+		Advanced    string `json:"advanced_config"`
 		ID          int
 		Domains     []string `json:"domain_names"`
 		Scheme      string   `json:"forward_scheme"`
@@ -141,7 +157,7 @@ func (a Adapter) NPM(ctx context.Context) (Snapshot, error) {
 	if a.get(ctx, "/api/nginx/proxy-hosts", &hosts) != nil || hosts == nil || a.get(ctx, "/api/nginx/certificates", &certs) != nil || certs == nil {
 		return nil, ErrProvider
 	}
-	s := Snapshot{"routes": {}, "certs": {}}
+	s := Snapshot{"routes": {}, "certs": {}, "locations": {}, "redirects": {}, "streams": {}}
 	for _, h := range hosts {
 		if h.ID <= 0 || len(h.Domains) == 0 || h.Host == "" || h.Port < 1 || h.Port > 65535 || h.Enabled == nil || h.Scheme != "http" && h.Scheme != "https" {
 			return nil, ErrProvider
@@ -151,8 +167,14 @@ func (a Adapter) NPM(ctx context.Context) (Snapshot, error) {
 			if domain == "" {
 				return nil, ErrProvider
 			}
+			for _, l := range h.Locations {
+				if l.Path == "" || l.Port < 1 || l.Port > 65535 || l.Host == "" {
+					return nil, ErrProvider
+				}
+				s["locations"] = append(s["locations"], Resource{Key: strconv.Itoa(h.ID) + "/" + domain + l.Path, Domain: domain, Path: l.Path, Upstream: fmt.Sprintf("%s://%s:%d", l.Scheme, l.Host, l.Port), TLS: h.Certificate > 0, Websocket: h.Websocket, Enabled: h.Enabled, Custom: l.Advanced != "" || h.Advanced != "" || l.ForwardPath != ""})
+			}
 			addr := net.JoinHostPort(strings.Trim(h.Host, "[]"), strconv.Itoa(h.Port))
-			s["routes"] = append(s["routes"], Resource{Key: strconv.Itoa(h.ID) + "/" + domain, Domain: domain, Upstream: h.Scheme + "://" + addr, TLS: h.Certificate > 0, Websocket: h.Websocket, Enabled: h.Enabled})
+			s["routes"] = append(s["routes"], Resource{Custom: h.Advanced != "", Key: strconv.Itoa(h.ID) + "/" + domain, Domain: domain, Upstream: h.Scheme + "://" + addr, TLS: h.Certificate > 0, Websocket: h.Websocket, Enabled: h.Enabled})
 		}
 	}
 	for _, c := range certs {
@@ -171,7 +193,7 @@ func (a Adapter) NPM(ctx context.Context) (Snapshot, error) {
 			s["certs"] = append(s["certs"], Resource{Key: strconv.Itoa(c.ID) + "/" + domain, Domain: domain, Expires: expires})
 		}
 	}
-	return s, nil
+	return s, a.ingress(ctx, s)
 }
 
 func ValidEndpoint(s string) bool {

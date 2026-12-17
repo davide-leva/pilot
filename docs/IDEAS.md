@@ -14,7 +14,7 @@ Nella demo locale, **Deployment** contiene **Progetti** e **Secrets**. Le reti c
 - [ ] **Progetti (GitOps)** — Collegare le build di Gitea Actions ai manifest in `.pilot/` e ai digest delle immagini. Verificare autorizzazioni, secret e dipendenze di rete prima del deploy, registrare gli esiti e ripristinare l’ultima release sana quando consentito.
 - [ ] **Secrets** — Cifrare i segreti, associarli a stack e servizi tramite riferimenti e consentirne la rotazione senza esporre i valori in Git, anteprime, log o cronologia.
 - [ ] **Reti condivise** — Mostrare in Docker e Rete i container che condividono la rete di Gluetun, le porte pubblicate e le applicazioni che le utilizzano. Evidenziare le dipendenze prima di aggiornamenti o ricreazioni.
-- [ ] **Proxy e stream** — Gestire più regole per servizio, instradamento per percorso, redirect e stream TCP/UDP. Selezionare l’indirizzo di ascolto e verificare i conflitti con le porte dell’host prima di applicare modifiche.
+- [x] **Proxy e stream** (laboratorio, regole esistenti) — Gestire più regole per servizio, instradamento per percorso, redirect e stream TCP/UDP. Selezionare l’indirizzo di ascolto e verificare i conflitti con le porte dell’host prima di applicare modifiche.
 
 Vedi i [casi di verifica per Gluetun, Studio e Gitea](./ARCHITECTURE.md#reti-condivise-proxy-e-stream).
 

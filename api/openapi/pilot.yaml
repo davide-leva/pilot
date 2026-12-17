@@ -1,13 +1,123 @@
 openapi: 3.0.3
 info:
   title: Pilot
-  version: 0.7.1
-  description: Pilot B01–B07. Inventario, operazioni Docker, secret e log in diretta.
+  version: 0.10.4
+  description: Pilot v2. Inventario, operazioni, secret, log e riconciliazione. Le scritture sui provider e gli endpoint /lab sono disponibili solo in pilotlab.
 servers:
 - url: /api
 security:
 - session: []
 paths:
+  /resources/{kind}:
+    get:
+      summary: Inventario filtrato del provider
+      parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [records, routes, certs, locations, redirects, streams]
+      responses:
+        '200':
+          description: Risorse con chiave, revisione e gestione
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogResource'
+        '409':
+          description: Inventario non verificato o scaduto
+  /reconcile:
+    get:
+      summary: Confronta le associazioni con gli inventari
+      responses:
+        '200':
+          description: Confronti per provider con revisione, stato e differenze
+  /reconcile/static:
+    put:
+      summary: Aggiorna il valore atteso in Pilot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, key, revision, previous, value]
+              properties:
+                kind: {type: string, enum: [records, routes, locations, redirects, streams]}
+                key: {type: string}
+                revision: {type: string}
+                previous: {$ref: '#/components/schemas/CatalogResource'}
+                value: {type: string, description: Valore DNS o destinazione}
+                tls: {type: boolean}
+                code: {type: integer, enum: [301, 302, 303, 307, 308]}
+                preserve: {type: boolean, description: Mantieni percorso e query insieme}
+                listen: {type: string, example: '0.0.0.0:19000'}
+      responses:
+        '200':
+          description: Configurazione locale salvata
+        '409':
+          description: Risorsa modificata o scaduta
+  /reconcile/plan:
+    post:
+      summary: Anteprima di laboratorio su una regola esistente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, key, revision]
+              properties:
+                kind: {type: string, enum: [records, routes, locations, redirects, streams]}
+                key: {type: string}
+                revision: {type: string}
+      responses:
+        '200':
+          description: Zero scritture oppure piano monouso valido cinque minuti
+        '409':
+          description: Conflitto o capacità non verificata
+  /reconcile/confirm:
+    post:
+      summary: Rileggi, applica e verifica nel laboratorio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string}
+      responses:
+        '200':
+          description: Modifica verificata
+        '409':
+          description: Piano scaduto, cambiato o già usato
+        '502':
+          description: Verifica fallita, esito del ripristino nel messaggio
+  /lab/gitea:
+    get:
+      summary: Ultimo push verificato e controlli HTTPS e SSH nel laboratorio
+      responses:
+        '200':
+          description: Esiti distinti e, se presente, SHA del push
+  /lab/gitea/push:
+    post:
+      summary: Notifica di prova per pilotlab/studio su main, senza deploy
+      security: []
+      parameters:
+      - {name: X-Gitea-Signature, in: header, required: true, schema: {type: string}, description: HMAC SHA-256 esadecimale del corpo originale}
+      - {name: X-Gitea-Event, in: header, required: true, schema: {type: string, enum: [push]}}
+      responses:
+        '200':
+          description: Commit verificato tramite API
+        '403':
+          description: Firma non valida
+        '409':
+          description: Repository o commit non verificato
   /health:
     get:
       security: []
@@ -796,6 +906,23 @@ components:
       type: http
       scheme: bearer
   schemas:
+    CatalogResource:
+      type: object
+      required: [key]
+      properties:
+        key: {type: string}
+        name: {type: string}
+        domain: {type: string}
+        path: {type: string}
+        upstream: {type: string}
+        custom: {type: boolean, description: Direttive conservate senza mostrarne il contenuto}
+        protocol: {type: string, enum: [tcp, udp, tcp+udp]}
+        listen: {type: string, description: Ascolto nel namespace del proxy}
+        code: {type: integer}
+        preserve: {type: boolean, default: false}
+        tls: {type: boolean}
+        websocket: {type: boolean}
+        enabled: {type: boolean}
     Error:
       type: object
       properties:

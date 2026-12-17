@@ -49,7 +49,7 @@ func (a api) providerPlan(v *secrets.Vault, confirm bool) http.HandlerFunc {
 		provider := "npm"
 		if in.Kind == "records" {
 			provider = "cloudflare"
-		} else if in.Kind != "routes" {
+		} else if !catalog.IngressKind(in.Kind) {
 			fail(w, 400, "Risorsa non supportata")
 			return
 		}
@@ -138,7 +138,7 @@ func (a api) providerPlan(v *secrets.Vault, confirm bool) http.HandlerFunc {
 			_, err = tx.ExecContext(ctx, "UPDATE provider_plans SET status=$1 WHERE id=$2", status, in.ID)
 		}
 		if err == nil {
-			_, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, msg+provider+" · "+in.Key)
+			_, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, msg+provider+" · "+in.Key+" · piano "+in.ID)
 		}
 		if err != nil || tx.Commit() != nil {
 			unavailable(w)

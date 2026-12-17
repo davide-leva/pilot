@@ -18,8 +18,8 @@ import (
 	"time"
 )
 
-// Change only retains the approved fields. The complete provider document
-// contributes to the fingerprint but is never stored in Pilot or sent to the UI.
+// Raw fields, including opaque NPM directives, stay in memory only.
+// Store the fingerprint and expose only the filtered comparison.
 type Change struct {
 	Comparison       Comparison `json:"comparison"`
 	Fingerprint      [32]byte   `json:"-"`
@@ -27,6 +27,8 @@ type Change struct {
 	path, method     string
 	fields, previous map[string]any
 	roots            *x509.CertPool
+	network          *networkState
+	guard            map[string]any
 }
 
 var proxyID = regexp.MustCompile("^[1-9][0-9]*$")
@@ -80,94 +82,105 @@ func (a Adapter) Plan(ctx context.Context, zone string, rule Binding) (Change, e
 			}
 		}
 		c.fields["content"] = want.Value
-	case "routes":
+	case "routes", "locations", "redirects", "streams":
 		id, _, _ := strings.Cut(want.Key, "/")
 		if !proxyID.MatchString(id) {
 			return c, ErrUnsupported
 		}
 		c.method = "PUT"
-		c.path = "/api/nginx/proxy-hosts/" + id
+		resource := "proxy-hosts"
+		if rule.Kind == "redirects" {
+			resource = "redirection-hosts"
+		}
+		if rule.Kind == "streams" {
+			resource = "streams"
+		}
+		c.path = "/api/nginx/" + resource + "/" + id
 		if a.get(ctx, c.path, &document) != nil {
 			return c, ErrProvider
 		}
 		domains, _ := document["domain_names"].([]any)
 		meta, _ := document["meta"].(map[string]any)
-		if len(domains) != 1 || domains[0] != want.Domain || document["enabled"] != true || meta["nginx_online"] != true || document["advanced_config"] != "" {
+		if document["enabled"] != true || meta["nginx_online"] != true {
 			return c, ErrUnsupported
 		}
-		// Reject drift between the list and the single-object read.
-		for _, item := range state["routes"] {
-			if item.Key != want.Key {
-				continue
+		c.guard = map[string]any{}
+		for _, k := range []string{"domain_names", "advanced_config", "locations", "forward_scheme", "forward_host", "forward_port", "certificate_id", "allow_websocket_upgrade", "preserve_path", "forward_domain_name", "forward_http_code", "tcp_forwarding", "udp_forwarding", "incoming_port", "forwarding_host", "forwarding_port"} {
+			c.guard[k] = document[k]
+		}
+		if rule.Kind == "streams" {
+			if e := a.streamPlan(ctx, &c, document); e != nil {
+				return c, e
 			}
-			old, _ := url.Parse(item.Upstream)
-			cert, ok := document["certificate_id"].(float64)
-			if !ok || (cert > 0) != item.TLS || old == nil || old.Hostname() != document["forward_host"] || old.Scheme != document["forward_scheme"] || old.Port() != fmt.Sprint(document["forward_port"]) || item.Websocket != document["allow_websocket_upgrade"] || want.Enabled == nil || !*want.Enabled {
+		} else if len(domains) != 1 || domains[0] != want.Domain {
+			return c, ErrUnsupported
+		}
+		if rule.Kind == "locations" {
+			if err := c.locationFields(document); err != nil {
+				return c, err
+			}
+		} else if rule.Kind == "redirects" {
+			if RedirectTarget(want.Upstream) == "" || !RedirectCode(want.Code) || document["ssl_forced"] == true {
 				return c, ErrUnsupported
 			}
-		}
-		origin := ProxyOrigin(want.Upstream)
-		if origin == "" {
-			return c, ErrUnsupported
-		}
-		u, _ := url.Parse(origin)
-		port, _ := strconv.Atoi(u.Port())
-		for k, v := range map[string]any{"forward_host": u.Hostname(), "forward_port": float64(port), "forward_scheme": u.Scheme, "allow_websocket_upgrade": want.Websocket} {
-			if document[k] != v {
-				c.fields[k] = v
+			u, _ := url.Parse(want.Upstream)
+			c.fields = map[string]any{"forward_domain_name": u.Host, "forward_scheme": u.Scheme, "forward_http_code": float64(want.Code), "preserve_path": want.Preserve}
+		} else if rule.Kind == "routes" {
+			if document["advanced_config"] != "" {
+				return c, ErrUnsupported
 			}
-		}
-		current, ok := document["certificate_id"].(float64)
-		if !ok {
-			return c, ErrUnsupported
-		}
-		if want.TLS {
-			var certs []struct {
-				ID      int
-				Domains []string `json:"domain_names"`
-				Meta    struct{ Certificate string }
-			}
-			if a.get(ctx, "/api/nginx/certificates", &certs) != nil {
-				return c, ErrProvider
-			}
-			for _, cert := range certs {
-				if cert.ID <= 0 || (current != 0 && current != float64(cert.ID)) || len(cert.Domains) != 1 || cert.Domains[0] != want.Domain {
+			// Reject drift between the list and the single-object read.
+			for _, item := range state["routes"] {
+				if item.Key != want.Key {
 					continue
 				}
-				roots := x509.NewCertPool()
-				block, _ := pem.Decode([]byte(cert.Meta.Certificate))
-				if block == nil {
-					continue
-				}
-				leaf, e := x509.ParseCertificate(block.Bytes)
-				if e != nil {
-					continue
-				}
-				roots.AddCert(leaf)
-				if _, e = leaf.Verify(x509.VerifyOptions{DNSName: want.Domain, Roots: roots}); e != nil {
-					continue
-				}
-				if c.Certificate != 0 {
+				old, _ := url.Parse(item.Upstream)
+				cert, ok := document["certificate_id"].(float64)
+				if !ok || (cert > 0) != item.TLS || old == nil || old.Hostname() != document["forward_host"] || old.Scheme != document["forward_scheme"] || old.Port() != fmt.Sprint(document["forward_port"]) || item.Websocket != document["allow_websocket_upgrade"] || want.Enabled == nil || !*want.Enabled {
 					return c, ErrUnsupported
 				}
-				c.Certificate = cert.ID
-				c.roots = roots
-				document["pilot_cert_hash"] = sha256.Sum256([]byte(cert.Meta.Certificate))
 			}
-			if c.Certificate == 0 {
-				return c, errors.New("serve un certificato locale univoco per il dominio")
-			}
-			if current == 0 {
-				c.fields["certificate_id"] = float64(c.Certificate)
-			}
-		} else if !want.TLS && current != 0 {
-			if document["ssl_forced"] == true || document["hsts_enabled"] == true || document["http2_support"] == true {
+			origin := ProxyOrigin(want.Upstream)
+			if origin == "" {
 				return c, ErrUnsupported
 			}
-			c.fields["certificate_id"] = float64(0)
+			u, _ := url.Parse(origin)
+			port, _ := strconv.Atoi(u.Port())
+			for k, v := range map[string]any{"forward_host": u.Hostname(), "forward_port": float64(port), "forward_scheme": u.Scheme, "allow_websocket_upgrade": want.Websocket} {
+				if document[k] != v {
+					c.fields[k] = v
+				}
+			}
+		}
+		if rule.Kind == "routes" || rule.Kind == "locations" {
+			current, ok := document["certificate_id"].(float64)
+			if !ok {
+				return c, ErrUnsupported
+			}
+			if rule.Kind == "locations" {
+				want.TLS = current > 0
+			}
+			if want.TLS {
+				if err := a.certificate(ctx, &c, want.Domain, current, document); err != nil {
+					return c, err
+				}
+				if current == 0 {
+					c.fields["certificate_id"] = float64(c.Certificate)
+				}
+			} else if !want.TLS && current != 0 {
+				if document["ssl_forced"] == true || document["hsts_enabled"] == true || document["http2_support"] == true {
+					return c, ErrUnsupported
+				}
+				c.fields["certificate_id"] = float64(0)
+			}
 		}
 		c.previous = map[string]any{}
 		for field := range c.fields {
+			if reflect.DeepEqual(c.fields[field], document[field]) {
+				delete(c.fields, field)
+				continue
+			}
+			delete(c.guard, field)
 			c.previous[field] = document[field]
 		}
 		if len(c.fields) == 0 {
@@ -189,13 +202,18 @@ func (a Adapter) Apply(ctx context.Context, c Change) error {
 		return ErrUnsupported
 	}
 	var result struct{ Success bool }
-	if a.request(ctx, c.method, c.path, c.fields, &result) != nil || (c.method == "PATCH" && !result.Success) {
-		return ErrProvider
+	if c.method == "PUT" && !a.proxyMatches(ctx, c, c.previous, true) {
+		return ErrUnsupported
 	}
+	// A lost PUT response can still mean the change reached NPM. Read it back.
+	writeErr := a.request(ctx, c.method, c.path, c.fields, &result)
 	if c.method != "PUT" {
+		if writeErr != nil || !result.Success {
+			return ErrProvider
+		}
 		return nil
 	}
-	if a.proxyMatches(ctx, c, c.fields, true) && c.probe(ctx) == nil {
+	if writeErr == nil && a.proxyMatches(ctx, c, c.fields, true) && c.probe(ctx) == nil {
 		return nil
 	}
 	// Revert only our own fields, and only while they still hold the values we wrote.
@@ -214,11 +232,16 @@ func (a Adapter) proxyMatches(ctx context.Context, c Change, fields map[string]a
 	if online && meta["nginx_online"] != true {
 		return false
 	}
-	if !reflect.DeepEqual(doc["domain_names"], []any{c.Comparison.Desired.Domain}) || doc["advanced_config"] != "" || doc["enabled"] != true {
+	for k, v := range c.guard {
+		if !reflect.DeepEqual(doc[k], v) {
+			return false
+		}
+	}
+	if doc["enabled"] != true {
 		return false
 	}
 	for k, v := range fields {
-		if doc[k] != v {
+		if !reflect.DeepEqual(doc[k], v) {
 			return false
 		}
 	}
@@ -226,6 +249,17 @@ func (a Adapter) proxyMatches(ctx context.Context, c Change, fields map[string]a
 }
 
 func (c Change) probe(ctx context.Context) error {
+	w := c.Comparison.Desired
+	if c.Comparison.Kind == "streams" {
+		return c.probeStream(ctx)
+	}
+	path := "/"
+	if c.Comparison.Kind == "locations" {
+		path = w.Path
+	}
+	if c.Comparison.Kind == "redirects" {
+		path = "/pilot/check?one=1&two=a%20b"
+	}
 	transport := &http.Transport{DisableKeepAlives: true}
 	scheme := "http"
 	if c.roots != nil {
@@ -241,7 +275,7 @@ func (c Change) probe(ctx context.Context) error {
 			return ErrProvider
 		case <-time.After(300 * time.Millisecond):
 		}
-		req, err := http.NewRequestWithContext(ctx, "HEAD", scheme+"://npm/", nil)
+		req, err := http.NewRequestWithContext(ctx, "HEAD", scheme+"://npm"+path, nil)
 		if err != nil {
 			return ErrProvider
 		}
@@ -249,10 +283,112 @@ func (c Change) probe(ctx context.Context) error {
 		res, err := client.Do(req)
 		if err == nil {
 			res.Body.Close()
+			if c.Comparison.Kind == "redirects" {
+				expected := w.Upstream
+				if w.Preserve {
+					expected += path
+				}
+				if res.StatusCode == w.Code && res.Header.Get("Location") == expected {
+					return nil
+				}
+				continue
+			}
+			if c.Comparison.Kind == "locations" {
+				u, _ := url.Parse(w.Upstream)
+				if u.Hostname() == "studio" && res.Header.Get("X-Studio-Port") != u.Port() {
+					continue
+				}
+				if res.StatusCode < 200 || res.StatusCode >= 300 {
+					continue
+				}
+			}
 			if res.StatusCode >= 200 && res.StatusCode < 500 {
 				return nil
 			}
 		}
 	}
 	return ErrProvider
+}
+
+// NPM replaces the entire locations array. Keep opaque directives in memory,
+// copy only the selected entry and compare the entire array after the PUT.
+func (c *Change) locationFields(doc map[string]any) error {
+	w := c.Comparison.Desired
+	locs, ok := doc["locations"].([]any)
+	if !ok || !prefix.MatchString(w.Path) || ProxyOrigin(w.Upstream) == "" {
+		return ErrUnsupported
+	}
+	u, _ := url.Parse(w.Upstream)
+	if !hostname.MatchString(u.Hostname()) {
+		return ErrUnsupported
+	}
+	p, _ := strconv.Atoi(u.Port())
+	next := append([]any(nil), locs...)
+	found := false
+	for i, l := range locs {
+		m, ok := l.(map[string]any)
+		if !ok {
+			return ErrUnsupported
+		}
+		if m["path"] != w.Path {
+			continue
+		}
+		if found {
+			return ErrUnsupported
+		}
+		found = true
+		edited := map[string]any{}
+		for k, v := range m {
+			edited[k] = v
+		}
+		edited["forward_scheme"] = u.Scheme
+		edited["forward_host"] = u.Hostname()
+		edited["forward_port"] = float64(p)
+		next[i] = edited
+	}
+	if !found {
+		return ErrUnsupported
+	}
+	c.fields["locations"] = next
+	return nil
+}
+
+func (a Adapter) certificate(ctx context.Context, c *Change, domain string, current float64, document map[string]any) error {
+	var certs []struct {
+		ID      int
+		Domains []string `json:"domain_names"`
+		Meta    struct{ Certificate string }
+	}
+	if a.get(ctx, "/api/nginx/certificates", &certs) != nil {
+		return ErrProvider
+	}
+	for _, cert := range certs {
+		if cert.ID <= 0 || (current != 0 && current != float64(cert.ID)) || len(cert.Domains) != 1 || cert.Domains[0] != domain {
+			continue
+		}
+		roots := x509.NewCertPool()
+		block, _ := pem.Decode([]byte(cert.Meta.Certificate))
+		if block == nil {
+			continue
+		}
+		leaf, e := x509.ParseCertificate(block.Bytes)
+		if e != nil {
+			continue
+		}
+		roots.AddCert(leaf)
+		if _, e = leaf.Verify(x509.VerifyOptions{DNSName: domain, Roots: roots}); e != nil {
+			continue
+		}
+		if c.Certificate != 0 {
+			return ErrUnsupported
+		}
+		c.Certificate = cert.ID
+		c.roots = roots
+		document["pilot_cert_hash"] = sha256.Sum256([]byte(cert.Meta.Certificate))
+	}
+	if c.Certificate == 0 {
+		return errors.New("serve un certificato locale univoco per il dominio")
+	}
+
+	return nil
 }

@@ -53,8 +53,11 @@ func (a api) editStatic(w http.ResponseWriter, r *http.Request) {
 		Kind, Key, Revision, Value string
 		Previous                   json.RawMessage
 		TLS                        *bool
+		Code                       int
+		Preserve                   *bool
+		Listen                     string
 	}
-	if !bodyJSON(w, r, &in) || len(in.Previous) == 0 || in.Key == "" || (in.Kind != "routes" && in.Kind != "records") {
+	if !bodyJSON(w, r, &in) || len(in.Previous) == 0 || in.Key == "" || (!catalog.IngressKind(in.Kind) && in.Kind != "records") {
 		fail(w, 400, "Risorsa non valida")
 		return
 	}
@@ -90,8 +93,29 @@ func (a api) editStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	value := strings.TrimSpace(in.Value)
 	switch {
-	case in.Kind == "routes":
-		if in.TLS != nil && catalog.Lab {
+	case in.Kind == "streams":
+		desired.Upstream = catalog.StreamTarget(value)
+		value = desired.Upstream
+		if in.Listen != "" {
+			if _, e := netip.ParseAddrPort(in.Listen); e != nil {
+				value = ""
+			}
+			desired.Listen = in.Listen
+		}
+	case in.Kind == "redirects":
+		desired.Upstream = catalog.RedirectTarget(value)
+		value = desired.Upstream
+		if in.Code != 0 {
+			desired.Code = in.Code
+		}
+		if in.Preserve != nil {
+			desired.Preserve = *in.Preserve
+		}
+		if !catalog.RedirectCode(desired.Code) {
+			value = ""
+		}
+	case in.Kind == "routes" || in.Kind == "locations":
+		if in.Kind == "routes" && in.TLS != nil && catalog.Lab {
 			desired.TLS = *in.TLS
 		}
 		desired.Upstream = catalog.ProxyOrigin(value)

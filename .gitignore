@@ -10,3 +10,4 @@ pilot-demo.html
 
 /deploy/lab/pilot-server
 /frontend/dist-lab/
+/deploy/lab/.inventory/

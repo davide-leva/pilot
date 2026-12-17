@@ -6,14 +6,41 @@ networks:
 services:
   gateway:
     image: haproxy:3.2-alpine
-    depends_on: [server, npm, cloudflare]
+    depends_on: [server, npm, cloudflare, gitea]
     networks: [default, ingress]
     volumes:
       - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
+      - "127.0.0.1:8191:8191"
       - "127.0.0.1:4100:4100"
       - "127.0.0.1:8181:8181"
       - "127.0.0.1:8190:8190"
+  gitea:
+    image: gitea/gitea:1.24.6-rootless
+    environment:
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__server__ROOT_URL: http://127.0.0.1:8191/
+      GITEA__server__START_SSH_SERVER: "true"
+      GITEA__server__SSH_DOMAIN: npm
+      GITEA__server__SSH_PORT: "2222"
+      GITEA__server__SSH_LISTEN_PORT: "2222"
+      GITEA__webhook__ALLOWED_HOST_LIST: server
+      GITEA__database__DB_TYPE: sqlite3
+    volumes:
+      - gitdata:/var/lib/gitea
+      - gitconfig:/etc/gitea
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  studio:
+    image: node:24-bookworm-slim
+    user: node
+    command: ["node", "/studio.mjs"]
+    volumes:
+      - ./studio.mjs:/studio.mjs:ro
   cloudflare:
     build: ./cloudflare
     image: pilot-lab-lookalyke
@@ -54,6 +81,7 @@ services:
       db:
         condition: service_healthy
     environment:
+      LAB_HOOK: ${LAB_HOOK:?}
       PILOT_NPM_URL: http://npm:81
       PGHOST: db
       PGUSER: pilot
@@ -63,6 +91,7 @@ services:
       PILOT_ADMIN_PASSWORD: ${LAB_ADMIN:?}
     volumes:
       - state:/state
+      - ./.inventory/feed:/inventory:ro
   setup:
     profiles: [setup]
     image: pilot-lab-lookalyke
@@ -70,10 +99,14 @@ services:
     volumes:
       - ./setup.mjs:/setup.mjs:ro
     environment:
+      LAB_HOOK: ${LAB_HOOK:?}
+      LAB_GITEA: ${LAB_GITEA:?}
       LAB_ADMIN: ${LAB_ADMIN:?}
       LAB_NPM: ${LAB_NPM:?}
       LAB_LOOKALYKE: ${LAB_LOOKALYKE:?}
 volumes:
+  gitdata:
+  gitconfig:
   db:
   state:
   npm:

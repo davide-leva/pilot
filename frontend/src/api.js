@@ -89,6 +89,11 @@ async function request(
           ? 'Credenziali non valide'
           : 'Errore Pilot (' + response.status + ')'),
     )
+  if (expectList === 'gitStatus') {
+    if (typeof data?.ssh !== 'boolean' || typeof data?.https !== 'boolean')
+      throw Error('Stato Gitea non disponibile')
+    return data
+  }
   if (expectList === 'session') {
     if (!data?.username || !Date.parse(data.expires_at))
       throw Error('Sessione non valida')
@@ -568,9 +573,11 @@ export const saveService = (id, values) =>
     ? request('services/' + id, values ? 'PUT' : 'DELETE', values)
     : createService(values)
 
+export const labGit = () => request('lab/gitea', 'GET', undefined, 'gitStatus')
 export const comparison = () => request('reconcile')
-export const editExpected = (kind, previous, revision, value, tls) =>
+export const editExpected = (kind, previous, revision, value, tls, extra) =>
   request('reconcile/static', 'PUT', {
+    ...extra,
     tls,
     kind,
     previous,

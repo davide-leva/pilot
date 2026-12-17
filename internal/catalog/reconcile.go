@@ -58,10 +58,12 @@ func Compare(snapshot Snapshot, bindings []Binding, ready bool) []Comparison {
 	for kind, items := range snapshot {
 		for _, item := range items {
 			observed[kind+"/"+item.Key] = item
-			if kind == "routes" {
+			if kind == "routes" || kind == "redirects" {
 				domains[item.Domain]++
-				id, _, _ := strings.Cut(item.Key, "/")
-				shared[id]++
+				if kind == "routes" {
+					id, _, _ := strings.Cut(item.Key, "/")
+					shared[id]++
+				}
 			}
 		}
 	}
@@ -98,6 +100,29 @@ func Compare(snapshot Snapshot, bindings []Binding, ready bool) []Comparison {
 			diff("Proxy", yes(got.Proxied), yes(want.Proxied))
 			if got.Name != want.Name || got.RecordType != want.RecordType {
 				conflict("Il record ha cambiato nome o tipo.")
+			}
+		case b.Kind == "locations" || b.Kind == "streams" || b.Kind == "redirects":
+			diff("Destinazione", got.Upstream, want.Upstream)
+			if b.Kind == "redirects" {
+				diff("Codice HTTP", strconv.Itoa(got.Code), strconv.Itoa(want.Code))
+				diff("Percorso e query", yes(got.Preserve), yes(want.Preserve))
+				if domains[want.Domain] > 1 || redirectCycle(snapshot, want) {
+					conflict("Redirect ciclico o dominio sovrapposto.")
+				}
+			}
+			if b.Kind == "locations" {
+				if domains[want.Domain] != 1 || overlaps(snapshot, want) {
+					conflict("Percorsi sovrapposti o precedenza non verificabile.")
+				}
+			}
+			if b.Kind == "streams" {
+				diff("Ascolto", got.Listen, want.Listen)
+				if got.Protocol != want.Protocol || streamCollision(snapshot, want) {
+					conflict("Protocollo cambiato o porta occupata da un altro stream.")
+				}
+			}
+			if got.Enabled == nil || !*got.Enabled {
+				conflict("Regola disattivata.")
 			}
 		case b.Kind == "routes":
 			id, _, _ := strings.Cut(want.Key, "/")

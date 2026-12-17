@@ -20,7 +20,8 @@ function client(base, token) {
       body: JSON.stringify(body),
     })
     // Never log provider responses or credentials.
-    if (!response.ok) throw Error(`${method} ${base}${path} HTTP ${response.status}`)
+    if (!response.ok)
+      throw Error(`${method} ${base}${path} HTTP ${response.status}`)
     if (response.status !== 204) return response.json()
   }
 }
@@ -39,7 +40,7 @@ async function ready(login) {
 const bootstrap = await ready(() =>
   client(lookalyke, process.env.LAB_LOOKALYKE)('/_lookalyke/api/bootstrap'),
 )
-const key = bootstrap.sandboxes.find(s => s.name === 'main')?.secretKey
+const key = bootstrap.sandboxes.find((s) => s.name === 'main')?.secretKey
 assert(key)
 const cf = client(cloudflare, key)
 let [domain] = (await cf('/zones?name=' + zone)).result
@@ -52,47 +53,155 @@ for (const [name, type, content] of [
   ['gitea.pilot.test', 'A', '192.0.2.11'],
   ['www.pilot.test', 'CNAME', 'studio.pilot.test'],
 ]) {
-  if (!existing.some(r => r.name === name))
+  if (!existing.some((r) => r.name === name))
     await cf(records, { name, type, content, ttl: 300 })
 }
 
-const { token } = await ready(() => client(npm)('/api/tokens', {
-  identity: 'admin@pilot.test', secret: process.env.LAB_NPM,
-}))
+const { token } = await ready(() =>
+  client(npm)('/api/tokens', {
+    identity: 'admin@pilot.test',
+    secret: process.env.LAB_NPM,
+  }),
+)
 assert(token)
 const proxy = client(npm, token)
 const certsPath = '/api/nginx/certificates'
-const certName = 'Pilot Lab · studio.pilot.test'
-const pem = await new Response(process.stdin).text()
-let cert = (await proxy(certsPath)).find(c => c.nice_name === certName && c.provider === 'other')
-if (!cert?.domain_names.includes('studio.pilot.test') || Date.parse(cert.expires_on) <= Date.now()) {
-  const form = new FormData()
-  for (const [field, label] of [['certificate_key', 'PRIVATE KEY'], ['certificate', 'CERTIFICATE']]) {
-    const part = pem.match(new RegExp('-----BEGIN ' + label + '-----[^-]+-----END ' + label + '-----'))
-    assert(part, 'Certificato di prova non disponibile')
-    form.append(field, new Blob([part[0] + '\n']), field + '.pem')
+const pairs = (await new Response(process.stdin).text())
+  .split(/(?=-----BEGIN (?:PRIVATE KEY|CERTIFICATE)-----)/)
+  .filter((s) => s.trim())
+const certificates = {}
+for (const domain of ['studio.pilot.test', 'gitea.pilot.test']) {
+  const certName = 'Pilot Lab · ' + domain
+  const pem = pairs.splice(0, 2).join('')
+  let cert = (await proxy(certsPath)).find(
+    (c) => c.nice_name === certName && c.provider === 'other',
+  )
+  if (
+    !cert?.domain_names.includes(domain) ||
+    Date.parse(cert.expires_on) <= Date.now()
+  ) {
+    const form = new FormData()
+    for (const [field, label] of [
+      ['certificate_key', 'PRIVATE KEY'],
+      ['certificate', 'CERTIFICATE'],
+    ]) {
+      const part = pem.match(
+        new RegExp(
+          '-----BEGIN ' + label + '-----[^-]+-----END ' + label + '-----',
+        ),
+      )
+      assert(part, 'Certificato di prova non disponibile')
+      form.append(field, new Blob([part[0] + '\n']), field + '.pem')
+    }
+    cert ??= await proxy(certsPath, { provider: 'other', nice_name: certName })
+    const result = await fetch(npm + certsPath + '/' + cert.id + '/upload', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: form,
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!result.ok)
+      throw Error('Caricamento certificato NPM fallito HTTP ' + result.status)
+    await result.body.cancel()
   }
-  cert ??= await proxy(certsPath, {provider:'other', nice_name:certName})
-  const result = await fetch(npm + certsPath + '/' + cert.id + '/upload', {
-    method:'POST', headers:{ Authorization:'Bearer ' + token }, body:form,
-    redirect:'error', signal:AbortSignal.timeout(15000),
-  })
-  if (!result.ok) throw Error('Caricamento certificato NPM fallito HTTP ' + result.status)
-  await result.body.cancel()
+  certificates[domain] = cert.id
 }
 const hosts = '/api/nginx/proxy-hosts'
-if (!(await proxy(hosts)).some(h => h.domain_names.includes('studio.pilot.test'))) {
+const locations = ['/api/', '/assets/'].map((path, i) => ({
+  path,
+  forward_scheme: 'http',
+  forward_host: 'studio',
+  forward_port: 9000 + i,
+  advanced_config:
+    'add_header X-Pilot-Location ' + (i ? 'assets' : 'api') + ' always;',
+}))
+const existingStudio = (await proxy(hosts)).find((h) =>
+  h.domain_names.includes('studio.pilot.test'),
+)
+if (!existingStudio) {
   await proxy(hosts, {
     domain_names: ['studio.pilot.test'],
-    forward_scheme: 'http', forward_host: 'server', forward_port: 8090,
-    allow_websocket_upgrade: true, block_exploits: true,
-    access_list_id: 0, certificate_id: 0, locations: [],
+    forward_scheme: 'http',
+    forward_host: 'server',
+    forward_port: 8090,
+    allow_websocket_upgrade: true,
+    block_exploits: true,
+    access_list_id: 0,
+    certificate_id: 0,
+    locations,
   })
+} else if (
+  !existingStudio.locations?.length &&
+  existingStudio.forward_host === 'server' &&
+  !existingStudio.advanced_config
+) {
+  await proxy(hosts + '/' + existingStudio.id, { locations }, 'PUT')
+}
+if (
+  !(await proxy(hosts)).some((h) => h.domain_names.includes('gitea.pilot.test'))
+)
+  await proxy(hosts, {
+    domain_names: ['gitea.pilot.test'],
+    forward_scheme: 'http',
+    forward_host: 'gitea',
+    forward_port: 3000,
+    certificate_id: certificates['gitea.pilot.test'],
+    access_list_id: 0,
+    locations: [],
+  })
+const redirects = '/api/nginx/redirection-hosts'
+if (
+  !(await proxy(redirects)).some((h) =>
+    h.domain_names.includes('www.pilot.test'),
+  )
+)
+  await proxy(redirects, {
+    domain_names: ['www.pilot.test'],
+    forward_scheme: 'http',
+    forward_domain_name: 'studio.pilot.test',
+    forward_http_code: 302,
+    preserve_path: true,
+    certificate_id: 0,
+    block_exploits: false,
+  })
+const streams = '/api/nginx/streams'
+for (const [
+  incoming_port,
+  forwarding_host,
+  forwarding_port,
+  tcp_forwarding,
+] of [
+  [2222, 'gitea', 2222, true],
+  [19000, 'studio', 9000, false],
+]) {
+  if (
+    !(await proxy(streams)).some(
+      (h) =>
+        h.forwarding_host === forwarding_host &&
+        h.tcp_forwarding === tcp_forwarding,
+    )
+  ) {
+    assert(
+      !(await proxy(streams)).some((h) => h.incoming_port === incoming_port),
+      'Porta NPM occupata',
+    )
+    await proxy(streams, {
+      incoming_port,
+      forwarding_host,
+      forwarding_port,
+      tcp_forwarding,
+      udp_forwarding: !tcp_forwarding,
+    })
+  }
 }
 
-const session = await ready(() => client(pilot)('/login', {
-  username: 'admin', password: process.env.LAB_ADMIN,
-}))
+const session = await ready(() =>
+  client(pilot)('/login', {
+    username: 'admin',
+    password: process.env.LAB_ADMIN,
+  }),
+)
 assert(session.token)
 const api = client(pilot, session.token)
 try {
@@ -102,22 +211,29 @@ try {
     ['cloudflare', cloudflare, key],
     ['npm', npm, token],
   ]) {
-    const provider = providers.find(p => p.kind === kind)
+    const provider = providers.find((p) => p.kind === kind)
     assert.equal(provider.endpoint, endpoint)
     const ref = 'secret://lab/' + kind
-    let secret = secrets.find(s => s.ref === ref)
+    let secret = secrets.find((s) => s.ref === ref)
     if (provider.secret_id) assert.equal(provider.secret_id, secret?.id)
     if (!secret) secret = await api('/secrets', { ref, value })
     else if (kind === 'npm')
-      await api('/secrets/' + secret.id + '/rotate', { revision: secret.revision, value })
+      await api('/secrets/' + secret.id + '/rotate', {
+        revision: secret.revision,
+        value,
+      })
     const path = '/providers/' + kind
     if (!provider.secret_id)
-      await api(path, { secret_id: secret.id, zone: kind === 'cloudflare' ? zone : '' }, 'PUT')
+      await api(
+        path,
+        { secret_id: secret.id, zone: kind === 'cloudflare' ? zone : '' },
+        'PUT',
+      )
     await api(path + '/sync', {})
   }
   const verified = await api('/providers')
   for (const kind of ['cloudflare', 'npm']) {
-    const provider = verified.find(p => p.kind === kind)
+    const provider = verified.find((p) => p.kind === kind)
     assert.equal(provider?.status, 'ready', kind + ' non verificato')
     assert.equal(provider.ref, 'secret://lab/' + kind)
     if (kind === 'cloudflare') assert.equal(provider.zone, zone)
@@ -125,10 +241,117 @@ try {
   const dns = await api('/resources/records')
   const routes = await api('/resources/routes')
   const certs = await api('/resources/certs')
-  assert(dns.some(r => r.name === 'studio.pilot.test'))
-  assert(routes.some(r => r.domain === 'studio.pilot.test'))
-  console.log(`Pilot lab · ${dns.length} record DNS, ${routes.length} proxy, ${certs.length} certificati`)
-  console.log('Cloudflare (pilot.test) e Nginx Proxy Manager configurati e verificati')
+  assert(dns.some((r) => r.name === 'studio.pilot.test'))
+  assert(routes.some((r) => r.domain === 'studio.pilot.test'))
+  const git = async (path, body, method = body ? 'POST' : 'GET') => {
+    const res = await fetch('http://gitea:3000/api/v1' + path, {
+      method,
+      headers: {
+        Authorization:
+          'Basic ' +
+          Buffer.from('pilotlab:' + process.env.LAB_GITEA).toString('base64'),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    })
+    if (res.status === 404 && method === 'GET') return null
+    if (!res.ok) throw Error(method + ' ' + path + ' HTTP ' + res.status)
+    return res.status === 204 ? null : res.json()
+  }
+  const repo = '/repos/pilotlab/studio'
+  if (!(await git(repo)))
+    await git('/user/repos', {
+      name: 'studio',
+      private: false,
+      auto_init: true,
+      default_branch: 'main',
+    })
+  const url = 'http://server:8090/api/lab/gitea/push'
+  const hook = (await git(repo + '/hooks')).find((h) => h.config.url === url)
+  const config = {
+    type: 'gitea',
+    active: true,
+    events: ['push'],
+    config: { url, content_type: 'json', secret: process.env.LAB_HOOK },
+  }
+  if (!hook) await git(repo + '/hooks', config)
+  if (!(await api('/lab/gitea')).sha) {
+    const file = repo + '/contents/pilot-lab.txt'
+    assert(
+      !(await git(file)),
+      'File di prova già presente. Verificare il webhook prima di riprovare.',
+    )
+    const result = await git(
+      file,
+      {
+        branch: 'main',
+        message: 'Verifica collegamento Pilot',
+        content: Buffer.from('Pilot lab ' + new Date().toISOString()).toString(
+          'base64',
+        ),
+      },
+      'POST',
+    )
+    await ready(async () =>
+      assert.equal((await api('/lab/gitea')).sha, result.commit.sha),
+    )
+  }
+  let service = (await api('/services')).find(
+    (s) => s.domain === 'gitea.pilot.test',
+  )
+  if (!service) {
+    await api('/services', {
+      name: 'Gitea',
+      domain: 'gitea.pilot.test',
+      upstream: 'http://gitea:3000',
+      tls: true,
+      websocket: false,
+    })
+    service = (await api('/services')).find(
+      (s) => s.domain === 'gitea.pilot.test',
+    )
+  }
+  for (const kind of [
+    'routes',
+    'certs',
+    'records',
+    'locations',
+    'redirects',
+    'streams',
+  ]) {
+    for (const r of await api('/resources/' + kind)) {
+      const managed =
+        (r.domain || r.name) === 'gitea.pilot.test' ||
+        (kind === 'streams' && r.upstream === 'gitea:2222')
+      const fixture =
+        (kind === 'locations' && r.domain === 'studio.pilot.test') ||
+        (kind === 'redirects' && r.domain === 'www.pilot.test') ||
+        (kind === 'streams' && r.upstream.startsWith('studio:'))
+      if (r.type === 'external' && (managed || fixture))
+        await api(
+          '/resources/' + kind + '/binding',
+          {
+            key: r.key,
+            revision: r.revision,
+            type: managed ? 'managed' : 'static',
+            service_id: managed ? service.id : 0,
+          },
+          'PUT',
+        )
+    }
+  }
+  const checks = await api('/lab/gitea')
+  assert(checks.https, 'Gitea HTTPS non raggiungibile tramite NPM')
+  assert(checks.ssh, 'Gitea SSH non raggiungibile tramite NPM')
+  console.log('Gitea · API e webhook push verificati · pilotlab/studio')
+  console.log(
+    `Pilot lab · ${dns.length} record DNS, ${routes.length} proxy, ${certs.length} certificati`,
+  )
+  console.log(
+    'Cloudflare (pilot.test) e Nginx Proxy Manager configurati e verificati',
+  )
 } finally {
   await api('/logout', {})
 }
