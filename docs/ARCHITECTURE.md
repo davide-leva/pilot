@@ -496,7 +496,7 @@ Opzioni esplicite della policy v1, disattivate quando assenti:
 
 - `port` e `publish` autorizzano rispettivamente la porta interna e la porta TCP pubblicata. Il Compose deve contenere esattamente `ports: ["18080:8080"]` per `publish=18080` e `port=8080`.
 - `domain`, `provider: npm` e `port` richiedono `resources.proxy: proxy.yml`. Il file contiene un solo host nella lista `hosts`, il dominio autorizzato, `provider: npm`, `ssl: automatic` e una sola voce in `routes` con `path: /`, `service` e `port` autorizzati.
-- `monitor: true` richiede `resources.monitoring: monitoring.yml`. Il file indica `url: https://<dominio>/api/health` e `interval: 60s`.
+- `monitor: true` richiede `resources.monitoring: monitoring.yml`. Il file indica `url: https://<dominio>/api/health` e `interval: 60s`. La policy opzionale `health_path` sostituisce il percorso predefinito per il deploy, il monitoraggio e il ripristino. Sono esclusi credenziali, query, frammenti e segmenti di risalita.
 - `healthcheck: true` richiede in `deploy.healthcheck` lo stesso URL, `timeout: 60s` e `retries: 5`. Con `rollback: true` occorre anche `deploy.rollback: {enabled: true, on_failure: true}`.
 
 Le verifiche di B12 sono di sola lettura. B13 ripete i controlli al momento della conferma e prima dell’esecuzione sull’agent.

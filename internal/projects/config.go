@@ -20,6 +20,7 @@ type Configuration struct {
 }
 
 var (
+	healthPath    = regexp.MustCompile(`^/[a-zA-Z0-9_./-]{0,255}$`)
 	identifier    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
 	slug          = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$`)
 	imageName     = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(:[0-9]{1,5})?(/[a-z0-9][a-z0-9._-]*)+$`)
@@ -59,6 +60,9 @@ func Configurations(raw string) ([]Configuration, error) {
 }
 
 func (c Configuration) validResources() bool {
+	if c.HealthPath != "" && (!c.Monitor && !c.Healthcheck || !healthPath.MatchString(c.HealthPath) || strings.Contains(c.HealthPath, "//") || strings.Contains(c.HealthPath, "/.")) {
+		return false
+	}
 	if c.Port < 0 || c.Port > 65535 || c.Publish < 0 || c.Publish > 65535 || c.Publish > 0 && c.Port == 0 {
 		return false
 	}

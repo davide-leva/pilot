@@ -97,3 +97,23 @@ test('Deployment environments are explicit and cannot traverse the repository', 
   assert.equal(target.secrets.DB_TOKEN, 'secret://studio-prod/db-token')
   assert.throws(() => projectInput({ ...values, environment: '../other' }))
 })
+
+test('Deployment health path stays on the approved HTTPS origin', () => {
+  const values = {
+    name: 'web',
+    repo: 'https://git.example.test/team/web',
+    repo_id: '12',
+    variables: '',
+    port: '8080',
+    publish: '18080',
+    health: 'https://app.example.org/ready',
+  }
+  assert.equal(projectInput(values).health_path, '/ready')
+  for (const health of [
+    'http://app.example.org/ready',
+    'https://app.example.org/../admin',
+    'https://app.example.org/ready?token=x',
+    'https://user@app.example.org/ready',
+  ])
+    assert.throws(() => projectInput({ ...values, health }))
+})

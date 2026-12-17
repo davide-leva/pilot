@@ -12,6 +12,7 @@ import (
 
 // Policy is supplied by Pilot, independently of the repository.
 type Policy struct {
+	HealthPath                                          string `json:"health_path,omitempty"`
 	Environment                                         string `json:"environment,omitempty"`
 	Name, Host, Stack, Workflow, Branch, Image, Service string
 	Secrets                                             map[string]string
@@ -20,6 +21,12 @@ type Policy struct {
 	Monitor, Healthcheck, Rollback                      bool
 }
 
+func (p Policy) ProbePath() string {
+	if p.HealthPath == "" {
+		return "/api/health"
+	}
+	return p.HealthPath
+}
 func (p Policy) Directory() string {
 	if p.Environment == "" {
 		return ".pilot/"
@@ -109,7 +116,7 @@ func (p Policy) Check(config, stack []byte) string {
 	if (m.Deploy.Healthcheck != nil) != p.Healthcheck || (m.Deploy.Rollback != nil) != p.Rollback || p.Rollback && (!m.Deploy.Rollback.Enabled || !m.Deploy.Rollback.OnFailure) {
 		return "Le regole di verifica o ripristino non sono autorizzate."
 	}
-	if h := m.Deploy.Healthcheck; h != nil && (p.Domain == "" || h.URL != "https://"+p.Domain+"/api/health" || h.Timeout != "60s" || h.Retries != 5) {
+	if h := m.Deploy.Healthcheck; h != nil && (p.Domain == "" || h.URL != "https://"+p.Domain+p.ProbePath() || h.Timeout != "60s" || h.Retries != 5) {
 		return "Controllo di salute non autorizzato."
 	}
 	var c compose
@@ -163,7 +170,7 @@ func (p Policy) CheckResources(proxy, monitor []byte) string {
 			URL      string
 			Interval string
 		}
-		if !decode(monitor, &m) || m.URL != "https://"+p.Domain+"/api/health" || m.Interval != "60s" {
+		if !decode(monitor, &m) || m.URL != "https://"+p.Domain+p.ProbePath() || m.Interval != "60s" {
 			return "Controllo di monitoraggio non autorizzato."
 		}
 	}
@@ -215,7 +222,7 @@ func (p Policy) Files() map[string]string {
 	if p.Domain != "" {
 		resources := object{"proxy": "proxy.yml"}
 		root["resources"] = resources
-		url := "https://" + p.Domain + "/api/health"
+		url := "https://" + p.Domain + p.ProbePath()
 		if p.Healthcheck {
 			deploy["healthcheck"] = object{"url": url, "timeout": "60s", "retries": 5}
 		}

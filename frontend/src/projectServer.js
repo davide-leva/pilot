@@ -68,8 +68,17 @@ export function projectInput(values) {
     )
   if (values.health) {
     const health = new URL(values.health)
-    if (health.href !== 'https://' + health.hostname + '/api/health')
-      throw Error('Usa il percorso HTTPS /api/health sul dominio del progetto.')
+    if (
+      health.href !== 'https://' + health.hostname + health.pathname ||
+      !/^\/[a-zA-Z0-9_./-]{0,255}$/.test(health.pathname) ||
+      health.pathname.includes('//') ||
+      health.pathname.includes('/.') ||
+      values.health.includes('/.')
+    )
+      throw Error(
+        'Usa un percorso HTTPS sul dominio del progetto, senza credenziali, query o frammenti.',
+      )
+    if (health.pathname !== '/api/health') input.health_path = health.pathname
     Object.assign(input, {
       domain: health.hostname,
       provider: 'npm',

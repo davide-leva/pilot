@@ -125,7 +125,7 @@ func (x executor) recoverRelease(ctx context.Context, id string, c projects.Conn
 			return "manual", "Compose ripristinato. Controlla le risorse del provider."
 		}
 	}
-	if !r.healthy(ctx, c.Domain) {
+	if !r.healthy(ctx, c.Domain, c.ProbePath()) {
 		return "manual", "La release precedente non supera il controllo di salute."
 	}
 	if _, err = x.db.ExecContext(ctx, "UPDATE deployments SET restored_id=$2 WHERE id=$1", id, oldID); err != nil {

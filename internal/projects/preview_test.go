@@ -100,3 +100,17 @@ func TestTargetDirectory(t *testing.T) {
 		t.Fatal("invalid environment")
 	}
 }
+
+func TestHealthPath(t *testing.T) {
+	c := Configuration{Policy: Policy{Name: "web", Domain: "web.example.org", Provider: "npm", Healthcheck: true, Monitor: true, Port: 8080, Publish: 18080, HealthPath: "/ready"}}
+	files := c.Files()
+	if !c.validResources() || !strings.Contains(files["monitoring.yml"], "https://web.example.org/ready") || !strings.Contains(files["pilot.yml"], "https://web.example.org/ready") {
+		t.Fatal(files)
+	}
+	for _, p := range []string{"//host", "/a/../b", "/secret?token=x", "https://other"} {
+		c.HealthPath = p
+		if c.validResources() {
+			t.Fatal(p)
+		}
+	}
+}

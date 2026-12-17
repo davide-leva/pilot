@@ -121,15 +121,15 @@ func (x executor) reconcileRelease(ctx context.Context, c projects.Connector, p 
 	if !c.Healthcheck && !c.Monitor {
 		return r, true
 	}
-	if !r.healthy(ctx, c.Domain) {
+	if !r.healthy(ctx, c.Domain, c.ProbePath()) {
 		return r, false
 	}
 	if c.Monitor {
-		_, err = x.db.ExecContext(ctx, `INSERT INTO release_checks(service_id,domain,upstream,healthy) VALUES($1,$2,$3,true) ON CONFLICT(service_id) DO UPDATE SET checked_at=now(),probed_at=NULL,healthy=true,domain=excluded.domain,upstream=excluded.upstream`, r.service, c.Domain, r.upstream)
+		_, err = x.db.ExecContext(ctx, `INSERT INTO release_checks(service_id,domain,upstream,healthy,health_path) VALUES($1,$2,$3,true,$4) ON CONFLICT(service_id) DO UPDATE SET checked_at=now(),probed_at=NULL,healthy=true,domain=excluded.domain,upstream=excluded.upstream,health_path=excluded.health_path`, r.service, c.Domain, r.upstream, c.ProbePath())
 	}
 	return r, err == nil
 }
-func (r releaseResources) healthy(ctx context.Context, domain string) bool {
+func (r releaseResources) healthy(ctx context.Context, domain, path string) bool {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	if len(r.adapters) == 0 {
@@ -143,7 +143,7 @@ func (r releaseResources) healthy(ctx context.Context, domain string) bool {
 			case <-time.After(2 * time.Second):
 			}
 		}
-		if r.adapters[len(r.adapters)-1].ReleaseHealth(ctx, domain) {
+		if r.adapters[len(r.adapters)-1].ReleaseHealth(ctx, domain, path) {
 			return true
 		}
 	}
@@ -159,14 +159,14 @@ func (x executor) checkServices(ctx context.Context) {
 		case <-tick.C:
 		}
 		var id int64
-		var domain string
+		var domain, path string
 		var started time.Time
-		err := x.db.QueryRowContext(ctx, `UPDATE release_checks SET checked_at=now() WHERE service_id=(SELECT s.id FROM release_checks r JOIN services s ON s.id=r.service_id AND s.domain=r.domain AND s.upstream=r.upstream WHERE checked_at<=now()-interval '60 seconds' AND coalesce(s.maintenance_until,now())<=now() ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING service_id,domain,checked_at`).Scan(&id, &domain, &started)
+		err := x.db.QueryRowContext(ctx, `UPDATE release_checks SET checked_at=now() WHERE service_id=(SELECT s.id FROM release_checks r JOIN services s ON s.id=r.service_id AND s.domain=r.domain AND s.upstream=r.upstream WHERE checked_at<=now()-interval '60 seconds' AND coalesce(s.maintenance_until,now())<=now() ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING service_id,domain,checked_at,health_path`).Scan(&id, &domain, &started, &path)
 		if err != nil {
 			continue
 		}
 		a, _, _, err := x.adapter(ctx, "npm")
-		ok := err == nil && a.ReleaseHealth(ctx, domain)
+		ok := err == nil && a.ReleaseHealth(ctx, domain, path)
 		x.db.ExecContext(ctx, "UPDATE release_checks SET healthy=$1,probed_at=$4 WHERE service_id=$2 AND domain=$3 AND checked_at=$4", ok, id, domain, started)
 	}
 }
