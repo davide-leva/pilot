@@ -21,7 +21,7 @@ func (o observer) mcpRoutes(r chi.Router, c *mcpConfig) {
 	r.Get("/.well-known/oauth-protected-resource/mcp", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		scopes := []string{}
-		for _, tool := range readTools {
+		for _, tool := range allTools() {
 			scopes = append(scopes, tool.scope)
 		}
 		json.NewEncoder(w).Encode(object{"resource": c.origin + "/mcp", "authorization_servers": []string{c.issuer}, "scopes_supported": scopes, "bearer_methods_supported": []string{"header"}})
@@ -105,7 +105,7 @@ func (o observer) mcpRoutes(r chi.Router, c *mcpConfig) {
 		case "tools/list":
 			list := []object{}
 			for _, t := range p.tools() {
-				list = append(list, object{"name": t.name, "description": t.description, "inputSchema": t.schema(), "annotations": object{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}})
+				list = append(list, object{"name": t.name, "description": t.description, "inputSchema": t.schema(), "annotations": object{"readOnlyHint": !strings.HasSuffix(t.name, "_plan"), "destructiveHint": false, "openWorldHint": false}})
 			}
 			result = object{"tools": list}
 		case "tools/call":

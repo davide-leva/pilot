@@ -109,6 +109,10 @@ func allowed(ctx context.Context, tx *sql.Tx, user int64) error {
 	return nil
 }
 
+type Origin struct {
+	Client, Conversation, Grant string
+}
+
 type Plan struct {
 	ID      string                `json:"id"`
 	Version string                `json:"version"`
@@ -121,6 +125,9 @@ func (e *Engine) Prepare(ctx context.Context, user, host int64, action string) (
 	return e.PrepareTarget(ctx, user, host, action, Target{})
 }
 func (e *Engine) PrepareTarget(ctx context.Context, user, host int64, action string, target Target) (Plan, error) {
+	return e.Propose(ctx, user, host, action, target, Origin{})
+}
+func (e *Engine) Propose(ctx context.Context, user, host int64, action string, target Target, origin Origin) (Plan, error) {
 	var p Plan
 	if action == CheckHost && target != (Target{}) || action != CheckHost && (!inventory.DockerAction(action) || (target.Container == "") == (target.Stack == "")) {
 		return p, ErrForbidden
@@ -153,7 +160,7 @@ func (e *Engine) PrepareTarget(ctx context.Context, user, host int64, action str
 	p.ID = rand.Text()
 	p.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%d:%s", p.ID, action, host, base))))
 	p.State = "planned"
-	_, err = tx.ExecContext(ctx, "INSERT INTO operations(id,owner_id,host_id,action,version,baseline) VALUES($1,$2,$3,$4,$5,$6)", p.ID, user, host, action, p.Version, base)
+	_, err = tx.ExecContext(ctx, "INSERT INTO operations(id,owner_id,host_id,action,version,baseline,proposed_by,conversation_id,grant_id) VALUES($1,$2,$3,$4,$5,$6,$7,nullif($8,'')::uuid,$9)", p.ID, user, host, action, p.Version, base, origin.Client, origin.Conversation, origin.Grant)
 	if err != nil {
 		return p, err
 	}
@@ -270,7 +277,8 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 func (e *Engine) List(ctx context.Context, user int64) (json.RawMessage, error) {
 	var data json.RawMessage
 	err := e.db.QueryRowContext(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (
- SELECT o.id,o.action,o.baseline->'docker' AS docker,o.results,o.dispatched_at,o.version,o.state,o.created_at,o.expires_at,o.confirmed_at,o.progress,o.message,o.attempt,o.job_id,o.host_id,o.verified_at,
+ SELECT o.id,o.action,o.proposed_by,
+ (SELECT json_agg(c) FROM operation_checks c WHERE c.id=o.id) checks,o.baseline->'docker' AS docker,o.results,o.dispatched_at,o.version,o.state,o.created_at,o.expires_at,o.confirmed_at,o.progress,o.message,o.attempt,o.job_id,o.host_id,o.verified_at,
  o.baseline->>'hostname' hostname,o.baseline->>'address' address,o.baseline->>'version' agent_version,
  jsonb_array_length(o.baseline->'interfaces') interfaces,
  (SELECT json_agg(ev ORDER BY ev.id) FROM operation_events ev WHERE ev.operation_id=o.id) events

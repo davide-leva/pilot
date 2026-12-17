@@ -45,7 +45,7 @@ type api struct {
 
 func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, vault *secrets.Vault) http.Handler {
 	a := api{db, make(chan struct{}, 2)}
-	o := observer{api: a, vault: vault}
+	o := observer{api: a, vault: vault, engine: engine}
 	if hub != nil {
 		o.archive = hub.LogsBroker
 	}
@@ -194,7 +194,7 @@ func (a api) session(w http.ResponseWriter, r *http.Request) {
 			provider = "Risposte guidate"
 		}
 	}
-	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry, "assistant": provider})
+	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry, "assistant": provider, "copilot": provider != "" && copilotEnabled()})
 }
 
 func (a api) authorized(next http.HandlerFunc) http.HandlerFunc {

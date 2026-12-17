@@ -97,6 +97,7 @@ services:
         condition: service_healthy
     environment:
       LAB_READER: ${LAB_READER:-}
+      PILOT_AI_MODE: ${PILOT_AI_MODE:-copilot}
       PILOT_AI_ENABLED: ${PILOT_AI_ENABLED:-1}
       PILOT_AI_PROVIDER: ${PILOT_AI_PROVIDER:-guided}
       PILOT_AI_MODEL: ${PILOT_AI_MODEL:-}

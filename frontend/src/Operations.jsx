@@ -165,6 +165,35 @@ export function Operations({ initialHost, planId }) {
               {p.attempt > 0 &&
                 ' · Tentativo ' + p.attempt + (p.docker ? '' : '/3')}
             </p>
+            {p.proposed_by && (
+              <p>
+                Proposto da{' '}
+                {p.proposed_by === 'chat' ? 'Copilot' : p.proposed_by} ·
+                Ripristino manuale
+              </p>
+            )}
+            {p.state === 'completed' &&
+              ['docker.start', 'docker.restart'].includes(p.action) &&
+              (p.checks?.length ? (
+                p.checks.map((c) => (
+                  <Alert
+                    key={c.service_id}
+                    title={c.name}
+                    tone={c.status === 'up' ? 'success' : 'warning'}
+                  >
+                    {c.status === 'up'
+                      ? 'Servizio raggiungibile dopo il job.'
+                      : ['down', 'error'].includes(c.status)
+                        ? 'Job completato, servizio irraggiungibile. Controlla i log e la destinazione del proxy.'
+                        : 'Job completato. In attesa di una verifica HTTP aggiornata.'}
+                  </Alert>
+                ))
+              ) : (
+                <p>
+                  Stato Docker verificato. Nessun servizio associato per la
+                  verifica HTTP.
+                </p>
+              ))}
             {p.docker?.update && (
               <div>
                 <p>

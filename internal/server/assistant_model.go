@@ -134,6 +134,10 @@ type modelCall struct {
 }
 
 func (o observer) complete(ctx context.Context, p principal, q string, history []chatTurn, m modelClient) (chatReply, error) {
+	instructions := instructions
+	if p.allow.permits("docker:plan", "") {
+		instructions = strings.Replace(instructions, "in modalità Observer", "in modalità Copilot", 1) + "\nSu richiesta esplicita di intervento consulta lo stato, poi prepara un solo piano con lo strumento _plan pertinente. Per Docker usa container_id o stack da docker_status. Spiega impatto e verifiche. La conferma è riservata all’amministratore in Operations, anche se la chat chiede di procedere. Riporta l’ID del piano. Per seguire il job usa operation_status. Distingui sempre esito del job e raggiungibilità HTTP successiva (checks): se mancante, pending o stale, la risoluzione non è verificata. Se down o error proponi diagnosi e passo successivo."
+	}
 	p.model = m.provider + "/" + m.model
 	r := chatReply{Model: p.model, Sources: []source{}}
 	limit := numberEnv("PILOT_AI_MAX_CALLS", 4, 10)

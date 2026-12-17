@@ -68,7 +68,13 @@ func (o observer) chatRoutes(r chi.Router) {
 				fail(w, 403, "Accesso riservato all’amministratore.")
 				return
 			}
-			fn(w, r, principal{user: user, client: "chat", allow: adminGrants(), model: "guided"})
+			g := adminGrants()
+			if copilotEnabled() && o.engine != nil {
+				for _, t := range planTools {
+					g[t.scope] = []string{"*"}
+				}
+			}
+			fn(w, r, principal{user: user, client: "chat", allow: g, model: "guided"})
 		})
 	}
 	r.Get("/assistant/conversations", protect(func(w http.ResponseWriter, r *http.Request, p principal) {
@@ -160,6 +166,16 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 	r := chatReply{Model: "guided", Sources: []source{}}
 	if provider := os.Getenv("PILOT_AI_PROVIDER"); provider != "" && provider != "guided" {
 		return o.modelReply(ctx, p, q, history, provider)
+	}
+	if f := strings.Fields(q); len(f) == 4 && f[0] == "/stack" && p.allow.permits("docker:plan", f[1]) {
+		args, _ := json.Marshal(object{"resource": f[1], "action": "docker." + f[2], "container": "", "stack": f[3]})
+		obs, err := o.read(ctx, p, "stack_plan", args)
+		if err != nil {
+			return r, err
+		}
+		r.cite(obs)
+		r.Answer = fmt.Sprintf("Ho preparato il piano **%s** per lo stack **%s**. Controlla i container e le possibili interruzioni in Operations prima di confermare. Nessun comando è stato inviato.", obs.Items[0]["resource"], f[3])
+		return r, nil
 	}
 	obs, err := o.guidedRead(ctx, p, q)
 	if err != nil {

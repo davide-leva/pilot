@@ -49,6 +49,13 @@ func (a api) operations(r chi.Router, e *operations.Engine) {
 					fail(w, 400, "Versione richiesta")
 					return
 				}
+				if path == "/operations/{id}/confirm" {
+					var client, grant, host string
+					if a.db.QueryRowContext(ctx, "SELECT proposed_by,grant_id,host_id::text FROM operations WHERE id=$1 AND owner_id=$2", chi.URLParam(r, "id"), user).Scan(&client, &grant, &host) != nil || !proposalAllowed(client, grant, "docker:plan", host) {
+						fail(w, 403, "Delega revocata")
+						return
+					}
+				}
 				p, err = e.Decide(ctx, user, chi.URLParam(r, "id"), body.Version, path == "/operations/{id}/cancel")
 			}
 			switch {

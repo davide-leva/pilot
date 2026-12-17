@@ -35,6 +35,7 @@ import './assistant.css'
 
 const mode = demo ? __ASSISTANT__ : 'server'
 const sourceName = {
+  stack_plan: 'Rivedi il piano in Operations',
   host_status: 'Host',
   network_status: 'Rete',
   docker_status: 'Docker',
@@ -151,6 +152,7 @@ export function Assistant({ inspect }) {
     [input, type] = useState(''),
     [busy, wait] = useState(false),
     [stats, update] = useState([])
+  const [copilot, setCopilot] = useState(false)
   const [provider, configure] = useState(''),
     [threads, remember] = useState([]),
     [current, choose] = useState(''),
@@ -160,7 +162,10 @@ export function Assistant({ inspect }) {
     let mounted = true
     session()
       .then((s) => {
-        if (mounted) configure(s.assistant || '')
+        if (mounted) {
+          configure(s.assistant || '')
+          setCopilot(s.copilot)
+        }
       })
       .catch(() => {})
     return () => {
@@ -357,7 +362,7 @@ export function Assistant({ inspect }) {
                   ? 'Demo locale · Risposte guidate'
                   : mode === 'local'
                     ? 'Ollama locale · Dati di prova'
-                    : provider + ' · Solo lettura'}
+                    : provider + (copilot ? ' · Copilot' : ' · Solo lettura')}
               </DialogDescription>
             </div>
             <Button
@@ -481,7 +486,9 @@ export function Assistant({ inspect }) {
               </Button>
             </div>
             <small>
-              Non inserire credenziali. La chat non applica modifiche.
+              {copilot
+                ? 'Non inserire credenziali. Conferma i piani in Operations.'
+                : 'Non inserire credenziali. La chat non applica modifiche.'}
             </small>
           </form>
         </DialogContent>

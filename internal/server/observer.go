@@ -12,6 +12,7 @@ import (
 
 	"pilot/internal/catalog"
 	"pilot/internal/logs"
+	"pilot/internal/operations"
 	"pilot/internal/secrets"
 )
 
@@ -22,9 +23,11 @@ type principal struct {
 	user                        int64
 	client, conversation, model string
 	allow                       grants
+	grant                       string
 }
 type observer struct {
 	api
+	engine  *operations.Engine
 	archive *logs.Broker
 	vault   *secrets.Vault
 }
@@ -46,14 +49,15 @@ var readTools = []readTool{
  (SELECT jsonb_agg(jsonb_build_object('name',i->'name','up',i->'link_up','addresses',i->'addrs')) FROM jsonb_array_elements(nullif(s.metrics#>'{network,interfaces}','null')) i) interfaces,
  s.metrics#>'{network,listeners_available}' listeners_available,(SELECT jsonb_agg(jsonb_build_object('port',l->'port','protocol',l->'protocol')) FROM jsonb_array_elements(nullif(s.metrics#>'{network,listeners}','null')) l) listeners` + latest},
 	{"docker_status", "docker:read", "Stato, immagine e aggiornamenti dei container per ID host.", "#/docker", `SELECT h.id::text resource,h.hostname name,d.collected_at observed_at,NOT coalesce(d.available AND d.collected_at>now()-interval '30 seconds' AND ` + online + `,false) stale,
- c->'names'->>0 container,c->>'state' state,c->>'image' image,c->'labels'->>'com.docker.compose.project' stack,c->>'network_mode' network_mode,c->'image_update'->'available' update_available,c->'image_update'->'checked_at' update_checked_at,c->'image_update'->'stale' update_stale
+ c->>'id' container_id,c->'names'->>0 container,c->>'state' state,c->>'image' image,c->'labels'->>'com.docker.compose.project' stack,c->>'network_mode' network_mode,c->'image_update'->'available' update_available,c->'image_update'->'checked_at' update_checked_at,c->'image_update'->'stale' update_stale
  FROM hosts h JOIN agents a ON a.host_id=h.id JOIN docker_environments d ON d.host_id=h.id LEFT JOIN LATERAL jsonb_array_elements(nullif(d.containers,'null')) c ON true`},
 	{"service_diagnose", "services:read", "Stato HTTP e manutenzione per ID servizio.", "#/services", `SELECT s.id::text resource,s.name,s.domain,s.tls,s.maintenance_until,m.sampled_at observed_at,coalesce(m.sampled_at<now()-interval '30 seconds',true) stale,coalesce(m.status,'unknown') status,m.response_ms FROM services s LEFT JOIN LATERAL (SELECT * FROM monitor_samples WHERE service_id=s.id ORDER BY sampled_at DESC LIMIT 1)m ON true`},
 	{"dns_status", "dns:read", "Verifica record DNS e differenze rispetto ai valori gestiti per dominio.", "#/resources/records", `SELECT item->>'name' resource,item->>'record_type' record_type,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale,(b.desired->>'value'=item->>'value') aligned FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'records') item LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind='records' AND b.resource=item->>'key' WHERE p.kind='cloudflare'`},
 	{"proxy_status", "proxy:read", "Verifica proxy, TLS e corrispondenza della destinazione per dominio.", "#/resources/routes", `SELECT item->>'domain' resource,item->'enabled' enabled,item->'tls' tls,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale,(item->>'upstream'=coalesce(s.upstream,b.desired->>'upstream')) aligned FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'routes') item LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind='routes' AND b.resource=item->>'key' LEFT JOIN services s ON s.id=b.service_id WHERE p.kind='npm'`},
 	{"certificate_status", "certs:read", "Scadenze dei certificati per dominio.", "#/resources/certs", `SELECT c->>'domain' resource,c->>'expires_at' expires_at,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'certs') c WHERE p.kind='npm'`},
 	{"project_status", "projects:read", "Build, ultima release sana e variabili mancanti per nome progetto.", "#/deployment/projects", ""},
-	{"operation_status", "operations:read", "Piani e job dell’utente per ID operazione.", "#/operations", `SELECT id resource,action,state,progress,created_at,verified_at,now() observed_at,false stale FROM operations WHERE owner_id=$3`},
+	{"operation_status", "operations:read", "Piani e job dell’utente per ID operazione.", "#/operations", `SELECT id resource,action,state,progress,job_id,created_at,verified_at,now() observed_at,false stale,
+ (SELECT json_agg(c) FROM operation_checks c WHERE c.id=operations.id AND ($4::jsonb ? '*' OR $4::jsonb ? c.service_id)) checks FROM operations WHERE owner_id=$3`},
 	{"logs_search", "logs:read", "Eventi dell’host nelle ultime 24 ore, senza testo grezzo. Richiede ID host.", "#/logs", ""},
 }
 
@@ -63,7 +67,7 @@ func (g grants) permits(scope, key string) bool {
 }
 func (p principal) tools() []readTool {
 	var out []readTool
-	for _, t := range readTools {
+	for _, t := range allTools() {
 		if p.allow.permits(t.scope, "") {
 			out = append(out, t)
 		}
@@ -71,6 +75,9 @@ func (p principal) tools() []readTool {
 	return out
 }
 func (t readTool) schema() map[string]any {
+	if t.name == "stack_plan" {
+		return stackSchema()
+	}
 	props := object{"resource": object{"type": "string", "description": "ID o nome indicato nella descrizione. Stringa vuota per elencare le risorse autorizzate."}}
 	required := []string{"resource"}
 	if t.name == "logs_search" {
@@ -93,7 +100,7 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		}
 	}
 	var params map[string]any
-	if json.Unmarshal(args, &params) != nil || (name != "logs_search" && len(params) != 1) {
+	if json.Unmarshal(args, &params) != nil || (name != "logs_search" && name != "stack_plan" && len(params) != 1) {
 		return result, badRead
 	}
 	key, ok := params["resource"].(string)
@@ -125,6 +132,8 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	}
 	result = observation{Tool: name, Link: t.link, Read: time.Now().UTC(), Items: []map[string]any{}}
 	switch name {
+	case "stack_plan":
+		return o.stackPlan(ctx, p, key, params, result)
 	case "project_status":
 		err = o.projectFacts(ctx, p, key, &result)
 	case "logs_search":
@@ -138,7 +147,8 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		ids, _ := json.Marshal(p.allow[t.scope])
 		arguments := []any{key, ids}
 		if name == "operation_status" {
-			arguments = append(arguments, p.user)
+			services, _ := json.Marshal(p.allow["services:read"])
+			arguments = append(arguments, p.user, services)
 		}
 		q := `SELECT coalesce(json_agg(r),'[]') FROM (SELECT * FROM (` + t.query + `) f WHERE ($1='' OR resource=$1) AND ($2::jsonb ? '*' OR $2::jsonb ? resource) ORDER BY observed_at DESC NULLS LAST,resource LIMIT 31)r`
 		if e := o.db.QueryRowContext(ctx, q, arguments...).Scan(&raw); e != nil || json.Unmarshal(raw, &result.Items) != nil {

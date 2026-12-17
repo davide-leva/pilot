@@ -66,7 +66,7 @@ func mcpSettings() *mcpConfig {
 			}
 		}
 		for scope, ids := range d.Resources {
-			if adminGrants()[scope] == nil || len(ids) == 0 {
+			if !knownScope(scope) || len(ids) == 0 {
 				return nil
 			}
 			for _, key := range ids {
@@ -147,6 +147,7 @@ func (c *mcpConfig) identity(o observer, r *http.Request) (principal, int) {
 			return p, 403
 		}
 		p.client = "mcp/" + d.Client
+		p.grant = grantID(d)
 		p.allow = grants{}
 		for _, scope := range strings.Fields(claims.Scope) {
 			if ids := d.Resources[scope]; len(ids) > 0 {
