@@ -254,3 +254,47 @@ Con `make lab` il servizio `runtime` avvia Docker in un container **privilegiato
 Per un agent esterno servono Docker CLI, il plugin Compose v2 con supporto per `--wait` e l’accesso al socket locale. Per registri privati predisporre l’autenticazione di lettura sul nodo. Il token del connettore resta sul server. L’ambiente del container è accessibile agli amministratori Docker. Le scritture DNS e proxy restano riservate al lab e richiedono risorse gestite già associate, incluso un certificato locale valido. Fuori dal lab è disponibile il deploy Compose senza risorse di ingresso.
 
 Per una migrazione irreversibile impostare `deploy.irreversible: true` nel manifest della release. In caso di errore Pilot richiede un intervento manuale. Un ripristino automatico riguarda l’immagine, le versioni dei secret ancora disponibili e i campi gestiti modificati dalla singola esecuzione. Dati e volumi restano invariati.
+
+## Assistente e MCP Observer
+
+Nel [laboratorio](http://127.0.0.1:8190/#/dashboard) aprire **AI** nell’intestazione. La modalità guidata usa i dati reali di Pilot senza chiamare modelli esterni. Provare «Qual è l’ultima release sana di Studio?» e «Quali host sono online?». Il selettore riapre una conversazione salvata. Ogni fonte riporta la data dei dati e segnala risultati mancanti, parziali o obsoleti.
+
+Le due funzioni sono indipendenti e disabilitate per impostazione iniziale nell’installazione ordinaria. Configurare il servizio server e ricrearlo dopo le modifiche. Il primo profilo disponibile è l’amministratore Pilot. Gli strumenti sono in sola lettura. Le operazioni e l’accesso speciale alla console appartengono a B15.
+
+### Chat
+
+Impostare `PILOT_AI_ENABLED=1` e scegliere `PILOT_AI_PROVIDER`.
+
+- `guided` usa le risposte locali predefinite, senza modello.
+- `ollama` richiede `PILOT_AI_MODEL` e un indirizzo `PILOT_OLLAMA_URL` raggiungibile **dal server**, per esempio `http://ollama:11434` su una rete Docker privata. Pilot verifica le capacità del modello. Senza supporto per gli strumenti, il modello può spiegare la lettura scelta da Pilot.
+- `openai` richiede `PILOT_AI_MODEL` compatibile con Responses e function calling. Creare la chiave nel vault con il riferimento riservato `secret://assistant/openai`. Pilot usa l’endpoint ufficiale con `store=false`. Scegliendo questo provider si autorizza l’invio della domanda, di un massimo di tre scambi precedenti e dei risultati filtrati al servizio esterno. Non avviene alcun passaggio automatico da Ollama a OpenAI.
+
+Il limite predefinito per domanda è di 40 secondi e quattro letture, configurabili con `PILOT_AI_TIMEOUT_SECONDS` e `PILOT_AI_MAX_CALLS`. Per contenere i consumi, `PILOT_AI_INPUT_BYTES` limita a 100000 byte il totale dei corpi inviati al provider e `PILOT_AI_OUTPUT_TOKENS` limita a 1000 i token generati per chiamata. Per limitare il costo stimato di ogni domanda OpenAI impostare `PILOT_AI_MAX_CENTS` e i prezzi del modello in centesimi per milione di token `PILOT_AI_INPUT_CENTS_PER_MILLION` e `PILOT_AI_OUTPUT_CENTS_PER_MILLION`. Usare interi positivi, arrotondando i prezzi per eccesso. Prima di ogni chiamata Pilot stima un token per byte più 1024 token di margine e riserva tutta l’uscita massima. Il conteggio effettivo dipende dal provider. Impostare anche i limiti di spesa presso il provider.
+
+La chat conserva domande, risposte e riferimenti in PostgreSQL. `PILOT_AI_RETENTION_DAYS` indica i giorni di inattività prima della scadenza, 30 per impostazione iniziale. La pulizia è oraria. Il filtro riconosce le forme comuni di credenziali, ma non può identificarle tutte. Evitare di incollare dati riservati. L’audit separato conserva metadati delle chiamate agli strumenti.
+
+### MCP con accesso delegato
+
+Pilot agisce come resource server OAuth. Serve un authorization server esterno che gestisca autenticazione, consenso e rilascio dei token di accesso. Esporre Pilot dietro HTTPS, conservare l’header Host originale e limitare l’accesso diretto alla porta HTTP interna. Esempio di configurazione per un singolo client in `.env`:
+
+```dotenv
+PILOT_MCP_ENABLED=1
+PILOT_MCP_ORIGIN=https://pilot.example.org
+PILOT_MCP_ISSUER=https://identity.example.org
+PILOT_MCP_PUBLIC_KEY=<chiave pubblica RSA SPKI in DER codificata in base64>
+PILOT_MCP_CLIENTS='[{"client_id":"diagnosi","sub":"utente-123","username":"admin","resources":{"hosts:read":["1"],"services:read":["4"],"projects:read":["studio"]}}]'
+```
+
+Per ottenere il valore della **chiave pubblica** da un file PEM usare `openssl pkey -pubin -in issuer-public.pem -outform DER | openssl base64 -A`. La chiave privata rimane presso l’emittente. Per ruotare la chiave o revocare una delega aggiornare la configurazione e ricreare il servizio server. Usare token di breve durata. La verifica è locale con una chiave pubblica fissa, senza introspezione o aggiornamento JWKS.
+
+Il client usa `https://pilot.example.org/mcp` con Streamable HTTP, POST JSON-RPC e risposte JSON. Versioni supportate `2025-11-25` e `2025-06-18`. I metadati sono in `/.well-known/oauth-protected-resource/mcp`. Il token Bearer deve essere un JWT di accesso con `typ=at+jwt`, firma RS256, chiave di almeno 2048 bit, `iss`, `aud` contenente l’URL completo di /mcp, `sub`, `client_id`, `iat`, `exp` e `scope` separati da spazi. Se presente, Pilot verifica anche `nbf`. I client browser devono avere la stessa origine.
+
+| Ambito delegato | Risorse ammesse |
+| --- | --- |
+| `hosts:read`, `network:read`, `docker:read`, `logs:read` | ID host |
+| `services:read` | ID servizio |
+| `dns:read`, `certs:read`, `proxy:read` | Dominio esatto |
+| `projects:read` | Nome progetto |
+| `operations:read` | ID operazione dell’utente |
+
+Ogni elenco contiene stringhe. Usare `"*"` solo per delegare tutte le risorse dell’ambito. Con `tools/list` il client vede l’intersezione tra delega e token. Per `tools/call` usare per esempio `{"name":"host_status","arguments":{"resource":"1"}}`. Una stringa vuota elenca le risorse autorizzate, con un massimo di 30 risultati e 16 kB di dati. `logs_search` richiede un ID host, `minutes` da 1 a 1440 e `limit` da 1 a 30. Usa l’archivio VictoriaLogs e restituisce orari, gravità e categorie degli eventi, senza messaggi grezzi.

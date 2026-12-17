@@ -24,8 +24,36 @@ type modelClient struct {
 	key                       []byte
 	client                    *http.Client
 	remaining                 int
+	budget                    *costBudget
 }
 
+// Prices are cents per million tokens. Reserve a pessimistic estimate for
+// each round before sending it, including previous messages and tool output.
+type costBudget struct{ remaining, inputRate, outputRate int64 }
+
+func configuredBudget() (*costBudget, error) {
+	if os.Getenv("PILOT_AI_MAX_CENTS") == "" {
+		return nil, nil
+	}
+	cents := numberEnv("PILOT_AI_MAX_CENTS", 0, 1000000)
+	input := numberEnv("PILOT_AI_INPUT_CENTS_PER_MILLION", 0, 100000000)
+	output := numberEnv("PILOT_AI_OUTPUT_CENTS_PER_MILLION", 0, 100000000)
+	if cents == 0 || input == 0 || output == 0 {
+		return nil, modelLimit
+	}
+	return &costBudget{int64(cents) * 1000000, int64(input), int64(output)}, nil
+}
+func (b *costBudget) reserve(size, tokens int) error {
+	if b == nil {
+		return nil
+	}
+	cost := int64(size+1024)*b.inputRate + int64(tokens)*b.outputRate
+	if cost > b.remaining {
+		return modelLimit
+	}
+	b.remaining -= cost
+	return nil
+}
 func (m *modelClient) post(ctx context.Context, path string, in object, out any) error {
 	data, err := json.Marshal(in)
 	if err != nil {
@@ -34,6 +62,12 @@ func (m *modelClient) post(ctx context.Context, path string, in object, out any)
 	m.remaining -= len(data)
 	if m.remaining < 0 {
 		return modelLimit
+	}
+	if m.provider == "openai" {
+		tokens, _ := in["max_output_tokens"].(int)
+		if err := m.budget.reserve(len(data), tokens); err != nil {
+			return err
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", m.endpoint+path, bytes.NewReader(data))
 	if err != nil {
@@ -63,6 +97,11 @@ func (o observer) modelReply(ctx context.Context, p principal, q string, history
 		if o.vault == nil {
 			return chatReply{}, modelFailed
 		}
+		budget, e := configuredBudget()
+		if e != nil {
+			return chatReply{}, e
+		}
+		m.budget = budget
 		m.endpoint = "https://api.openai.com/v1"
 		key, err := o.vault.AssistantKey(ctx)
 		if err != nil {

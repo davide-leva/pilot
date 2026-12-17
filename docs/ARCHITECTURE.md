@@ -215,7 +215,7 @@ Pilot conserva fuori dal repository le autorizzazioni per host, stack, domini, p
 
 ## P4 — AI Agent e MCP Server
 
-**Decisione architetturale.** Pilot Server ospiterà due moduli opzionali e indipendenti. **AI Agent** gestirà la conversazione in AvelStudio e interrogherà il modello scelto per l’istanza. **MCP Server** esporrà le operazioni autorizzate di Pilot a client esterni compatibili, come ChatGPT e Codex. Entrambi useranno lo stesso catalogo di strumenti e gli stessi servizi applicativi. I processi `pilot-agent` sugli host continueranno a eseguire soltanto i comandi tipizzati ricevuti da Pilot Server.
+**Decisione architetturale.** Pilot Server ospita due moduli opzionali e indipendenti. **AI Agent** gestisce la conversazione in AvelStudio e interroga il modello scelto per l’istanza. **MCP Server** espone le letture autorizzate di Pilot a client esterni compatibili, come ChatGPT e Codex. Entrambi usano lo stesso catalogo di strumenti e gli stessi servizi applicativi. I processi `pilot-agent` sugli host continueranno a eseguire soltanto i comandi tipizzati ricevuti da Pilot Server.
 
 ```text
 AvelStudio ── HTTPS /api/assistant/messages ──► AI Agent ◄──► OpenAI oppure Ollama
@@ -249,26 +249,29 @@ Con `npm run demo` la chat non richiede un modello. Per abilitare [Ollama](https
 
 ### AI Agent e conversazioni
 
-Il frontend prevede già il flag di build `PILOT_AI_ENABLED=1`. Il contratto iniziale di `POST /api/assistant/messages` riceve `message` e `history` con la sessione Pilot e restituisce `answer`. Il backend dovrà aggiungere `conversation_id`, riferimenti alle risorse consultate e, quando necessario, `plan_id` o `job_id`. La cronologia inviata dal browser serve solo a contestualizzare la domanda. Identità, permessi, approvazioni e stato delle risorse provengono dal server.
+La sessione espone il provider abilitato con `PILOT_AI_ENABLED=1` sul server. La chat invia `message` e, per proseguire, `conversation_id` a `POST /api/assistant/messages`. Riceve `answer`, `conversation_id`, `model` e `sources`. La cronologia proviene esclusivamente da PostgreSQL. Il server ignora il campo legacy `history`. Una conversazione accetta un solo invio alla volta. Gli identificativi di piani e job sono previsti in B15.
 
 1. Pilot identifica il richiedente e seleziona gli strumenti consentiti per la conversazione.
-2. L’adattatore del modello traduce gli schemi degli strumenti nel formato del provider. Con OpenAI userà la Responses API con [function calling](https://developers.openai.com/api/docs/guides/function-calling). Per Ollama verificherà le capacità del modello configurato. Se il modello non supporta chiamate strutturate, potrà solo spiegare i dati forniti da Pilot.
+2. L’adattatore del modello traduce gli schemi degli strumenti nel formato del provider. Con OpenAI usa la Responses API con [function calling](https://developers.openai.com/api/docs/guides/function-calling). Per Ollama verifica le capacità del modello configurato. Se il modello non supporta chiamate strutturate, può solo spiegare i dati forniti da Pilot.
 3. Il server valida ogni chiamata, controlla i permessi sulla singola risorsa e restituisce al modello solo i campi necessari. Ogni lettura riporta origine e ora del rilevamento. Dati mancanti o obsoleti devono essere segnalati.
 4. L’interfaccia presenta la risposta con collegamenti alle risorse oppure apre un piano da verificare. Per i job lunghi segue gli eventi via SSE e recupera lo stato dal server dopo una disconnessione.
 
-La configurazione per istanza comprende provider, modello, limiti di costo, durata massima della richiesta e numero massimo di chiamate agli strumenti. Al raggiungimento di un limite, Pilot interrompe la conversazione operativa e indica le verifiche incomplete. Se il provider locale è indisponibile, il passaggio a un provider esterno richiede una scelta esplicita.
+La configurazione per istanza comprende provider, modello, limiti di costo stimato e consumo per richiesta, durata massima della richiesta e numero massimo di chiamate agli strumenti. Al raggiungimento di un limite, Pilot interrompe la conversazione operativa e indica le verifiche incomplete. Se il provider locale è indisponibile, il passaggio a un provider esterno richiede una scelta esplicita.
 
 ### Pilot MCP Server
 
 Il modulo espone `/mcp` sul dominio dell’istanza Pilot tramite [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports) su HTTPS. L’endpoint è disabilitato per impostazione iniziale. L’amministratore abilita i client e le risorse accessibili. Il server implementa il profilo di [autorizzazione MCP](https://modelcontextprotocol.io/specification/latest/basic/authorization) come resource server OAuth 2.1. Verifica emittente, destinatario, scadenza e ambiti del token a ogni richiesta. I token ricevuti non vengono inoltrati a Docker, Cloudflare, Nginx Proxy Manager o al modello.
 
-Il primo contratto espone gli [strumenti MCP](https://modelcontextprotocol.io/specification/latest/server/tools). Con `tools/list` il client scopre gli strumenti disponibili per la sua identità. Con `tools/call` invia argomenti strutturati. Pilot valida nuovamente schema, identità, ambiti e accesso alla risorsa anche se il client conosce già il nome dello strumento.
+B14 espone in sola lettura gli strumenti di stato e diagnosi. Gli strumenti con suffisso `_plan` sono previsti in B15. Il [profilo OAuth e i limiti operativi](../README.md#assistente-e-mcp-observer) sono configurati per istanza. Il contratto espone gli [strumenti MCP](https://modelcontextprotocol.io/specification/latest/server/tools). Con `tools/list` il client scopre gli strumenti disponibili per la sua identità. Con `tools/call` invia argomenti strutturati. Pilot valida nuovamente schema, identità, ambiti e accesso alla risorsa anche se il client conosce già il nome dello strumento.
 
 | Strumento proposto | Ambito richiesto | Risultato |
 | --- | --- | --- |
+| `host_status` | `hosts:read` | Stato e metriche essenziali del nodo |
+| `docker_status` | `docker:read` | Container, stack, stato e aggiornamenti |
+| `dns_status`, `proxy_status`, `certificate_status` | `dns:read`, `proxy:read`, `certs:read` | Visibilità e verifica per dominio |
 | `network_status` | `network:read` | Host, interfacce, porte e dipendenze di rete |
 | `service_diagnose` | `services:read` | Stato del servizio e differenze visibili su DNS, TLS e proxy |
-| `logs_search` | `logs:read` | Estratto filtrato per risorsa, intervallo e numero massimo di righe |
+| `logs_search` | `logs:read` | Categorie, gravità e orari degli eventi per host, intervallo e numero massimo di righe |
 | `project_status` | `projects:read` | Build, digest, release e riferimenti mancanti, senza valori dei secret |
 | `proxy_plan`, `dns_plan` | `proxy:plan`, `dns:plan` rispettivamente | Differenze, conflitti, risorse coinvolte e identificativo del piano |
 | `stack_plan`, `deploy_plan` | `docker:plan`, `deploy:plan` rispettivamente | Piano operativo, dipendenze, controlli e ripristino previsto |

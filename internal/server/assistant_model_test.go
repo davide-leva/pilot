@@ -76,3 +76,17 @@ func TestAssistantProviders(t *testing.T) {
 		})
 	}
 }
+
+func TestAssistantCostGuard(t *testing.T) {
+	t.Setenv("PILOT_AI_MAX_CENTS", "1")
+	t.Setenv("PILOT_AI_INPUT_CENTS_PER_MILLION", "100")
+	t.Setenv("PILOT_AI_OUTPUT_CENTS_PER_MILLION", "")
+	if _, err := configuredBudget(); err != modelLimit {
+		t.Fatal("missing rate")
+	}
+	t.Setenv("PILOT_AI_OUTPUT_CENTS_PER_MILLION", "500")
+	budget, err := configuredBudget()
+	if err != nil || budget.reserve(1000, 1000) != nil || budget.reserve(1000, 1000) != modelLimit {
+		t.Fatal("expected second round to exceed budget")
+	}
+}

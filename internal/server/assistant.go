@@ -211,6 +211,23 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 			detail = fmt.Sprintf("%v · %v", item["action"], item["state"])
 		case "service_diagnose":
 			detail = stateLabel(item["status"])
+			for _, check := range []struct{ tool, label string }{{"dns_status", "DNS"}, {"proxy_status", "proxy"}, {"certificate_status", "certificato"}} {
+				switch v := item[check.tool].(type) {
+				case string:
+					if v == "scope_required" {
+						detail += " · manca il permesso per " + check.label
+					}
+				case []map[string]any:
+					for _, fact := range v {
+						if fact["aligned"] == false {
+							detail += " · " + check.label + " da riallineare"
+						}
+						if fact["enabled"] == false {
+							detail += " · proxy disattivato"
+						}
+					}
+				}
+			}
 			if item["status"] == "down" || item["status"] == "error" {
 				detail += ". Controlla il container e la destinazione del proxy."
 			}
@@ -229,6 +246,12 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 	}
 	if len(lines) == 0 {
 		lines = append(lines, "Non ho trovato dati disponibili per questa verifica.")
+	}
+	for _, verb := range []string{"riavvia", "spegni", "arresta", "avvia ", "esegui", "correggi", "ripristina", "console", "risolvi"} {
+		if strings.Contains(strings.ToLower(q), verb) {
+			lines = append(lines, "Sono in modalità Observer. Posso verificare i dati, ma non ho il permesso di eseguire operazioni o aprire una console.")
+			break
+		}
 	}
 	r.Answer = strings.Join(lines, "\n")
 	return r, nil
@@ -250,7 +273,7 @@ func stateLabel(value any) string {
 func (o observer) guidedRead(ctx context.Context, p principal, q string) (observation, error) {
 	text := strings.ToLower(q)
 	name := "host_status"
-	for _, rule := range [][]string{{"project_status", "deploy", "release", "build", "progett", "studio"}, {"certificate_status", "certificat", "tls"}, {"docker_status", "docker", "container", "aggiornament"}, {"network_status", "rete", "interfac", "porte"}, {"dns_status", "dns"}, {"proxy_status", "proxy"}, {"service_diagnose", "servizi", "offline", "raggiungib"}, {"operation_status", "job", "operazion"}} {
+	for _, rule := range [][]string{{"service_diagnose", "irraggiungib", "non raggiungib", "non risponde", "non funziona"}, {"project_status", "deploy", "release", "build", "progett", "studio"}, {"certificate_status", "certificat", "tls"}, {"docker_status", "docker", "container", "aggiornament"}, {"network_status", "rete", "interfac", "porte"}, {"dns_status", "dns"}, {"proxy_status", "proxy"}, {"service_diagnose", "servizi", "offline", "raggiungib"}, {"operation_status", "job", "operazion"}} {
 		found := false
 		for _, word := range rule[1:] {
 			if strings.Contains(text, word) {
@@ -263,7 +286,23 @@ func (o observer) guidedRead(ctx context.Context, p principal, q string) (observ
 			break
 		}
 	}
-	return o.read(ctx, p, name, json.RawMessage(`{"resource":""}`))
+	obs, err := o.read(ctx, p, name, json.RawMessage(`{"resource":""}`))
+	if err == nil {
+		var selected []map[string]any
+		for _, item := range obs.Items {
+			for _, field := range []string{"name", "container", "domain", "resource"} {
+				label, _ := item[field].(string)
+				if len(label) > 2 && strings.Contains(text, strings.ToLower(label)) {
+					selected = append(selected, item)
+					break
+				}
+			}
+		}
+		if len(selected) > 0 {
+			obs.Items = selected
+		}
+	}
+	return obs, err
 }
 func PurgeChats(ctx context.Context, db *sql.DB) {
 	tick := time.NewTicker(time.Hour)

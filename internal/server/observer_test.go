@@ -46,3 +46,26 @@ func TestObserver(t *testing.T) {
 		}
 	}
 }
+
+func TestObserverServicePermissions(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := context.Background()
+	if _, err := db.Exec(`INSERT INTO users(username,password_hash) VALUES('admin','unused');
+ INSERT INTO services(name,domain,upstream,tls,websocket) VALUES('Studio','studio.example','http://target:9000',true,false);
+ INSERT INTO secrets(id,ref,ciphertext,version) VALUES('key','secret://lab/npm','PRIVATE',1);
+ INSERT INTO providers(kind,endpoint,zone,secret_id,revision,healthy,checked_at,snapshot)
+ VALUES('npm','http://npm:81','','key','v',true,now(),'{"routes":[{"domain":"studio.example","enabled":false,"upstream":"PRIVATE"}]}')`); err != nil {
+		t.Fatal(err)
+	}
+	o := observer{api: api{db: db}}
+	p := principal{user: 1, client: "test", allow: grants{"services:read": {"1"}}}
+	r, err := o.respond(ctx, p, "Studio non risponde", nil)
+	if err != nil || !strings.Contains(r.Answer, "manca il permesso per proxy") || strings.Contains(r.Answer, "disattivato") {
+		t.Fatal(err, r)
+	}
+	p.allow["proxy:read"] = []string{"studio.example"}
+	r, err = o.respond(ctx, p, "Studio non risponde", nil)
+	if err != nil || !strings.Contains(r.Answer, "proxy disattivato") || strings.Contains(r.Answer, "PRIVATE") {
+		t.Fatal(err, r)
+	}
+}

@@ -179,3 +179,11 @@ Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali d
 - [x] **B13.3** Verifica delle risorse gestite nel lab, controllo HTTPS e monitoraggio periodico.
 - [x] **B13.4** Storico, notifica sul pannello e ripristino verificato. Collaudati HTTP 503 e blocco per migrazione irreversibile.
 - [x] **B13.5** Avvio da workflow verificato, esclusione delle operazioni concorrenti sul nodo e scarto delle build automatiche superate.
+
+## B14 · Assistente e MCP Observer
+
+- [x] **B14.1** Catalogo comune con permessi per ambito e risorsa, origine, data del campione, indicazione di dati obsoleti e audit.
+- [x] **B14.2** Conversazioni persistenti per proprietario, contesto ricostruito dal server, scadenza e protezione degli invii concorrenti.
+- [x] **B14.3** OpenAI Responses e Ollama con strumenti, limiti di consumo e verifica delle capacità. Adattatori collaudati con server di prova.
+- [x] **B14.4** Pannello di AvelStudio, fonti, ripresa delle conversazioni e risposte guidate nel lab.
+- [x] **B14.5** MCP Observer su Streamable HTTP con token OAuth delegati. Verificate parità delle letture con la chat, scadenza, firma, audience, identità del client e isolamento tra risorse.

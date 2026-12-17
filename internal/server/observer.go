@@ -71,7 +71,15 @@ func (p principal) tools() []readTool {
 	return out
 }
 func (t readTool) schema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{"resource": map[string]any{"type": "string", "description": "ID o nome indicato nella descrizione. Stringa vuota per elencare le risorse autorizzate."}}, "required": []string{"resource"}, "additionalProperties": false}
+	props := object{"resource": object{"type": "string", "description": "ID o nome indicato nella descrizione. Stringa vuota per elencare le risorse autorizzate."}}
+	required := []string{"resource"}
+	if t.name == "logs_search" {
+		props["resource"] = object{"type": "string", "description": "ID numerico dell’host."}
+		props["minutes"] = object{"type": "integer", "minimum": 1, "maximum": 1440}
+		props["limit"] = object{"type": "integer", "minimum": 1, "maximum": 30}
+		required = append(required, "minutes", "limit")
+	}
+	return object{"type": "object", "properties": props, "required": required, "additionalProperties": false}
 }
 
 var resourceKey = regexp.MustCompile(`^[a-zA-Z0-9._*-]{0,160}$`)
@@ -85,7 +93,7 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		}
 	}
 	var params map[string]any
-	if json.Unmarshal(args, &params) != nil || len(params) != 1 {
+	if json.Unmarshal(args, &params) != nil || (name != "logs_search" && len(params) != 1) {
 		return result, badRead
 	}
 	key, ok := params["resource"].(string)
@@ -104,6 +112,9 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 				outcome = "denied"
 			}
 		}
+		if err != nil || len(result.Items) == 0 {
+			key = ""
+		}
 		if _, e := o.db.ExecContext(ctx, "INSERT INTO observer_audit(user_id,client,tool,resource,outcome,conversation_id,model) VALUES($1,$2,$3,$4,$5,nullif($6,'')::uuid,$7)", p.user, p.client, auditName, key, outcome, p.conversation, p.model); e != nil {
 			result = observation{}
 			err = missingRead
@@ -117,7 +128,11 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	case "project_status":
 		err = o.projectFacts(ctx, p, key, &result)
 	case "logs_search":
-		err = o.logFacts(ctx, key, &result)
+		var bounds struct{ Minutes, Limit int }
+		if len(params) != 3 || params["minutes"] == nil || params["limit"] == nil || json.Unmarshal(args, &bounds) != nil || bounds.Minutes < 1 || bounds.Minutes > 1440 || bounds.Limit < 1 || bounds.Limit > 30 {
+			return result, badRead
+		}
+		err = o.logFacts(ctx, key, &result, bounds.Minutes, bounds.Limit)
 	default:
 		var raw []byte
 		ids, _ := json.Marshal(p.allow[t.scope])
@@ -136,6 +151,11 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	if len(result.Items) > 30 {
 		result.Partial = true
 		result.Items = result.Items[:30]
+	}
+	if name == "service_diagnose" {
+		if e := o.diagnose(ctx, p, result.Items); e != nil {
+			return observation{}, e
+		}
 	}
 	size := 0
 	for i, item := range result.Items {
@@ -201,7 +221,7 @@ func (o observer) projectFacts(ctx context.Context, p principal, key string, r *
 	}
 	return nil
 }
-func (o observer) logFacts(ctx context.Context, key string, r *observation) error {
+func (o observer) logFacts(ctx context.Context, key string, r *observation, minutes, limit int) error {
 	id, err := strconv.ParseInt(key, 10, 64)
 	if err != nil || id < 1 {
 		return badRead
@@ -213,7 +233,15 @@ func (o observer) logFacts(ctx context.Context, key string, r *observation) erro
 	if err != nil {
 		return missingRead
 	}
+	slices.SortFunc(rows, func(a, b logs.Record) int { return b.Timestamp.Compare(a.Timestamp) })
 	for _, line := range rows {
+		if line.Timestamp.Before(r.Read.Add(-time.Duration(minutes)*time.Minute)) || line.Timestamp.After(r.Read) {
+			continue
+		}
+		if len(r.Items) == limit {
+			r.Partial = true
+			break
+		}
 		category := "evento"
 		for _, word := range []string{"timeout", "refused", "denied", "failed", "restart", "unreachable", "panic"} {
 			if strings.Contains(strings.ToLower(line.Message), word) {
@@ -232,4 +260,52 @@ func adminGrants() grants {
 		g[t.scope] = []string{"*"}
 	}
 	return g
+}
+
+// A service grant alone never delegates access to DNS, proxy or TLS.
+// Read only the intersections, then attach facts to their exact domains.
+func (o observer) diagnose(ctx context.Context, p principal, items []map[string]any) error {
+	for _, tool := range readTools {
+		switch tool.name {
+		case "dns_status", "proxy_status", "certificate_status":
+		default:
+			continue
+		}
+		var domains []string
+		for _, item := range items {
+			domain, _ := item["domain"].(string)
+			if domain == "" || !p.allow.permits(tool.scope, domain) {
+				item[tool.name] = "scope_required"
+				continue
+			}
+			domains = append(domains, domain)
+			item[tool.name] = "unknown"
+		}
+		if len(domains) == 0 {
+			continue
+		}
+		filter, _ := json.Marshal(domains)
+		var raw []byte
+		var facts []map[string]any
+		query := `SELECT coalesce(json_agg(f),'[]') FROM (SELECT * FROM (` + tool.query + `) records WHERE $1::jsonb ? resource LIMIT 100)f`
+		if o.db.QueryRowContext(ctx, query, filter).Scan(&raw) != nil || json.Unmarshal(raw, &facts) != nil {
+			return missingRead
+		}
+		for _, item := range items {
+			var matched []map[string]any
+			for _, f := range facts {
+				if item["domain"] != f["resource"] {
+					continue
+				}
+				matched = append(matched, f)
+				if f["stale"] == true {
+					item["stale"] = true
+				}
+			}
+			if len(matched) > 0 {
+				item[tool.name] = matched
+			}
+		}
+	}
+	return nil
 }

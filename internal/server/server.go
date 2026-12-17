@@ -50,6 +50,7 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 		o.archive = hub.LogsBroker
 	}
 	r := chi.NewRouter()
+	o.mcpRoutes(r, mcpSettings())
 	r.Route("/api", func(r chi.Router) {
 		r.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
