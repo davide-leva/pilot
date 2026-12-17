@@ -37,6 +37,9 @@ import './assistant.css'
 
 const mode = demo ? __ASSISTANT__ : 'server'
 const sourceName = {
+  service_recovery_plan: 'Piano di ripristino',
+  service_history: 'Storico del servizio',
+  release_history: 'Storico deploy',
   host_console: 'Console host',
   journal_test: 'Test del journal',
   proxy_plan: 'Piano proxy',
@@ -100,7 +103,7 @@ async function read() {
     resources: { records, routes, certs, ingress },
   })
 }
-function Reply({ item, view, close, plans, canReview }) {
+function Reply({ item, view, close, plans, canReview, send, busy }) {
   return (
     <div className="ai-reply">
       <div className="ai-byline">
@@ -132,8 +135,23 @@ function Reply({ item, view, close, plans, canReview }) {
             plan={plans?.find((p) => p.id === s.plan_id)}
             offline={!plans}
             canReview={canReview}
+            send={send}
+            busy={busy}
           />
         ))}
+      {canReview &&
+        item.sources
+          ?.filter((s) => s.recovery)
+          .map((s) => (
+            <Button
+              key={s.recovery}
+              size="sm"
+              disabled={busy}
+              onClick={() => send('/ripristina ' + s.recovery)}
+            >
+              Prepara avvio del servizio #{s.recovery}
+            </Button>
+          ))}
       {item.sources?.map((s, i) => (
         <a
           key={i}
@@ -490,6 +508,8 @@ export function Assistant({ inspect }) {
                     key={i}
                     item={m}
                     plans={plans}
+                    send={send}
+                    busy={busy}
                     canReview={copilot && !observer}
                     close={() => toggle(false)}
                     view={(draft) => {

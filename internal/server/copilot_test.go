@@ -140,6 +140,34 @@ func TestAssistantCopilot(t *testing.T) {
 	defer srv.Close()
 	reply, err := o.complete(ctx, principal{client: "chat", conversation: conversation, user: 1, allow: grants{"docker:plan": {"1"}, "docker:read": {"1"}}}, "Riavvia web", nil, modelClient{provider: "openai", model: "test", client: srv.Client(), endpoint: srv.URL, remaining: 100000})
 	check(err)
+	c.State = "exited"
+	c.Detail.State.Status = c.State
+	data, _ = json.Marshal([]inventory.Container{c})
+	_, err = db.Exec("UPDATE docker_environments SET containers=$1,collected_at=now() WHERE id=1", data)
+	check(err)
+	chat.allow["docker:plan"] = []string{"*"}
+	diagnosis, err := o.respond(ctx, chat, "/diagnosi 1", nil)
+	check(err)
+	if len(diagnosis.Sources) != 2 || diagnosis.Sources[0].Recovery != "1" {
+		t.Fatal(diagnosis)
+	}
+	start, err := o.respond(ctx, chat, "/ripristina 1", nil)
+	check(err)
+	if len(start.Sources) != 1 || start.Sources[0].Plan == "" {
+		t.Fatal(start)
+	}
+	var version string
+	check(db.QueryRow("SELECT version FROM operations WHERE id=$1 AND baseline#>>'{docker,service}'='1' AND action='docker.start'", start.Sources[0].Plan).Scan(&version))
+	_, err = db.Exec("UPDATE services SET maintenance_until=now()+interval '1 hour' WHERE id=1")
+	check(err)
+	if _, err = e.Decide(ctx, 1, start.Sources[0].Plan, version, false); err != operations.ErrConflict {
+		t.Fatal("maintenance must invalidate the plan", err)
+	}
+	blocked, err := o.respond(ctx, chat, "/ripristina 1", nil)
+	check(err)
+	if len(blocked.Sources) != 0 {
+		t.Fatal("unsafe start", blocked)
+	}
 	if len(reply.Sources) != 1 || reply.Sources[0].Plan == "" || !strings.Contains(reply.Sources[0].Link, reply.Sources[0].Plan) {
 		t.Fatal(reply)
 	}

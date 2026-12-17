@@ -53,7 +53,7 @@ func stackSchema() object {
 		"resource": object{"type": "string"}, "action": object{"type": "string", "enum": []string{"docker.start", "docker.stop", "docker.restart"}},
 		"container": object{"type": "string"}, "stack": object{"type": "string"}}}
 }
-func (o observer) stackPlan(ctx context.Context, p principal, key string, args object, r observation) (observation, error) {
+func (o observer) stackPlan(ctx context.Context, p principal, key, service string, args object, r observation) (observation, error) {
 	host, err := strconv.ParseInt(key, 10, 64)
 	action, _ := args["action"].(string)
 	container, cok := args["container"].(string)
@@ -64,7 +64,7 @@ func (o observer) stackPlan(ctx context.Context, p principal, key string, args o
 	if o.engine == nil || !p.allow.permits("docker:read", key) {
 		return r, deniedRead
 	}
-	plan, err := o.engine.Propose(ctx, p.user, host, action, operations.Target{Container: container, Stack: stack}, operations.Origin{Client: p.client, Conversation: p.conversation, Grant: p.grant})
+	plan, err := o.engine.Propose(ctx, p.user, host, action, operations.Target{Container: container, Stack: stack, Service: service}, operations.Origin{Client: p.client, Conversation: p.conversation, Grant: p.grant})
 	if err != nil {
 		return r, fmt.Errorf("Piano Docker bloccato. Verifica stato dell’host, destinazione e dipendenze di rete.")
 	}

@@ -15,6 +15,7 @@ import (
 )
 
 type Target struct {
+	Service   string `json:"service,omitempty"`
 	Container string `json:"container,omitempty"`
 	Stack     string `json:"stack,omitempty"`
 }
@@ -44,7 +45,23 @@ func containers(ctx context.Context, tx *sql.Tx, host int64) ([]inventory.Contai
 
 var ErrDocker = errors.New("Docker non disponibile, inventario obsoleto o agent da aggiornare")
 
+func (target Target) serviceValid(ctx context.Context, tx *sql.Tx, host int64, action string) bool {
+	if target.Service == "" {
+		return true
+	}
+	if action != "docker.start" || target.Container == "" {
+		return false
+	}
+	var ok bool
+	return tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM service_targets t JOIN services s USING(id)
+ JOIN docker_environments d ON d.id=t.docker_env_id
+ WHERE t.id::text=$1 AND t.host_id=$2 AND t.resolved_id=$3 AND d.local_id='local'
+ AND t.container_state IN ('created','exited') AND coalesce(s.maintenance_until<=now(),true))`, target.Service, host, target.Container).Scan(&ok) == nil && ok
+}
 func dockerBaseline(ctx context.Context, tx *sql.Tx, host int64, action string, target Target, base []byte) ([]byte, error) {
+	if !target.serviceValid(ctx, tx, host, action) {
+		return nil, ErrDocker
+	}
 	rows, err := containers(ctx, tx, host)
 	if err != nil {
 		return nil, err
@@ -143,6 +160,9 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 		return fail("Inventario Docker non disponibile")
 	} else if err != nil {
 		return nil, err
+	}
+	if !sent.Valid && !plan.Target.serviceValid(ctx, tx, host, action) {
+		return fail("Servizio in manutenzione o destinazione cambiata")
 	}
 	if !sent.Valid && action == inventory.UpdateAction {
 		current, err := inventory.PlanUpdate(rows, step.ID)

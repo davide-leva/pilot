@@ -167,6 +167,7 @@ export function Operations({ initialHost, planId, embedded = false }) {
               <h2>
                 {p.hostname} · {commands[p.action] || 'Verifica inventario'}
                 {p.docker?.stack && ' · ' + p.docker.stack}
+                {p.docker?.service && ' · Servizio #' + p.docker.service}
               </h2>
               <Badge
                 tone={

@@ -529,3 +529,7 @@ Le API amministrative `POST /api/reconcile/resources/plan` e `POST /api/reconcil
 ### B15 · Esito degli interventi in chat
 
 Il server segue i piani della chat anche a finestra chiusa. Per un avvio, un riavvio o un aggiornamento Docker confronta, quando disponibile, il controllo HTTP del minuto precedente alla conferma con la misura successiva alla verifica del job. In presenza di un errore attende venti secondi dal termine del job per consentire al servizio di avviarsi. Una sonda in attesa può richiedere fino a cento secondi. Il resoconto distingue un esito negativo da una verifica mancante. La scheda mostra separatamente lo stato corrente. Il comando `/esito` recupera l’ultimo resoconto della conversazione. La raccolta usa PostgreSQL senza chiamare il modello o ripetere operazioni. La cancellazione della conversazione elimina i resoconti.
+
+### B15 · Ripristino dal servizio
+
+La chat offre `/diagnosi <id>` e `/ripristina <id>`. La diagnosi incrocia misure HTTP e inventari accessibili. Lo strumento `service_recovery_plan` accetta il solo ID servizio e risolve il container locale dal catalogo. Il piano di avvio è disponibile in Copilot per un container fermo o appena creato. Il server ricontrolla l’associazione e la manutenzione alla conferma e prima dell’invio all’agent. Il piano passa da Operations anche quando proposto dal modello. Una delega di console non conferma mai un piano.

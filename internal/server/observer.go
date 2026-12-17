@@ -83,6 +83,9 @@ func (p principal) tools() []readTool {
 			out = append(out, t)
 		}
 	}
+	if p.client == "chat" && p.allow.permits("services:read", "") && p.allow.permits("docker:plan", "") && p.allow.permits("docker:read", "") {
+		out = append(out, readTool{"service_recovery_plan", "services:read", "Su richiesta di ripristino di un servizio con container fermo prepara un piano di avvio. resource è l’ID numerico del servizio. Controlla manutenzione e inventario.", "#/operations", ""})
+	}
 	if p.terminal.matches(p) {
 		if p.terminal.journal {
 			out = append(out, readTool{"journal_test", "console:session", "Scrive e rilegge Messaggio di test da Pilot nel journal con tag pilot-test. Solo host " + strconv.FormatInt(p.terminal.host, 10) + ". Codice 0 conferma la rilettura.", "#/dashboard", ""})
@@ -153,6 +156,8 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	}
 	result = observation{Tool: name, Link: t.link, Read: time.Now().UTC(), Items: []map[string]any{}}
 	switch name {
+	case "service_recovery_plan":
+		return o.servicePlan(ctx, p, key, result)
 	case "journal_test":
 		if !p.terminal.journal || key != strconv.FormatInt(p.terminal.host, 10) {
 			return result, deniedRead
@@ -189,7 +194,7 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	case "proxy_plan", "dns_plan", "deploy_plan":
 		return o.domainPlan(ctx, p, t, key, result)
 	case "stack_plan":
-		return o.stackPlan(ctx, p, key, params, result)
+		return o.stackPlan(ctx, p, key, "", params, result)
 	case "project_status":
 		err = o.projectFacts(ctx, p, key, &result)
 	case "logs_search":

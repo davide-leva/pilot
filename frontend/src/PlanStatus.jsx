@@ -65,7 +65,7 @@ const labels = {
   blocked: 'Bloccato',
   superseded: 'Superato',
 }
-export function PlanStatus({ plan, offline, canReview }) {
+export function PlanStatus({ plan, offline, canReview, send, busy }) {
   const [open, show] = useState(false)
   if (offline)
     return <small>Connessione interrotta. Recupero lo stato del piano…</small>
@@ -133,6 +133,16 @@ export function PlanStatus({ plan, offline, canReview }) {
                       : c.status === 'maintenance'
                         ? 'Servizio in manutenzione.'
                         : 'Verifica HTTP in attesa di dati aggiornati.'}
+                {send && c.status !== 'up' && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => send('/diagnosi ' + c.service_id)}
+                  >
+                    Approfondisci
+                  </Button>
+                )}
               </p>
             )),
           ]

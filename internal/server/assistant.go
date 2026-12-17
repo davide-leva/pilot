@@ -20,13 +20,14 @@ type chatTurn struct {
 	Answer   string `json:"answer"`
 }
 type source struct {
-	Plan    string    `json:"plan_id,omitempty"`
-	Tool    string    `json:"tool"`
-	Link    string    `json:"link"`
-	At      time.Time `json:"at"`
-	Stale   bool      `json:"stale"`
-	Partial bool      `json:"partial"`
-	Missing bool      `json:"missing"`
+	Recovery string    `json:"recovery,omitempty"`
+	Plan     string    `json:"plan_id,omitempty"`
+	Tool     string    `json:"tool"`
+	Link     string    `json:"link"`
+	At       time.Time `json:"at"`
+	Stale    bool      `json:"stale"`
+	Partial  bool      `json:"partial"`
+	Missing  bool      `json:"missing"`
 }
 type chatReply struct {
 	ConsoleReview *consoleTarget `json:"console_review,omitempty"`
@@ -187,6 +188,9 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 }
 func (o observer) respond(ctx context.Context, p principal, q string, history []chatTurn) (chatReply, error) {
 	r := chatReply{Model: "guided", Sources: []source{}}
+	if parts := strings.Fields(q); len(parts) > 0 && (parts[0] == "/diagnosi" || parts[0] == "/ripristina") {
+		return o.serviceQuestion(ctx, p, parts)
+	}
 	if strings.TrimSpace(q) == "/esito" {
 		f, err := o.lastOutcome(ctx, p)
 		if err == sql.ErrNoRows {
