@@ -90,6 +90,10 @@ func (a executor) deployPlan(engine *operations.Engine) http.HandlerFunc {
 		}
 		defer tx.Rollback()
 		var raw []byte
+		if !reviewAllowed(ctx, tx, input.ID) {
+			fail(w, 403, "Delega revocata")
+			return
+		}
 		var saved releasePlan
 		err = tx.QueryRowContext(ctx, `SELECT plan FROM deployments WHERE id=$1 AND project=$2 AND owner_id=$3 AND state='planned' AND created_at>now()-interval '5 minutes' FOR UPDATE`, input.ID, c.Name, user).Scan(&raw)
 		if err != nil || json.Unmarshal(raw, &saved) != nil {

@@ -39,6 +39,10 @@ func (a api) providerPlan(v *secrets.Vault, confirm bool) http.HandlerFunc {
 		defer tx.Rollback()
 		var digest []byte
 		if confirm {
+			if !reviewAllowed(ctx, tx, in.ID) {
+				fail(w, 403, "Delega revocata")
+				return
+			}
 			err = tx.QueryRowContext(ctx, `SELECT kind,resource,revision,fingerprint FROM provider_plans
     WHERE id=$1 AND actor_id=$2 AND status='pending' AND expires_at>now() FOR UPDATE`, in.ID, user).Scan(&in.Kind, &in.Key, &in.Revision, &digest)
 			if err != nil {

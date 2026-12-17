@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { Alert, Badge, Button } from '@avel/ui'
 import { ClipboardCheck, History } from 'lucide-react'
-import { agents, operations, prepareCheck, decidePlan } from './api'
+import { Review } from './Review'
+import { agents, operations, prepareCheck, decidePlan, reviews } from './api'
 import { Picker } from './Picker'
 import './operations.css'
 
@@ -29,6 +30,7 @@ const date = (value) => new Date(value).toLocaleString('it-IT')
 export function Operations({ initialHost, planId }) {
   const [hosts, setHosts] = useState([])
   const [selected, select] = useState(initialHost)
+  const [proposals, setProposals] = useState([])
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
@@ -40,13 +42,18 @@ export function Operations({ initialHost, planId }) {
     async function read() {
       let delay = 5000
       try {
-        const [nodes, items] = await Promise.all([agents(), operations()])
+        const [nodes, items, other] = await Promise.all([
+          agents(),
+          operations(),
+          reviews(),
+        ])
         if (!live) return
         setHosts(nodes.filter((h) => h.capabilities.includes('inventory.v1')))
         if (planId)
           items.sort(
             (a, b) => Number(b.id === planId) - Number(a.id === planId),
           )
+        setProposals(other)
         setRows(items)
         setLoadError('')
         if (items.some((p) => active.includes(p.state))) delay = 1200
@@ -127,7 +134,14 @@ export function Operations({ initialHost, planId }) {
         Operazioni recenti
       </h2>
       {!rows && !loadError && <p>Caricamento…</p>}
-      {rows?.length === 0 && <p>Non hai ancora preparato piani.</p>}
+      {proposals
+        .filter((p) => p.id === planId)
+        .map((p) => (
+          <Review key={p.id} selected review={p} busy={busy} submit={submit} />
+        ))}
+      {rows?.length === 0 && !proposals.length && (
+        <p>Non hai ancora preparato piani.</p>
+      )}
       {rows?.map((p) => {
         const planned = p.state === 'planned'
         const running = active.includes(p.state)
@@ -287,6 +301,11 @@ export function Operations({ initialHost, planId }) {
           </article>
         )
       })}
+      {proposals
+        .filter((p) => p.id !== planId)
+        .map((p) => (
+          <Review key={p.id} review={p} busy={busy} submit={submit} />
+        ))}
     </main>
   )
 }

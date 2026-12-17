@@ -79,6 +79,7 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 		}
 		if engine != nil {
 			a.operations(r, engine)
+			a.reviewRoutes(r)
 		}
 		r.Get("/session", a.session)
 		if hub != nil {

@@ -35,6 +35,9 @@ import './assistant.css'
 
 const mode = demo ? __ASSISTANT__ : 'server'
 const sourceName = {
+  proxy_plan: 'Piano proxy',
+  dns_plan: 'Piano DNS',
+  deploy_plan: 'Piano deploy',
   stack_plan: 'Rivedi il piano in Operations',
   host_status: 'Host',
   network_status: 'Rete',

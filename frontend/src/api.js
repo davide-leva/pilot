@@ -609,3 +609,10 @@ export const chatHistory = (id) =>
   request('assistant/conversations/' + encodeURIComponent(id))
 export const sendChat = (message, conversation_id) =>
   request('assistant/messages', 'POST', { message, conversation_id })
+export const reviews = () => request('operations/reviews')
+export const rejectReview = (id) =>
+  request(
+    'operations/reviews/' + encodeURIComponent(id) + '/cancel',
+    'POST',
+    {},
+  )

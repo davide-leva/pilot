@@ -11,6 +11,9 @@ import (
 )
 
 var planTools = []readTool{
+	{"proxy_plan", "proxy:plan", "Prepara il riallineamento della rotta gestita per dominio.", "#/operations", ""},
+	{"dns_plan", "dns:plan", "Prepara il riallineamento del record DNS gestito per dominio.", "#/operations", ""},
+	{"deploy_plan", "deploy:plan", "Prepara il deploy dell’ultima build verificata per nome progetto.", "#/operations", ""},
 	{"stack_plan", "docker:plan", "Prepara avvio, arresto o riavvio su un host. resource è l’ID host. Compila solo uno tra container (ID completo) e stack (nome Compose), l’altro è stringa vuota.", "#/operations", ""},
 }
 

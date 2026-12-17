@@ -71,6 +71,22 @@ func TestDeploymentOrderingAndQueue(t *testing.T) {
 		}
 	}
 	insert(1)
+	if _, err = db.Exec("INSERT INTO users(username,password_hash) VALUES('admin','unused')"); err != nil {
+		t.Fatal(err)
+	}
+	o := observer{api: x.api, engine: e}
+	principal := principal{user: 1, client: "chat", allow: grants{"deploy:plan": {"studio"}, "projects:read": {"studio"}}}
+	review, err := o.read(ctx, principal, "deploy_plan", json.RawMessage(`{"resource":"studio"}`))
+	if err != nil || len(review.Items) != 1 {
+		t.Fatal(review, err)
+	}
+	var status string
+	if err = db.QueryRow("SELECT state FROM assistant_review_status WHERE id=$1", review.Items[0]["resource"]).Scan(&status); err != nil || status != "planned" {
+		t.Fatal(status, err)
+	}
+	if _, err = db.Exec("DELETE FROM assistant_reviews; DELETE FROM deployments WHERE state='planned'"); err != nil {
+		t.Fatal(err)
+	}
 	first, err := x.review(ctx, c, injectionPlan{Run: 1, Attempt: 1, SHA: strings.Repeat("a", 40), Digest: "sha256:" + strings.Repeat("b", 64), Revision: 1, Pins: map[string]secrets.Pin{}})
 	if err != nil {
 		t.Fatal(err)

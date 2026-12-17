@@ -57,7 +57,8 @@ var readTools = []readTool{
 	{"certificate_status", "certs:read", "Scadenze dei certificati per dominio.", "#/resources/certs", `SELECT c->>'domain' resource,c->>'expires_at' expires_at,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'certs') c WHERE p.kind='npm'`},
 	{"project_status", "projects:read", "Build, ultima release sana e variabili mancanti per nome progetto.", "#/deployment/projects", ""},
 	{"operation_status", "operations:read", "Piani e job dell’utente per ID operazione.", "#/operations", `SELECT id resource,action,state,progress,job_id,created_at,verified_at,now() observed_at,false stale,
- (SELECT json_agg(c) FROM operation_checks c WHERE c.id=operations.id AND ($4::jsonb ? '*' OR $4::jsonb ? c.service_id)) checks FROM operations WHERE owner_id=$3`},
+ (SELECT json_agg(c) FROM operation_checks c WHERE c.id=operations.id AND ($4::jsonb ? '*' OR $4::jsonb ? c.service_id)) checks FROM operations WHERE owner_id=$3
+ UNION ALL SELECT id,scope,state,NULL,job_id,created_at,NULL,now(),false,NULL FROM assistant_review_status WHERE owner_id=$3`},
 	{"logs_search", "logs:read", "Eventi dell’host nelle ultime 24 ore, senza testo grezzo. Richiede ID host.", "#/logs", ""},
 }
 
@@ -132,6 +133,8 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	}
 	result = observation{Tool: name, Link: t.link, Read: time.Now().UTC(), Items: []map[string]any{}}
 	switch name {
+	case "proxy_plan", "dns_plan", "deploy_plan":
+		return o.domainPlan(ctx, p, t, key, result)
 	case "stack_plan":
 		return o.stackPlan(ctx, p, key, params, result)
 	case "project_status":
