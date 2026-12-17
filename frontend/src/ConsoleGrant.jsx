@@ -1,0 +1,146 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from '@avel/ui'
+import { Terminal } from 'lucide-react'
+import { agents, consoleAccess } from './api'
+import { Picker } from './Picker'
+
+export function ConsoleGrant({ conversation, provider, busy }) {
+  const [open, toggle] = useState(false)
+  const [hosts, setHosts] = useState([])
+  const [host, select] = useState('')
+  const [minutes, duration] = useState('1')
+  const [grant, show] = useState(null)
+  const [error, report] = useState('')
+  const [waiting, wait] = useState(false)
+  useEffect(() => {
+    let live = true,
+      timer
+    async function poll() {
+      try {
+        const [active] = await consoleAccess(conversation)
+        if (live) show(active || null)
+      } catch (e) {
+        if (live) report(e.message)
+      }
+      if (live && grant) timer = setTimeout(poll, 1500)
+    }
+    if (!waiting) poll()
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [conversation, grant?.id, waiting])
+  async function review() {
+    report('')
+    try {
+      const list = (await agents()).filter(
+        (a) => a.online && a.capabilities.includes('console.assistant.v1'),
+      )
+      setHosts(list)
+      select(String(list[0]?.host_id || ''))
+      toggle(true)
+    } catch (e) {
+      report(e.message)
+    }
+  }
+  async function change(body) {
+    wait(true)
+    report('')
+    try {
+      const [active] = await consoleAccess(conversation, body)
+      show(active || null)
+      toggle(false)
+    } catch (e) {
+      report(e.message)
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <div className="ai-delegate">
+      {grant ? (
+        <>
+          <span role="status">
+            Host #{grant.host} · pilot-ai · fino alle{' '}
+            {new Date(grant.expires).toLocaleTimeString('it-IT')}
+            <br />
+            {grant.activity}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={waiting}
+            onClick={() => change({ revoke: grant.id })}
+          >
+            Revoca
+          </Button>
+        </>
+      ) : (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy || waiting}
+          onClick={review}
+        >
+          <Terminal />
+          Console host
+        </Button>
+      )}
+      {error && !open && <small role="alert">{error}</small>}
+      <Dialog open={open} onOpenChange={toggle}>
+        <DialogContent className="ai-delegate-dialog">
+          <DialogTitle>Delega Console host</DialogTitle>
+          <DialogDescription>
+            Autorizza {provider} in questa conversazione a diagnosticare e
+            ripristinare il servizio locale tramite l’account Linux pilot-ai.
+          </DialogDescription>
+          {host ? (
+            <>
+              <Picker
+                aria-label="Host della delega"
+                value={host}
+                onValueChange={select}
+                options={hosts.map((h) => [
+                  String(h.host_id),
+                  h.hostname + ' · #' + h.host_id,
+                ])}
+              />
+              <Picker
+                aria-label="Durata della delega"
+                value={minutes}
+                onValueChange={duration}
+                options={[
+                  ['1', '1 minuto'],
+                  ['5', '5 minuti'],
+                ]}
+              />
+              <p>
+                Il terminale può eseguire direttamente status, repair e verify
+                senza ulteriori conferme. Riceve solo i codici di uscita. La
+                revoca interrompe la sessione e conserva le modifiche già
+                applicate.
+              </p>
+              <Button
+                disabled={waiting || busy}
+                onClick={() =>
+                  change({ host: Number(host), minutes: Number(minutes) })
+                }
+              >
+                Autorizza sessione
+              </Button>
+            </>
+          ) : (
+            <p>Nessun host online con terminale dedicato abilitato.</p>
+          )}
+          {error && <small role="alert">{error}</small>}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

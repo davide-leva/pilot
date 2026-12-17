@@ -228,6 +228,11 @@ try {
   // Only a one-use invitation crosses into the agent. Its certificate and
   // private key are stored on a separate volume inaccessible to setup.
   await ready(async () => {
+    if (existsSync('/invite/request') && !existsSync('/invite/code')) {
+      const { code } = await api('/agents/invitations', {})
+      writeFileSync('/invite/code.new', code + '\n', { mode: 0o600 })
+      renameSync('/invite/code.new', '/invite/code')
+    }
     if (existsSync('/tmp/request') && !existsSync('/tmp/code')) {
       const { code } = await api('/agents/invitations', {})
       writeFileSync('/tmp/code.new', code + '\n', { mode: 0o600 })
@@ -235,6 +240,7 @@ try {
     }
     const hosts = await api('/network/nodes')
     assert(
+      hosts.some((h) => h.name === 'pilot-console-lab' && h.online && h.fresh) &&
       hosts.some((h) => h.name === 'pilot-lab-agent' && h.online && h.fresh),
       'Agent di laboratorio non disponibile',
     )

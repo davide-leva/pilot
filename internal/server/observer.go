@@ -20,12 +20,15 @@ import (
 // always denies access. Resource keys are stable IDs, never display labels.
 type grants map[string][]string
 type principal struct {
+	session                     [32]byte
+	terminal                    *consoleGrant
 	user                        int64
 	client, conversation, model string
 	allow                       grants
 	grant                       string
 }
 type observer struct {
+	consoles *consoleRegistry
 	api
 	engine  *operations.Engine
 	archive *logs.Broker
@@ -73,6 +76,9 @@ func (p principal) tools() []readTool {
 			out = append(out, t)
 		}
 	}
+	if p.terminal.matches(p) {
+		out = append(out, readTool{"host_console", "console:session", "Terminale pilot-ai sulla sola risorsa " + strconv.FormatInt(p.terminal.host, 10) + ". status controlla il servizio, repair interviene, verify verifica l’esito. Codice 0 indica successo.", "#/dashboard", ""})
+	}
 	return out
 }
 func (t readTool) schema() map[string]any {
@@ -81,6 +87,10 @@ func (t readTool) schema() map[string]any {
 	}
 	props := object{"resource": object{"type": "string", "description": "ID o nome indicato nella descrizione. Stringa vuota per elencare le risorse autorizzate."}}
 	required := []string{"resource"}
+	if t.name == "host_console" {
+		props["command"] = object{"type": "string", "enum": []string{"status", "repair", "verify"}}
+		required = append(required, "command")
+	}
 	if t.name == "logs_search" {
 		props["resource"] = object{"type": "string", "description": "ID numerico dell’host."}
 		props["minutes"] = object{"type": "integer", "minimum": 1, "maximum": 1440}
@@ -101,7 +111,7 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		}
 	}
 	var params map[string]any
-	if json.Unmarshal(args, &params) != nil || (name != "logs_search" && name != "stack_plan" && len(params) != 1) {
+	if json.Unmarshal(args, &params) != nil || (name != "logs_search" && name != "stack_plan" && name != "host_console" && len(params) != 1) {
 		return result, badRead
 	}
 	key, ok := params["resource"].(string)
@@ -133,6 +143,16 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	}
 	result = observation{Tool: name, Link: t.link, Read: time.Now().UTC(), Items: []map[string]any{}}
 	switch name {
+	case "host_console":
+		cmd, _ := params["command"].(string)
+		if len(params) != 2 || key != strconv.FormatInt(p.terminal.host, 10) || (cmd != "status" && cmd != "repair" && cmd != "verify") {
+			return result, badRead
+		}
+		code, e := p.terminal.run(ctx, p, cmd)
+		if e != nil {
+			return result, e
+		}
+		result.Items = append(result.Items, object{"resource": key, "command": cmd, "exit_code": code})
 	case "proxy_plan", "dns_plan", "deploy_plan":
 		return o.domainPlan(ctx, p, t, key, result)
 	case "stack_plan":

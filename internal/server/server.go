@@ -48,6 +48,7 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 	o := observer{api: a, vault: vault, engine: engine}
 	if hub != nil {
 		o.archive = hub.LogsBroker
+		o.consoles = &consoleRegistry{db: db, hub: hub, active: map[string]*consoleGrant{}}
 	}
 	r := chi.NewRouter()
 	o.mcpRoutes(r, mcpSettings())

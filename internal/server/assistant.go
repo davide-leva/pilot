@@ -74,9 +74,11 @@ func (o observer) chatRoutes(r chi.Router) {
 					g[t.scope] = []string{"*"}
 				}
 			}
-			fn(w, r, principal{user: user, client: "chat", allow: g, model: "guided"})
+			fn(w, r, principal{user: user, session: sessionDigest(r), client: "chat", allow: g, model: "guided"})
 		})
 	}
+	r.Get("/assistant/conversations/{id}/console", protect(o.consoleAccess))
+	r.Post("/assistant/conversations/{id}/console", protect(o.consoleAccess))
 	r.Get("/assistant/conversations", protect(func(w http.ResponseWriter, r *http.Request, p principal) {
 		var data []byte
 		err := o.db.QueryRowContext(r.Context(), `SELECT coalesce(json_agg(c),'[]') FROM (SELECT id,title,updated_at FROM conversations WHERE owner_id=$1 AND updated_at>now()-$2::int*interval '1 day' ORDER BY updated_at DESC LIMIT 50)c`, p.user, retention()).Scan(&data)
@@ -141,6 +143,12 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 		unavailable(w)
 		return
 	}
+	if copilotEnabled() {
+		p.terminal = o.consoles.lookup(p)
+		if p.terminal != nil {
+			p.allow["console:session"] = []string{strconv.FormatInt(p.terminal.host, 10)}
+		}
+	}
 	reply, err := o.respond(ctx, p, in.Message, history)
 	if err != nil {
 		fail(w, 503, err.Error())
@@ -164,8 +172,12 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 }
 func (o observer) respond(ctx context.Context, p principal, q string, history []chatTurn) (chatReply, error) {
 	r := chatReply{Model: "guided", Sources: []source{}}
-	if provider := os.Getenv("PILOT_AI_PROVIDER"); provider != "" && provider != "guided" {
-		return o.modelReply(ctx, p, q, history, provider)
+	if strings.HasPrefix(q, "/console ") {
+		return o.consoleCommand(ctx, p, strings.TrimSpace(strings.TrimPrefix(q, "/console ")))
+	}
+	if q == "/console" && copilotEnabled() {
+		r.Answer = "Apri **Console host** sopra la conversazione per scegliere l’host e la durata. Dopo l’autorizzazione puoi usare `/console status`, `/console repair` e `/console verify`."
+		return r, nil
 	}
 	if f := strings.Fields(q); len(f) == 4 && f[0] == "/stack" && p.allow.permits("docker:plan", f[1]) {
 		args, _ := json.Marshal(object{"resource": f[1], "action": "docker." + f[2], "container": "", "stack": f[3]})
@@ -176,6 +188,9 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 		r.cite(obs)
 		r.Answer = fmt.Sprintf("Ho preparato il piano **%s** per lo stack **%s**. Controlla i container e le possibili interruzioni in Operations prima di confermare. Nessun comando è stato inviato.", obs.Items[0]["resource"], f[3])
 		return r, nil
+	}
+	if provider := os.Getenv("PILOT_AI_PROVIDER"); provider != "" && provider != "guided" {
+		return o.modelReply(ctx, p, q, history, provider)
 	}
 	obs, err := o.guidedRead(ctx, p, q)
 	if err != nil {

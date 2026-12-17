@@ -18,6 +18,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { Picker } from './Picker'
+import { ConsoleGrant } from './ConsoleGrant'
 import { AssistantMessage } from './AssistantMessage'
 import {
   list,
@@ -35,6 +36,7 @@ import './assistant.css'
 
 const mode = demo ? __ASSISTANT__ : 'server'
 const sourceName = {
+  host_console: 'Console host',
   proxy_plan: 'Piano proxy',
   dns_plan: 'Piano DNS',
   deploy_plan: 'Piano deploy',
@@ -390,6 +392,14 @@ export function Assistant({ inspect }) {
                   ...threads.map((t) => [t.id, t.title]),
                 ]}
               />
+              {copilot && current && (
+                <ConsoleGrant
+                  key={current}
+                  conversation={current}
+                  provider={provider}
+                  busy={busy}
+                />
+              )}
               {problem && <small role="alert">{problem}</small>}
             </div>
           )}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -13,9 +14,9 @@ import (
 	pb "pilot/api/proto"
 )
 
-func consoleClient(ctx context.Context, conn *grpc.ClientConn) {
+func consoleClient(ctx context.Context, conn *grpc.ClientConn, human, assistant bool) {
 	for ctx.Err() == nil {
-		runLogin(ctx, conn)
+		runLogin(ctx, conn, human, assistant)
 		select {
 		case <-ctx.Done():
 			return
@@ -33,7 +34,7 @@ func window(frame *pb.TerminalInput) *pty.Winsize {
 
 // The agent always delegates authentication to the local OS. The browser
 // cannot supply an executable, arguments, environment, or a working directory.
-func runLogin(parent context.Context, conn *grpc.ClientConn) {
+func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bool) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stream, err := pb.NewAgentsClient(conn).Console(ctx)
@@ -53,7 +54,18 @@ func runLogin(parent context.Context, conn *grpc.ClientConn) {
 	}
 	var accountName string
 	cmd := exec.Command(login("login"))
-	if os.Geteuid() != 0 {
+	if first.Assistant {
+		if !assistant {
+			return
+		}
+		cmd = assistantCommand()
+		if cmd == nil {
+			return
+		}
+		accountName = "pilot-ai"
+	} else if !human {
+		return
+	} else if os.Geteuid() != 0 {
 		account, err := user.Current()
 		if err != nil || account.Username == "" {
 			stream.Send(&pb.TerminalOutput{Failed: true})
@@ -73,6 +85,9 @@ func runLogin(parent context.Context, conn *grpc.ClientConn) {
 	go func() { cmd.Wait(); close(exited) }()
 	defer func() {
 		tty.Close()
+		if first.Assistant {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
 		cmd.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-exited:
@@ -92,6 +107,9 @@ func runLogin(parent context.Context, conn *grpc.ClientConn) {
 				return
 			}
 			if len(in.Input) > 0 {
+				if first.Assistant && !validAssistantInput(string(in.Input)) {
+					return
+				}
 				if len(in.Input) > 16384 {
 					return
 				}
@@ -137,4 +155,41 @@ func runLogin(parent context.Context, conn *grpc.ClientConn) {
 			}
 		}
 	}
+}
+
+// An assistant never sees login(1) or an administrator's shell. Each command
+// is an argument-free host-installed program. Only its exit status crosses
+// the PTY, even if a program prints credentials or terminal control sequences.
+func validAssistantInput(s string) bool {
+	return s == "status\n" || s == "repair\n" || s == "verify\n"
+}
+
+func assistantCommand() *exec.Cmd {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	u, err := user.Lookup("pilot-ai")
+	if err != nil {
+		return nil
+	}
+	uid, e1 := strconv.ParseUint(u.Uid, 10, 32)
+	gid, e2 := strconv.ParseUint(u.Gid, 10, 32)
+	if e1 != nil || e2 != nil || uid == 0 || gid == 0 {
+		return nil
+	}
+	for _, name := range []string{"status", "repair", "verify"} {
+		info, err := os.Lstat("/usr/local/lib/pilot-console/" + name)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 || info.Mode().Perm()&0001 == 0 || info.Sys().(*syscall.Stat_t).Uid != 0 {
+			return nil
+		}
+	}
+	cmd := exec.Command("/bin/sh", "-c", `
+ stty -echo || exit 1
+ while IFS= read -r verb; do
+ case "$verb" in status|repair|verify) ;; *) exit 1 ;; esac
+ "/usr/local/lib/pilot-console/$verb" </dev/null >/dev/null 2>&1
+ printf 'pilot-result %s %d\n' "$verb" "$?"
+ done`)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	return cmd
 }

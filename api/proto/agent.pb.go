@@ -1129,6 +1129,7 @@ func (x *LogLine) GetId() string {
 // Each RPC carries one interactive login, never a program or argument list.
 type TerminalInput struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Assistant     bool                   `protobuf:"varint,4,opt,name=assistant,proto3" json:"assistant,omitempty"`
 	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
 	Rows          uint32                 `protobuf:"varint,2,opt,name=rows,proto3" json:"rows,omitempty"`
 	Input         []byte                 `protobuf:"bytes,3,opt,name=input,proto3" json:"input,omitempty"`
@@ -1164,6 +1165,13 @@ func (x *TerminalInput) ProtoReflect() protoreflect.Message {
 // Deprecated: Use TerminalInput.ProtoReflect.Descriptor instead.
 func (*TerminalInput) Descriptor() ([]byte, []int) {
 	return file_api_proto_agent_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *TerminalInput) GetAssistant() bool {
+	if x != nil {
+		return x.Assistant
+	}
+	return false
 }
 
 func (x *TerminalInput) GetCols() uint32 {
@@ -1516,8 +1524,9 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\tunix_nano\x18\x01 \x01(\x03R\bunixNano\x12\x14\n" +
 	"\x05level\x18\x02 \x01(\tR\x05level\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x0e\n" +
-	"\x02id\x18\x04 \x01(\tR\x02id\"M\n" +
-	"\rTerminalInput\x12\x12\n" +
+	"\x02id\x18\x04 \x01(\tR\x02id\"k\n" +
+	"\rTerminalInput\x12\x1c\n" +
+	"\tassistant\x18\x04 \x01(\bR\tassistant\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\x12\x14\n" +
 	"\x05input\x18\x03 \x01(\fR\x05input\"p\n" +

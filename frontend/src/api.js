@@ -616,3 +616,9 @@ export const rejectReview = (id) =>
     'POST',
     {},
   )
+export const consoleAccess = (id, body) =>
+  request(
+    'assistant/conversations/' + encodeURIComponent(id) + '/console',
+    body ? 'POST' : 'GET',
+    body,
+  )

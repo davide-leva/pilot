@@ -116,6 +116,7 @@ message LogLine {
 
 // Each RPC carries one interactive login, never a program or argument list.
 message TerminalInput {
+  bool assistant = 4;
   uint32 cols = 1;
   uint32 rows = 2;
   bytes input = 3;

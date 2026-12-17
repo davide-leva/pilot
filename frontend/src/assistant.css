@@ -349,3 +349,21 @@
 .ai-card dd {
   max-width: 55%;
 }
+.ai-delegate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.avel-dialog.ai-delegate-dialog {
+  width: min(440px, 94vw);
+  display: grid;
+  gap: 14px;
+}
+.ai-delegate-dialog p {
+  margin: 0;
+  line-height: 1.55;
+}

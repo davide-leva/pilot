@@ -1,0 +1,72 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	pb "pilot/api/proto"
+	"pilot/internal/agents"
+	"pilot/internal/testdb"
+	"testing"
+	"time"
+)
+
+func TestAssistantConsoleBoundary(t *testing.T) {
+	db := testdb.Open(t)
+	t.Setenv("PILOT_AI_MODE", "copilot")
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	p := principal{user: 1, client: "chat", conversation: "aaaaaaaa-1111-1111-1111-111111111111", allow: grants{"console:session": {"1"}}}
+	_, err := db.Exec(`INSERT INTO users(username,password_hash) VALUES('admin','unused'); INSERT INTO hosts(hostname) VALUES('h');INSERT INTO agents(id,host_id,certificate_hash,capabilities,last_seen) VALUES('a',1,'hash','{console.assistant.v1}',now())`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,1,now()+interval '1 hour')", p.session[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &consoleRegistry{db: db, active: map[string]*consoleGrant{}}
+	o := observer{api: api{db: db}, consoles: c}
+	args := json.RawMessage(`{"resource":"1","command":"status"}`)
+	if _, err = o.read(ctx, p, "host_console", args); err != deniedRead {
+		t.Fatal(err)
+	}
+	terminal := &agents.Terminal{Input: make(chan *pb.TerminalInput), Output: make(chan *pb.TerminalOutput), Done: make(chan struct{})}
+	life, end := context.WithCancel(ctx)
+	defer end()
+	g := &consoleGrant{registry: c, id: "aaaaaaaa-2222-2222-2222-222222222222", conversation: p.conversation, session: p.session, user: 1, host: 1, ctx: life, cancel: end, expires: time.Now().Add(time.Minute), term: terminal}
+	c.active[p.conversation] = g
+	p.terminal = g
+	for _, change := range []func(*principal){func(x *principal) { x.user++ }, func(x *principal) { x.session[0]++ }, func(x *principal) { x.client = "mcp/x" }, func(x *principal) { x.conversation = "aaaaaaaa-3333-3333-3333-333333333333" }} {
+		other := p
+		change(&other)
+		if c.lookup(other) != nil || len(other.tools()) != 0 {
+			t.Fatal("cross-session access")
+		}
+	}
+	for _, raw := range []string{`{"resource":"2","command":"status"}`, `{"resource":"1","command":"arbitrary"}`} {
+		if _, err = o.read(ctx, p, "host_console", json.RawMessage(raw)); err == nil {
+			t.Fatal(raw)
+		}
+	}
+	go func() {
+		select {
+		case <-terminal.Input:
+			g.close("revoked")
+		case <-ctx.Done():
+		}
+	}()
+	if _, err = o.read(ctx, p, "host_console", args); err != deniedRead {
+		t.Fatal(err)
+	}
+	if c.lookup(p) != nil || life.Err() == nil {
+		t.Fatal("revocation failed")
+	}
+	expired, stop := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer stop()
+	g2 := &consoleGrant{registry: c, id: g.id, conversation: p.conversation, user: 1, host: 1, ctx: expired, cancel: stop, term: terminal, expires: time.Now().Add(10 * time.Millisecond)}
+	c.active[p.conversation] = g2
+	g2.watch()
+	if c.lookup(p) != nil || len(c.active) != 0 {
+		t.Fatal("expired grant")
+	}
+}

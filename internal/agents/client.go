@@ -82,7 +82,7 @@ func Load(path string) (KeyPair, error) {
 	return pair, nil
 }
 
-func Stream(parent context.Context, conn *grpc.ClientConn, console bool) error {
+func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bool) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stream, err := pb.NewAgentsClient(conn).Connect(ctx)
@@ -98,7 +98,14 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console bool) error {
 	var deployed chan *pb.DeployResult
 	if console {
 		caps = append(caps, "console.v1")
-		go consoleClient(ctx, conn)
+	}
+	if assistant && assistantCommand() != nil {
+		caps = append(caps, "console.assistant.v1")
+	} else {
+		assistant = false
+	}
+	if console || assistant {
+		go consoleClient(ctx, conn, console, assistant)
 	}
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()

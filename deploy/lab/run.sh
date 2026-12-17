@@ -33,7 +33,7 @@ fi
 # Keep the UI private until both inventories have been verified, also on restart.
 mkdir -p -m 700 .inventory
 mkdir -p -m 711 .inventory/feed
-compose build server cloudflare runner agent
+compose build server cloudflare runner agent console-agent
 compose stop gateway
 if ! "$openai"; then
   base_compose -f compose.openai.yaml rm -s -f openai-relay
@@ -52,7 +52,7 @@ fi
 compose up -d --wait --no-build server npm cloudflare studio
 # NPM stream upstreams cache the address resolved when nginx starts.
 compose exec -T npm nginx -s reload
-compose up -d --force-recreate --no-deps agent
+compose up -d --force-recreate --no-deps agent console-agent
 nohup python3 listeners.py </dev/null >.inventory/log 2>&1 &
 # Generate a separate self-signed pair for each fixture.
 for domain in studio.pilot.test gitea.pilot.test release.pilot.test; do
