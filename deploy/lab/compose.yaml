@@ -83,6 +83,7 @@ services:
     environment:
       LAB_HOOK: ${LAB_HOOK:?}
       PILOT_NPM_URL: http://npm:81
+      PILOT_MONITOR_URLS: http://gitea:3000
       PGHOST: db
       PGUSER: pilot
       PGDATABASE: pilot
@@ -92,12 +93,32 @@ services:
     volumes:
       - state:/state
       - ./.inventory/feed:/inventory:ro
+  agent:
+    image: node:24-bookworm-slim
+    hostname: pilot-lab-agent
+    user: node
+    volumes:
+      - ../pilot-agent:/pilot-agent:ro
+      - identity:/home/node
+      - enrollment:/tmp
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ -s /home/node/identity.json ]; then
+          exec /pilot-agent -server server:8091 -identity /home/node/identity.json
+        fi
+        touch /tmp/request
+        while [ ! -s /tmp/code ]; do sleep 1; done
+        exec 3</tmp/code
+        rm -f /tmp/request /tmp/code
+        exec /pilot-agent -server server:8091 -identity /home/node/identity.json -register <&3
   setup:
     profiles: [setup]
     image: pilot-lab-lookalyke
     entrypoint: ["node", "/setup.mjs"]
     volumes:
       - ./setup.mjs:/setup.mjs:ro
+      - enrollment:/tmp
     environment:
       LAB_HOOK: ${LAB_HOOK:?}
       LAB_GITEA: ${LAB_GITEA:?}
@@ -105,6 +126,8 @@ services:
       LAB_NPM: ${LAB_NPM:?}
       LAB_LOOKALYKE: ${LAB_LOOKALYKE:?}
 volumes:
+  identity:
+  enrollment:
   gitdata:
   gitconfig:
   db:

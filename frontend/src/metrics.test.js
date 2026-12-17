@@ -70,3 +70,12 @@ test('Two hours of demo history are restricted to the demo hosts', () => {
   assert.deepEqual(demoHistory('11'), [])
   assert.equal(uptime(90000), '1 g 1 h')
 })
+
+test('Per-interface traffic includes virtual adapters without mixing counters', () => {
+  const first = snapshot(0, 0)
+  const last = snapshot(10, 10000000)
+  last.metrics.network.io[1].bytes_recv = 5000000
+  assert.equal(samples([first, last], 3, 'lo')[1].down, 4)
+  assert.equal(samples([first, last], 3, 'eth0')[1].down, 8)
+  assert.equal(samples([first, last], 3, 'missing')[1].down, undefined)
+})

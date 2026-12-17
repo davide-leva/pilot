@@ -10,6 +10,7 @@ import (
 	"os"
 	"pilot/internal/agents"
 	"pilot/internal/logs"
+	"pilot/internal/monitor"
 	"pilot/internal/operations"
 	"time"
 
@@ -50,6 +51,7 @@ func main() {
 	if err = engine.Start(context.Background()); err != nil {
 		log.Fatal(err)
 	}
+	go monitor.Run(context.Background(), db, vault)
 	web, err := fs.Sub(pilot.Assets, pilot.WebRoot)
 	if err != nil {
 		log.Fatal(err)

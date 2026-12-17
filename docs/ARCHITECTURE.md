@@ -442,3 +442,13 @@ Il laboratorio usa NPM 2.17.1 con IPv6 disabilitato nel proxy. Lo stream ascolta
 La conferma ripete i controlli. Dopo l’applicazione Pilot confronta anche gli ascolti amministrativi TCP sulla porta 22. Le prove attive coprono il banner Git SSH e la risposta UDP di Studio. Le regole combinate TCP+UDP e quelle con terminazione TLS sullo stream sono consultabili ma escluse dalle scritture. Il controllo HTTPS di Gitea verifica il certificato e l’identità del repository attraverso NPM.
 
 La build di laboratorio accetta esclusivamente notifiche push firmate per `pilotlab/studio` su `main`. Verifica HMAC SHA-256, ID del repository e SHA tramite API, deduplica per repository e commit e registra la ricezione. Il collegamento serve a collaudare il trasporto. Resta valida la decisione P3. Test, build e pubblicazione spettano a Gitea Actions. Pilot non clona il repository via SSH e il webhook di prova non crea release o job.
+
+### B11 · Monitoraggio lato server
+
+Il server campiona ogni cinque secondi. Gli agent pubblicano ogni dieci secondi. Per le soglie sulle metriche conta l’istante del campione dell’agent, così due letture dello stesso dato non fanno avanzare il timer. Un intervallo oltre 16 secondi per gli agent o 8,5 secondi per i controlli diretti azzera la continuità. Un valore mancante è sconosciuto. Con più condizioni, una condizione falsa basta a escludere una congiunzione e una vera basta a confermare una disgiunzione.
+
+La transazione blocca la configurazione, aggiorna lo stato per regola e risorsa e registra le transizioni. Una regola disabilitata o modificata riparte da zero. Le regole invariate mantengono lo stato anche al riavvio. La manutenzione azzera i timer del servizio ed esclude il periodo dalla disponibilità. Un controllo HTTP attivo richiede una corrispondenza esatta con la lista degli upstream autorizzati nell’ambiente. In assenza di un controllo attivo si usa lo stato Docker recente, se disponibile.
+
+PostgreSQL conserva i campioni dei servizi per circa un’ora e i conteggi per mezz’ora per 30 giorni. La disponibilità è il rapporto fra campioni positivi e campioni noti. Le misure degli host mantengono la finestra B03 di due ore. L’esportazione opzionale verso VictoriaMetrics è asincrona e può saltare campioni se il destinatario è lento.
+
+La notifica sul pannello coincide con la registrazione della transizione. Per Telegram la stessa riga funge da coda persistente. Il worker prenota una consegna con un blocco di riga e apre il token dal vault solo al momento dell’invio. Una consegna interrotta o priva di conferma resta visibile come incerta per evitare duplicati. I canali della demo rimangono separati.

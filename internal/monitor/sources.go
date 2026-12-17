@@ -1,0 +1,119 @@
+package monitor
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+// Filter at the database boundary. Never send inspections, secrets or
+// advanced provider configuration to the evaluator.
+const sourcesSQL = `WITH nodes AS (
+ SELECT h.id,h.hostname,a.last_seen,s.collected_at,s.metrics,
+ coalesce(a.last_seen>now()-interval '30 seconds',false) online,
+ s.received_at>now()-interval '16 seconds' AND s.collected_at BETWEEN now()-interval '16 seconds' AND now()+interval '2 seconds' fresh
+ FROM hosts h JOIN agents a ON a.host_id=h.id LEFT JOIN LATERAL
+ (SELECT * FROM host_samples WHERE host_id=h.id ORDER BY collected_at DESC LIMIT 1)s ON true
+)
+SELECT json_build_object(
+ 'host',coalesce((SELECT json_agg(json_build_object(
+ 'id',id::text,'name',hostname,'online',CASE WHEN online THEN 'up' ELSE 'down' END,
+ 'offline',CASE WHEN online THEN 0 ELSE extract(epoch FROM now()-last_seen)/60 END,
+ 'sample',CASE WHEN online AND fresh THEN extract(epoch FROM collected_at)*1000 END,
+ 'cpu',CASE WHEN online AND fresh THEN metrics#>'{cpu,usage_percent}' END,
+ 'memory',CASE WHEN online AND fresh THEN metrics#>'{memory,used_percent}' END,
+ 'disk',CASE WHEN online AND fresh THEN metrics#>'{disk,filesystems,0,used_percent}' END
+ ) ORDER BY id) FROM nodes),'[]'),
+ 'container',coalesce((SELECT json_agg(json_build_object(
+ 'id',d.id||'/'||(c->>'id'),'name',n.hostname||' / '||coalesce(ltrim(c#>>'{names,0}','/'),c->>'id'),
+ 'sample',extract(epoch FROM d.collected_at)*1000,'state',c->>'state',
+ 'cpu',c#>'{stats,cpu_usage}','ram',(c#>>'{stats,ram_usage}')::numeric/1048576,
+ 'image',CASE WHEN c#>>'{image_update,stale}'='false' AND (c#>>'{image_update,checked_at}')::timestamptz>now()-interval '15 minutes' THEN CASE WHEN c#>>'{image_update,available}'='true' THEN 'yes' ELSE 'no' END END
+ ) ORDER BY d.id,c->>'id') FROM docker_environments d JOIN nodes n ON n.id=d.host_id CROSS JOIN jsonb_array_elements(d.containers)c
+ WHERE d.available AND n.online AND n.fresh AND d.collected_at=n.collected_at),'[]'),
+ 'cert',coalesce((SELECT json_agg(json_build_object('id',c->>'key','name',c->>'domain','expires',c->>'expires_at')) FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'certs')c
+ WHERE kind='npm' AND healthy AND checked_at>now()-interval '15 minutes' AND endpoint=$1),'[]'))`
+
+type Service struct {
+	ID               int64
+	Name, Upstream   string
+	TLS, Maintenance bool
+	Status           string
+	Latency          *int64
+	Sample           sql.NullTime
+}
+
+func collect(ctx context.Context, db *sql.DB, now time.Time) (Resources, []Service, error) {
+	var raw []byte
+	var result Resources
+	if err := db.QueryRowContext(ctx, sourcesSQL, strings.TrimRight(os.Getenv("PILOT_NPM_URL"), "/")).Scan(&raw); err != nil {
+		return nil, nil, err
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, nil, err
+	}
+	for _, x := range result["cert"] {
+		if exp, ok := x["expires"].(string); ok {
+			if t, e := time.Parse(time.RFC3339, exp); e == nil {
+				x["expiry"] = t.Sub(now).Hours() / 24
+			}
+		}
+	}
+	rows, e := db.QueryContext(ctx, `SELECT t.id,t.name,t.upstream,t.tls,coalesce(s.maintenance_until>now(),false),
+ CASE WHEN d.collected_at IS NULL OR d.collected_at<now()-interval '16 seconds' THEN 'unknown' WHEN t.container_state='running' THEN 'up' WHEN t.container_state IS NOT NULL THEN 'down' ELSE 'unknown' END,d.collected_at
+ FROM service_targets t JOIN services s USING(id) LEFT JOIN docker_environments d ON d.id=t.docker_env_id ORDER BY t.id`)
+	if e != nil {
+		return nil, nil, e
+	}
+	defer rows.Close()
+	var services []Service
+	for rows.Next() {
+		var s Service
+		if e = rows.Scan(&s.ID, &s.Name, &s.Upstream, &s.TLS, &s.Maintenance, &s.Status, &s.Sample); e != nil {
+			return nil, nil, e
+		}
+		services = append(services, s)
+	}
+	if e = rows.Err(); e != nil {
+		return nil, nil, e
+	}
+	return result, services, nil
+}
+
+// Only the operator's exact allowlist enables active probes. Editing the
+// catalog cannot turn the server into an arbitrary HTTP client.
+func probe(ctx context.Context, s *Service) {
+	if s.Maintenance {
+		s.Status = "maintenance"
+		return
+	}
+	for _, url := range strings.Split(os.Getenv("PILOT_MONITOR_URLS"), ",") {
+		if s.Upstream == "" || strings.TrimSpace(url) != s.Upstream {
+			continue
+		}
+		req, e := http.NewRequestWithContext(ctx, "HEAD", s.Upstream, nil)
+		if e != nil || req.URL.User != nil || req.URL.RawQuery != "" || req.URL.Fragment != "" {
+			return
+		}
+		client := http.Client{Timeout: 2500 * time.Millisecond, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		s.Sample = sql.NullTime{}
+		start := time.Now()
+		res, e := client.Do(req)
+		if e != nil {
+			s.Status = "down"
+			return
+		}
+		res.Body.Close()
+		ms := time.Since(start).Milliseconds()
+		s.Latency = &ms
+		s.Status = "up"
+		if res.StatusCode >= 400 {
+			s.Status = "error"
+		}
+		return
+	}
+}

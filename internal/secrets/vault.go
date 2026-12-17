@@ -206,3 +206,15 @@ func (v *Vault) ProviderToken(ctx context.Context, user int64, kind, endpoint, r
 	}
 	return v.aead.Open(nil, nil, encrypted, aad(id, ref, version))
 }
+
+// TelegramToken is restricted to the notification worker's fixed vault reference.
+func (v *Vault) TelegramToken(ctx context.Context) ([]byte, error) {
+	const ref = "secret://monitor/telegram"
+	var id string
+	var version int64
+	var ciphertext []byte
+	if err := v.db.QueryRowContext(ctx, "SELECT id,version,ciphertext FROM secrets WHERE ref=$1", ref).Scan(&id, &version, &ciphertext); err != nil {
+		return nil, err
+	}
+	return v.aead.Open(nil, nil, ciphertext, aad(id, ref, version))
+}

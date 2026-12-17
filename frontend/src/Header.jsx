@@ -96,6 +96,7 @@ const groups = demo
         'Operazioni',
         [
           ['operations', 'Piani e job', Activity],
+          ['monitor', 'Monitoraggio', Activity],
           ['logs', 'Log', ScrollText],
           ['updates', 'Aggiornamenti', Download],
         ],

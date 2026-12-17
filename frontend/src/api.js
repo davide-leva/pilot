@@ -89,6 +89,7 @@ async function request(
           ? 'Credenziali non valide'
           : 'Errore Pilot (' + response.status + ')'),
     )
+  if (expectList === 'monitor' && Array.isArray(data?.rules)) return data
   if (expectList === 'gitStatus') {
     if (typeof data?.ssh !== 'boolean' || typeof data?.https !== 'boolean')
       throw Error('Stato Gitea non disponibile')
@@ -574,6 +575,9 @@ export const saveService = (id, values) =>
     : createService(values)
 
 export const labGit = () => request('lab/gitea', 'GET', undefined, 'gitStatus')
+export const monitorSnapshot = () =>
+  request('monitor', 'GET', undefined, 'monitor')
+export const monitorChange = (data) => request('monitor', 'PUT', data)
 export const comparison = () => request('reconcile')
 export const editExpected = (kind, previous, revision, value, tls, extra) =>
   request('reconcile/static', 'PUT', {

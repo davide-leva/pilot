@@ -13,6 +13,7 @@ test: build
 lab:
 	cd frontend && VITE_PILOT_LAB=1 PILOT_API=http://server:8090 npm run build -- --outDir dist-lab
 	CGO_ENABLED=0 GOOS=linux go build -tags pilotlab -o deploy/lab/pilot-server ./cmd/server
+	CGO_ENABLED=0 GOOS=linux go build -o deploy/pilot-agent ./cmd/agent
 	sh deploy/lab/run.sh
 lab-stop:
 	sh deploy/lab/run.sh stop

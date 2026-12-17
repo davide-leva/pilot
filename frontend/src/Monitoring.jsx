@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Button, Badge, Alert } from '@avel/ui'
 import { RefreshCw } from 'lucide-react'
-import { list, demo, containers } from './api'
+import { list, demo, containers, monitorSnapshot, monitorChange } from './api'
 import { serviceState } from './operations'
 import { percent } from './dockerData'
 import { Tabs } from './NetworkTools'
@@ -14,7 +14,7 @@ function Status({ s }) {
   const [label, tone] = serviceState(s)
   return <Badge tone={tone}>{label}</Badge>
 }
-function Services({ services, history, now }) {
+function Services({ services, history, now, maintain }) {
   const [days, range] = useState(1),
     [query, search] = useState('')
   const from = now - days * day
@@ -38,8 +38,16 @@ function Services({ services, history, now }) {
         interruzioni, grigio senza dati.{' '}
         {demo
           ? 'Storico e latenze simulati.'
-          : 'Campionamento locale con Monitoraggio aperto.'}
+          : 'Il server esclude manutenzione e dati mancanti dal calcolo.'}
       </p>
+      {!services.length && (
+        <p>
+          Nessun servizio nel catalogo.{' '}
+          <a className="host-link" href="#/services">
+            Apri servizi
+          </a>
+        </p>
+      )}
       {services
         .filter((s) =>
           (s.name + ' ' + s.domain).toLowerCase().includes(query.toLowerCase()),
@@ -85,7 +93,19 @@ function Services({ services, history, now }) {
                   : value.toLocaleString('it', { maximumFractionDigits: 3 }) +
                     '%'}
               </b>
-              <Status s={s} />
+              <div>
+                <Status s={s} />
+                {maintain && (
+                  <div>
+                    {s.maintenance && (
+                      <small>Fino al {date(s.maintenance_until)}</small>
+                    )}
+                    <button className="host-link" onClick={() => maintain(s)}>
+                      {s.maintenance ? 'Termina' : 'Manutenzione'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )
         })}
@@ -94,6 +114,9 @@ function Services({ services, history, now }) {
 }
 
 export function Monitoring() {
+  return demo ? <DemoMonitoring /> : <ServerMonitoring />
+}
+function DemoMonitoring() {
   const [tab, choose] = useState('services'),
     [rules, setRules] = useState(() =>
       loadRules(JSON.parse(localStorage.getItem(prefix + 'rules'))),
@@ -221,6 +244,208 @@ export function Monitoring() {
         </>
       ) : (
         <Rules {...{ resources, rules, save }} />
+      )}
+    </>
+  )
+}
+
+const delivery = {
+  panel: 'Pannello',
+  queued: 'Telegram in coda',
+  sending: 'Invio in corso',
+  sent: 'Telegram inviato',
+  failed: 'Invio fallito',
+  uncertain: 'Esito incerto',
+}
+function ServerMonitoring() {
+  const [snapshot, set] = useState(null),
+    [error, fail] = useState(''),
+    [tab, choose] = useState('services'),
+    [version, reload] = useState(0),
+    [busy, wait] = useState(false)
+  const refresh = () => reload((v) => v + 1)
+  useEffect(() => {
+    let active = true,
+      timer
+    async function read() {
+      try {
+        const next = await monitorSnapshot()
+        if (active) {
+          set((current) =>
+            current && current.revision > next.revision ? current : next,
+          )
+          fail('')
+        }
+      } catch (e) {
+        if (active) fail(e.message)
+      }
+      if (active) timer = setTimeout(read, 10000)
+    }
+    read()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [version])
+  async function apply(data) {
+    if (busy) throw Error('Salvataggio in corso')
+    wait(true)
+    try {
+      const res = await monitorChange({ ...data, revision: snapshot.revision })
+      set((s) => ({
+        ...s,
+        revision: res.revision,
+        rules: data.rules || s.rules,
+      }))
+      refresh()
+    } finally {
+      wait(false)
+    }
+  }
+  async function maintain(s) {
+    const value = s.maintenance
+      ? '0'
+      : window.prompt(
+          'Minuti di manutenzione per ' + s.name + ' (da 1 a 10080)',
+          '30',
+        )
+    if (value == null) return
+    if (
+      !/^\d+$/.test(value) ||
+      +value > 10080 ||
+      (!s.maintenance && +value < 1)
+    )
+      return fail('Durata non valida')
+    try {
+      await apply({ service_id: s.id, minutes: +value })
+    } catch (e) {
+      fail(e.message)
+    }
+  }
+  const resources = {
+    host: [],
+    container: [],
+    service: [],
+    cert: [],
+    ...snapshot?.resources,
+  }
+  const active = Object.values(snapshot?.states || {})
+    .flatMap((r) => Object.values(r))
+    .filter((s) => s.active).length
+  return (
+    <>
+      <div className="heading">
+        <div>
+          <h1>Monitoraggio</h1>
+          <p>
+            {snapshot?.sampled_at
+              ? 'Ultimo campione · ' + date(snapshot.sampled_at)
+              : 'In attesa del primo campione'}{' '}
+            · {active} allarmi aperti
+          </p>
+        </div>
+        <Button variant="secondary" disabled={busy} onClick={refresh}>
+          <RefreshCw />
+          Aggiorna
+        </Button>
+      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {snapshot && (
+        <>
+          {!snapshot.resources.service && (
+            <Alert tone="warning">
+              Campionamento non aggiornato. Gli allarmi aperti attendono nuove
+              letture.
+            </Alert>
+          )}
+          <Tabs
+            value={tab}
+            select={choose}
+            items={{
+              services: 'Servizi',
+              hosts: 'Host e traffico',
+              rules: 'Regole',
+              events: 'Notifiche',
+            }}
+          />
+          {tab === 'services' && (
+            <Services
+              services={snapshot.services}
+              history={snapshot.history}
+              now={Date.now()}
+              maintain={maintain}
+            />
+          )}
+          {tab === 'hosts' && (
+            <section className="panel p-card">
+              <h2>Host e traffico per interfaccia</h2>
+              <p>
+                Apri un host per scegliere l’interfaccia e consultare le ultime
+                due ore.
+              </p>
+              {!resources.host.length && <p>Nessun host disponibile.</p>}
+              {resources.host.map((h) => (
+                <a
+                  key={h.id}
+                  className="summary-line host-link"
+                  href={'#/network/host/' + h.id}
+                >
+                  {h.name} · {h.online === 'up' ? 'Online' : 'Offline'} · CPU{' '}
+                  {percent(h.cpu)} · Memoria {percent(h.memory)} · Disco{' '}
+                  {percent(h.disk)}
+                </a>
+              ))}
+            </section>
+          )}
+          {tab === 'rules' && (
+            <Rules
+              server
+              telegram={snapshot.telegram}
+              states={snapshot.states}
+              resources={resources}
+              rules={snapshot.rules}
+              save={(rules) => apply({ rules })}
+            />
+          )}
+          {tab === 'events' && (
+            <section className="panel p-card">
+              <h2>Notifiche e attività</h2>
+              {!snapshot.events.length && (
+                <p>
+                  Non ci sono ancora eventi.{' '}
+                  <button className="host-link" onClick={() => choose('rules')}>
+                    Configura una regola
+                  </button>
+                </p>
+              )}
+              {snapshot.events.map((e) => (
+                <div className="p-row" key={e.id}>
+                  <div>
+                    <strong>{e.message}</strong>
+                    <p>
+                      {date(e.occurred_at)} · {delivery[e.delivery]}
+                    </p>
+                  </div>
+                  <Badge
+                    tone={
+                      e.kind === 'alert'
+                        ? 'danger'
+                        : e.kind === 'recovery'
+                          ? 'success'
+                          : 'neutral'
+                    }
+                  >
+                    {e.kind === 'alert'
+                      ? 'Allarme · ' + e.severity
+                      : e.kind === 'recovery'
+                        ? 'Rientro'
+                        : 'Configurazione'}
+                  </Badge>
+                </div>
+              ))}
+            </section>
+          )}
+        </>
       )}
     </>
   )

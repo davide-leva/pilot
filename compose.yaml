@@ -19,6 +19,9 @@ services:
         condition: service_healthy
     environment:
       PILOT_VICTORIALOGS_URL: ${PILOT_VICTORIALOGS_URL:-}
+      PILOT_MONITOR_URLS: ${PILOT_MONITOR_URLS:-}
+      PILOT_TELEGRAM_CHAT_ID: ${PILOT_TELEGRAM_CHAT_ID:-}
+      PILOT_VICTORIAMETRICS_URL: ${PILOT_VICTORIAMETRICS_URL:-}
       PILOT_NPM_URL: ${PILOT_NPM_URL:-}
       PGHOST: db
       PGUSER: pilot

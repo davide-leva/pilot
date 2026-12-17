@@ -577,7 +577,9 @@ function App() {
           query={resourceQuery}
           Inventory={Inventory}
         />
-      ) : !demo && !realInventory && !['logs', 'updates'].includes(page) ? (
+      ) : !demo &&
+        !realInventory &&
+        !['logs', 'updates', 'monitor'].includes(page) ? (
         <ServerHome />
       ) : (
         <main className="wrap">

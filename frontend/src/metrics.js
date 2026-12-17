@@ -1,4 +1,4 @@
-function traffic(current, previous) {
+function traffic(current, previous, selected) {
   if (!previous || current.agent_id !== previous.agent_id) return {}
   const seconds = (current.time - previous.time) / 1000
   if (
@@ -15,7 +15,7 @@ function traffic(current, previous) {
     tx = 0,
     count = 0
   for (const port of net?.io || []) {
-    if (!physical.has(port.name)) continue
+    if (selected ? port.name !== selected : !physical.has(port.name)) continue
     const baseline = old.get(port.name)
     const received = port.bytes_recv - baseline?.bytes_recv,
       sent = port.bytes_sent - baseline?.bytes_sent
@@ -34,7 +34,7 @@ function traffic(current, previous) {
     ? { down: (rx * 8) / seconds / 1e6, up: (tx * 8) / seconds / 1e6 }
     : {}
 }
-export function samples(history, nodeId) {
+export function samples(history, nodeId, selected) {
   const byTime = new Map()
   for (const snapshot of history) {
     const time = Date.parse(snapshot.collected_at)
@@ -57,7 +57,7 @@ export function samples(history, nodeId) {
       ram: memory?.used_percent,
       disk: volume?.used_percent,
       volume,
-      ...traffic(s, sorted[i - 1]),
+      ...traffic(s, sorted[i - 1], selected),
     }
   })
 }

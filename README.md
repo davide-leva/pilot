@@ -179,3 +179,20 @@ In **Risorse → Percorsi**, **Redirect** e **Stream TCP/UDP** si consultano le 
 Il comando `node --env-file=deploy/lab/.env deploy/lab/check.mjs` collauda le regole iniziali dopo `make lab`. Usa un laboratorio senza modifiche concorrenti. Il test modifica temporaneamente le fixture, le riporta ai valori iniziali e provoca un errore controllato per verificare il ripristino.
 
 Gitea conserva il repository di prova nei volumi del lab. Il primo avvio crea un commit su `main`. Il webhook firmato usa la chiave `LAB_HOOK`. Le API interne viaggiano in HTTP sulla rete Docker isolata. Usare esclusivamente dati di prova. Non è configurato alcun runner e un push non autorizza un deployment.
+
+## Monitoraggio
+
+Aprire **Operazioni → Monitoraggio** sul server reale. Il campionamento continua a browser chiuso. L’editor salva le regole in PostgreSQL. Il pannello **Notifiche** riporta gli ultimi 100 eventi. La demo conserva le proprie regole locali.
+
+- **Servizi** mostra la disponibilità degli ultimi 1, 7 o 30 giorni. I servizi associati a Docker usano lo stato del container. Per configurare un controllo HTTP attivo aggiungere l’indirizzo esatto dell’upstream a `PILOT_MONITOR_URLS` in `.env` e rilanciare `make up`. Separare gli indirizzi con una virgola. Il server invia HEAD senza credenziali, considera valide le risposte 2xx e 3xx e non segue redirect. Un servizio senza sorgente affidabile resta da verificare.
+- **Manutenzione** sospende il controllo di un servizio per 1–10080 minuti. È possibile terminarla in anticipo. Alla ripresa, il conteggio della durata riparte dal primo campione valido.
+- **Host e traffico** apre lo storico delle ultime due ore. Il selettore del traffico permette di passare dal totale delle interfacce fisiche a una singola interfaccia, incluse quelle virtuali.
+- **Regole** supporta servizi, host, container e certificati. Per esempio, scegliere un host, disco maggiore di 90%, durata 300 secondi e canale Pannello. Un episodio genera un solo allarme e un rientro. I campioni mancanti interrompono la durata e non producono un rientro. I certificati richiedono un inventario NPM verificato da meno di 15 minuti.
+
+Il laboratorio avvia un agent senza socket Docker né console e controlla `http://gitea:3000` dalla rete interna. L’agent osserva il proprio ambiente containerizzato. Dopo due campioni è possibile selezionare `eth0` nella scheda dell’host.
+
+### Canali opzionali
+
+Per Telegram creare il secret `secret://monitor/telegram` con il token del bot nel vault e impostare `PILOT_TELEGRAM_CHAT_ID` in `.env`. Dopo `make up` scegliere esplicitamente Telegram nella regola. Gli invii includono nome della regola, risorsa, gravità e tipo di evento. Una risposta persa lascia la consegna con esito incerto e non causa una seconda spedizione automatica.
+
+Per estendere la conservazione delle metriche impostare `PILOT_VICTORIAMETRICS_URL` con la base HTTP o HTTPS dell’istanza e rilanciare `make up`. Il server esporta le metriche numeriche disponibili e la disponibilità dei servizi tramite `/api/v1/import/prometheus`. L’interfaccia di Pilot consulta PostgreSQL. Lo storico esteso si consulta in VictoriaMetrics.

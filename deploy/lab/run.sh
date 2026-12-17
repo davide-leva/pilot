@@ -24,6 +24,7 @@ mkdir -p -m 711 .inventory/feed
 compose build server cloudflare
 compose stop gateway
 compose up -d --wait --no-build server npm cloudflare studio gitea
+compose up -d --force-recreate --no-deps agent
 nohup python3 listeners.py </dev/null >.inventory/log 2>&1 &
 if ! compose exec -T gitea gitea admin user list | grep -qw pilotlab; then
   sed -n 's/^LAB_GITEA=//p' .env | compose exec -T gitea sh -ec '

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync, writeFileSync, renameSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const lookalyke = 'http://cloudflare:4100'
@@ -205,6 +206,20 @@ const session = await ready(() =>
 assert(session.token)
 const api = client(pilot, session.token)
 try {
+  // Only a one-use invitation crosses into the agent. Its certificate and
+  // private key are stored on a separate volume inaccessible to setup.
+  await ready(async () => {
+    if (existsSync('/tmp/request') && !existsSync('/tmp/code')) {
+      const { code } = await api('/agents/invitations', {})
+      writeFileSync('/tmp/code.new', code + '\n', { mode: 0o600 })
+      renameSync('/tmp/code.new', '/tmp/code')
+    }
+    const hosts = await api('/network/nodes')
+    assert(
+      hosts.some((h) => h.name === 'pilot-lab-agent' && h.online && h.fresh),
+      'Agent di laboratorio non disponibile',
+    )
+  })
   const providers = await api('/providers')
   const secrets = await api('/secrets')
   for (const [kind, endpoint, value] of [

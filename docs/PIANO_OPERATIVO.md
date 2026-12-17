@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. B09 collega il catalogo servizi e gli inventari dei provider. B10 è collaudato sui provider del laboratorio. Le scritture confermate restano limitate a questo ambiente. Il collegamento di prova con Gitea verifica i push, mentre le release e il deploy restano in B12–B13.
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. B09 collega il catalogo servizi e gli inventari dei provider. B10 è collaudato sui provider del laboratorio. Le scritture confermate restano limitate a questo ambiente. B11 aggiunge monitoraggio e notifiche persistenti. Il collegamento di prova con Gitea verifica i push, mentre le release e il deploy restano in B12–B13.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -151,3 +151,10 @@ Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali d
 - [x] **B10.2** Nel laboratorio, pianificare e confermare la prima regola HTTPS con TLS, verificare nuovamente lo stato prima della scrittura e collaudare la convergenza senza scritture ripetute. Integrare le modifiche DNS e le verifiche di esito.
 - [x] **B10.3** Gestire percorsi e redirect di Studio preservando le altre regole, le direttive personalizzate e la query.
 - [x] **B10.4** Verificare le capacità di binding, gli ascolti effettivi e le pubblicazioni Docker. Gestire stream TCP/UDP e collaudare Gitea senza alterare SSH amministrativo.
+
+## B11 · Monitoraggio e notifiche
+
+- [x] Campionare lato server e mostrare disponibilità, manutenzione e storico dei servizi.
+- [x] Selezionare l’interfaccia nel grafico di traffico e gestire reset dei contatori e cambi di agent.
+- [x] Salvare regole e stato per risorsa, interrompere la continuità su dati mancanti e registrare allarme e rientro.
+- [x] Verificare un unico avviso sul pannello a browser chiuso. Collaudare Telegram e l’esportazione VictoriaMetrics con destinatari di test locali.

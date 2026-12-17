@@ -79,6 +79,8 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
 			w.Write(data)
 		}))
 	}
+	r.Get("/monitor", admin(a.monitoring))
+	r.Put("/monitor", admin(a.monitorChange))
 	r.Get("/reconcile", admin(a.reconcile))
 	if catalog.Lab {
 		r.Post("/lab/gitea/push", a.labPush)

@@ -18,6 +18,7 @@ import { hostHistory, demo } from './api'
 import { topology } from './network'
 import { samples, uptime } from './metrics'
 import { bytes, percent } from './dockerData'
+import { Picker } from './Picker'
 import { MetricChart } from './MetricChart'
 import './host.css'
 
@@ -66,6 +67,7 @@ export function HostPage({
     [source, id, data],
   )
   const [result, setResult] = useState(null)
+  const [iface, selectInterface] = useState('')
   const [minutes, range] = useState(60)
   const [hover, setHover] = useState(null)
   const nodeId = host?.id
@@ -75,8 +77,7 @@ export function HostPage({
     setHover(null)
     hostHistory(nodeId)
       .then((history) => {
-        if (active)
-          setResult({ version, id: nodeId, points: samples(history, nodeId) })
+        if (active) setResult({ version, id: nodeId, points: history })
       })
       .catch((error) => {
         if (active)
@@ -88,7 +89,10 @@ export function HostPage({
   }, [nodeId, version])
   const ready = result && result.id === nodeId
   const refreshing = loading || !ready || result.version !== version
-  const history = ready ? result.points : []
+  const history = useMemo(
+    () => (ready ? samples(result.points, nodeId, iface) : []),
+    [result, nodeId, ready, iface],
+  )
   const latest = history.at(-1)
   const end = latest?.time
   const start = end - (consoleView ? 15 : minutes) * 60000
@@ -255,6 +259,18 @@ export function HostPage({
                         Ultimo campione · {new Date(end).toLocaleString('it')}
                       </p>
                     </div>
+                    <Picker
+                      aria-label="Interfaccia per il traffico"
+                      value={iface}
+                      onValueChange={selectInterface}
+                      options={[
+                        ['', 'Traffico · Interfacce fisiche'],
+                        ...(metrics?.network?.io || []).map((p) => [
+                          p.name,
+                          'Traffico · ' + p.name,
+                        ]),
+                      ]}
+                    />
                     <div className="periods">
                       {[15, 60, 120].map((m) => (
                         <button
@@ -296,7 +312,7 @@ export function HostPage({
                       {...charts}
                       icon={ArrowDownUp}
                       metric="down"
-                      title="Traffico di rete"
+                      title={iface ? 'Traffico · ' + iface : 'Traffico di rete'}
                       caption="Ricezione / Invio"
                     />
                   </div>

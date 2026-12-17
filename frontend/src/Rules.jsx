@@ -47,7 +47,14 @@ function Toggle({ value, change, label }) {
     </button>
   )
 }
-export function Rules({ rules, save, resources }) {
+export function Rules({
+  rules,
+  save,
+  resources,
+  server = false,
+  telegram = false,
+  states = {},
+}) {
   const [draft, set] = useState(() => rules[0] || blank()),
     [message, tell] = useState(''),
     [remove, ask] = useState(false)
@@ -75,19 +82,25 @@ export function Rules({ rules, save, resources }) {
     tell('')
     ask(false)
   }
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault()
     if (!draft.name.trim()) return tell('Inserisci il nome della regola.')
     const rule = {
+      ...(server ? { duration: 0 } : {}),
       ...draft,
       name: draft.name.trim(),
       id: draft.id || crypto.getRandomValues(new Uint32Array(4)).join('-'),
     }
-    save(
-      original
-        ? rules.map((r) => (r.id === draft.id ? rule : r))
-        : [rule, ...rules],
-    )
+    try {
+      await save(
+        original
+          ? rules.map((r) => (r.id === draft.id ? rule : r))
+          : [rule, ...rules],
+      )
+    } catch (error) {
+      tell(error.message)
+      return
+    }
     set(rule)
     tell('Regola salvata')
     ask(false)
@@ -106,7 +119,11 @@ export function Rules({ rules, save, resources }) {
         </div>
         {rules.map((r) => {
           const Icon = icons[r.group],
-            n = r.enabled ? matches(r, resources).length : 0
+            n = server
+              ? Object.values(states[r.id] || {}).filter((x) => x.active).length
+              : r.enabled
+                ? matches(r, resources).length
+                : 0
           return (
             <button
               key={r.id}
@@ -136,8 +153,9 @@ export function Rules({ rules, save, resources }) {
           )
         })}
         <p>
-          I numeri indicano quante risorse soddisfano ogni regola attiva. Le
-          verifiche avvengono con Monitoraggio aperto.
+          {server
+            ? 'I numeri indicano gli allarmi aperti. Il server valuta le regole anche a browser chiuso.'
+            : 'I numeri indicano quante risorse soddisfano ogni regola attiva. Le verifiche avvengono con Monitoraggio aperto.'}
         </p>
       </aside>
       <form className="panel rule-form" onSubmit={submit}>
@@ -243,7 +261,15 @@ export function Rules({ rules, save, resources }) {
                 {initial == null ? (
                   <Select
                     label={'Valore ' + (i + 1)}
-                    options={options}
+                    options={
+                      server && c.key === 'status'
+                        ? Object.fromEntries(
+                            Object.entries(options).filter(
+                              ([k]) => k !== 'conflict',
+                            ),
+                          )
+                        : options
+                    }
                     value={c.value}
                     change={(value) => change(i, { value })}
                   />
@@ -300,6 +326,29 @@ export function Rules({ rules, save, resources }) {
             <Plus />
             Aggiungi condizione
           </button>
+          {server && (
+            <label>
+              Durata minima in secondi
+              <input
+                type="number"
+                className="avel-input"
+                min="0"
+                max="86400"
+                required
+                value={draft.duration ?? 0}
+                onChange={(e) =>
+                  patch({
+                    duration:
+                      e.target.value === '' ? '' : Number(e.target.value),
+                  })
+                }
+              />
+              <small>
+                Zero per avvisare al primo campione. Una lettura mancante
+                interrompe il conteggio.
+              </small>
+            </label>
+          )}
           <h3>
             <Bell />
             Notifica
@@ -323,13 +372,22 @@ export function Rules({ rules, save, resources }) {
               Canale
               <Select
                 label="Canale"
-                options={{
-                  Pannello: 'Pannello',
-                  Telegram: 'Telegram · demo',
-                  Discord: 'Discord · demo',
-                  Email: 'Email · demo',
-                  Webhook: 'Webhook · demo',
-                }}
+                options={
+                  server
+                    ? {
+                        Pannello: 'Pannello',
+                        ...(telegram || draft.channel === 'Telegram'
+                          ? { Telegram: 'Telegram' }
+                          : {}),
+                      }
+                    : {
+                        Pannello: 'Pannello',
+                        Telegram: 'Telegram · demo',
+                        Discord: 'Discord · demo',
+                        Email: 'Email · demo',
+                        Webhook: 'Webhook · demo',
+                      }
+                }
                 value={draft.channel}
                 change={(channel) => patch({ channel })}
               />
@@ -348,7 +406,12 @@ export function Rules({ rules, save, resources }) {
                 {hits.map((r) => r.name).join(', ') ||
                   'Nessuna risorsa corrispondente nei dati disponibili.'}
               </p>
-              {draft.channel !== 'Pannello' && (
+              {server && !telegram && (
+                <small>
+                  Telegram non configurato. Gli avvisi restano nel pannello.
+                </small>
+              )}
+              {!server && draft.channel !== 'Pannello' && (
                 <small>Invio simulato, nessun messaggio esterno.</small>
               )}
             </div>
@@ -398,9 +461,14 @@ export function Rules({ rules, save, resources }) {
               </Button>
               <Button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const next = rules.filter((r) => r.id !== draft.id)
-                  save(next)
+                  try {
+                    await save(next)
+                  } catch (error) {
+                    tell(error.message)
+                    return
+                  }
                   set(next[0] || blank())
                   ask(false)
                   tell('')
