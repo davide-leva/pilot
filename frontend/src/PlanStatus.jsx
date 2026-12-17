@@ -75,7 +75,11 @@ export function PlanStatus({ plan, offline }) {
                 ? 'Servizio raggiungibile.'
                 : ['down', 'error'].includes(c.status)
                   ? 'Servizio irraggiungibile. Controlla log e proxy.'
-                  : 'Verifica HTTP in attesa di dati aggiornati.'}
+                  : c.status === 'unverified'
+                    ? 'Nessuna prova HTTP. Verifica gli indirizzi autorizzati del monitor.'
+                    : c.status === 'maintenance'
+                      ? 'Servizio in manutenzione.'
+                      : 'Verifica HTTP in attesa di dati aggiornati.'}
             </p>
           ))
         ) : (

@@ -72,7 +72,14 @@ func TestAssistantCopilot(t *testing.T) {
 	}
 	_, err = db.Exec("UPDATE operations SET state='completed',verified_at=now() WHERE id=$1", id)
 	check(err)
-	_, err = db.Exec("INSERT INTO monitor_samples VALUES(1,now()-interval '1 minute','up',10),(1,clock_timestamp(),'down',NULL)")
+	_, err = db.Exec(`INSERT INTO monitor_samples VALUES(1,now()-interval '1 minute','up',10,md5('http://web')),(1,clock_timestamp(),'up',NULL,NULL)`)
+	check(err)
+	var status string
+	check(db.QueryRow("SELECT status FROM operation_checks WHERE id=$1", id).Scan(&status))
+	if status != "pending" {
+		t.Fatal("Docker state reported as HTTP success", status)
+	}
+	_, err = db.Exec("INSERT INTO monitor_samples VALUES(1,clock_timestamp(),'down',NULL,md5('http://web'))")
 	check(err)
 	var conversation string
 	check(db.QueryRow("SELECT conversation_id FROM operations WHERE id=$1", id).Scan(&conversation))

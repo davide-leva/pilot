@@ -255,11 +255,31 @@ Per un agent esterno servono Docker CLI, il plugin Compose v2 con supporto per `
 
 Per una migrazione irreversibile impostare `deploy.irreversible: true` nel manifest della release. In caso di errore Pilot richiede un intervento manuale. Un ripristino automatico riguarda l’immagine, le versioni dei secret ancora disponibili e i campi gestiti modificati dalla singola esecuzione. Dati e volumi restano invariati.
 
-## Assistente e MCP Observer
+## Assistente e MCP
 
 Nel [laboratorio](http://127.0.0.1:8190/#/dashboard) aprire **AI** nell’intestazione. La modalità guidata predefinita usa i dati reali di Pilot senza chiamare modelli esterni. Provare «Qual è l’ultima release sana di Studio?» e «Quali host sono online?». Il selettore riapre una conversazione salvata. Ogni fonte riporta la data dei dati e segnala risultati mancanti, parziali o obsoleti.
 
-Le due funzioni sono indipendenti e disabilitate per impostazione iniziale nell’installazione ordinaria. Configurare il servizio server e ricrearlo dopo le modifiche. Il primo profilo disponibile è l’amministratore Pilot. Gli strumenti sono in sola lettura. Le operazioni e l’accesso speciale alla console appartengono a B15.
+Le due funzioni sono indipendenti e disabilitate per impostazione iniziale nell’installazione ordinaria. Configurare il servizio server e ricrearlo dopo le modifiche. La chat è riservata all’amministratore Pilot. Con `PILOT_AI_MODE=copilot` (predefinito) può preparare piani. Per limitare la chat alla diagnosi impostare `PILOT_AI_MODE=observer` e ricreare il server. La modalità autonoma non è disponibile.
+
+### Operazioni dalla chat
+
+Chiedere «Prepara un piano per riavviare lo stack studio» a un modello con strumenti. In alternativa `/stack 1 restart studio` prepara direttamente il piano senza inviare la richiesta al modello. Sostituire 1 con l’ID dell’host. Le azioni disponibili sono `start`, `stop` e `restart`.
+
+1. Seguire il link generato da Pilot verso **Operations**. Controllare host, stato, ordine dei container, possibili interruzioni e scadenza. Rifiutare con **Annulla piano** oppure premere **Conferma piano**. Una risposta in chat non conferma mai il piano.
+2. Tornare alla conversazione per seguire il job. Il server aggiorna la chat tramite SSE e recupera lo stato alla riapertura. Il job prosegue anche chiudendo la chat.
+3. Per avvio e riavvio controllare il risultato HTTP separato. Occorre un servizio associato al container e un controllo della release oppure l’upstream esatto in `PILOT_MONITOR_URLS`. Senza una prova successiva al job Pilot segnala che la raggiungibilità resta da verificare.
+
+Il Copilot può anche proporre il riallineamento di un singolo record DNS o di una rotta già gestiti dai provider di laboratorio. Per i deploy seleziona l’ultima build verificata, applica i controlli del progetto e vincola le versioni dei secret. I valori dei secret restano nel vault. Le proposte compaiono in Operations, con scadenza di cinque minuti. Per Docker il piano scade dopo dieci minuti.
+
+### Console host
+
+La console richiede una delega separata. In laboratorio inviare `/console`, aprire **Console host**, scegliere **pilot-console-lab**, controllare account, privilegi e durata, quindi autorizzare la sessione. Questo secondo agent è isolato dal socket Docker. Serve unicamente a provare un servizio HTTP locale che inizialmente risponde 503.
+
+- Con `/console status` si controlla lo stato. Il codice 1 indica che il servizio di prova è ancora fermo.
+- Con `/console repair` il terminale esegue il ripristino e avvia anche `verify`, che interroga il servizio locale. Il codice 0 indica successo.
+- Con **Revoca** si interrompe la sessione. La scadenza è di uno o cinque minuti. Una nuova conversazione o un altro login non ereditano l’accesso. I comandi con barra sono gestiti da Pilot anche quando OpenAI è configurato.
+
+Su un host reale il terminale dedicato è disabilitato finché l’agent non viene avviato con `--assistant-console`. Richiede un agent con privilegi per cambiare identità, un account Linux dedicato `pilot-ai` senza privilegi amministrativi e tre programmi eseguibili senza argomenti in `/usr/local/lib/pilot-console/` chiamati `status`, `repair` e `verify`. Installarli come root con permessi 0755 in una directory controllata da root. Assegnare all’account solo i permessi strettamente necessari sul servizio. Gli stessi comandi sono disponibili al modello durante la delega. La sessione PTY usa mTLS e restituisce soltanto i codici di uscita. L’audit conserva intervento, esito e dati della delega. Il flag `--console` per l’accesso umano rimane indipendente.
 
 ### Chat
 
@@ -302,5 +322,16 @@ Il client usa `https://pilot.example.org/mcp` con Streamable HTTP, POST JSON-RPC
 | `dns:read`, `certs:read`, `proxy:read` | Dominio esatto |
 | `projects:read` | Nome progetto |
 | `operations:read` | ID operazione dell’utente |
+| `docker:plan` | ID host con `docker:read` |
+| `dns:plan`, `proxy:plan` | Dominio con il rispettivo permesso di lettura |
+| `deploy:plan` | Nome progetto con `projects:read`. Se gestisce un dominio servono anche `dns:plan`, `proxy:plan` e `certs:read` sul dominio |
+
+I client MCP partono in lettura. Aggiungere i permessi di pianificazione sia alla delega sia al token per esporre i relativi strumenti. Esempio di chiamata per preparare un piano senza eseguirlo.
+
+```json
+{"name":"stack_plan","arguments":{"resource":"1","action":"docker.restart","container":"","stack":"studio"}}
+```
+
+Per un singolo container usare il valore `container_id` di `docker_status` e lasciare `stack` vuoto. Per `proxy_plan`, `dns_plan` e `deploy_plan` passare solo `resource`. La conferma e la delega della console sono escluse dagli strumenti MCP.
 
 Ogni elenco contiene stringhe. Usare `"*"` solo per delegare tutte le risorse dell’ambito. Con `tools/list` il client vede l’intersezione tra delega e token. Per `tools/call` usare per esempio `{"name":"host_status","arguments":{"resource":"1"}}`. Una stringa vuota elenca le risorse autorizzate, con un massimo di 30 risultati e 16 kB di dati. `logs_search` richiede un ID host, `minutes` da 1 a 1440 e `limit` da 1 a 30. Usa l’archivio VictoriaLogs e restituisce orari, gravità e categorie degli eventi, senza messaggi grezzi.

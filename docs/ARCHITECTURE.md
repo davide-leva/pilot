@@ -249,7 +249,7 @@ Con `npm run demo` la chat non richiede un modello. Per abilitare [Ollama](https
 
 ### AI Agent e conversazioni
 
-La sessione espone il provider abilitato con `PILOT_AI_ENABLED=1` sul server. La chat invia `message` e, per proseguire, `conversation_id` a `POST /api/assistant/messages`. Riceve `answer`, `conversation_id`, `model` e `sources`. La cronologia proviene esclusivamente da PostgreSQL. Il server ignora il campo legacy `history`. Una conversazione accetta un solo invio alla volta. Gli identificativi di piani e job sono previsti in B15.
+La sessione espone il provider abilitato con `PILOT_AI_ENABLED=1` sul server. La chat invia `message` e, per proseguire, `conversation_id` a `POST /api/assistant/messages`. Riceve `answer`, `conversation_id`, `model` e `sources`. La cronologia proviene esclusivamente da PostgreSQL. Il server ignora il campo legacy `history`. Una conversazione accetta un solo invio alla volta. Le fonti dei piani includono `plan_id`. Il flusso SSE autenticato `GET /api/assistant/conversations/{id}/plans` riporta il job e le verifiche di quella conversazione.
 
 1. Pilot identifica il richiedente e seleziona gli strumenti consentiti per la conversazione.
 2. L’adattatore del modello traduce gli schemi degli strumenti nel formato del provider. Con OpenAI usa la Responses API con [function calling](https://developers.openai.com/api/docs/guides/function-calling). Per Ollama verifica le capacità del modello configurato. Se il modello non supporta chiamate strutturate, può solo spiegare i dati forniti da Pilot.
@@ -262,7 +262,7 @@ La configurazione per istanza comprende provider, modello, limiti di costo stima
 
 Il modulo espone `/mcp` sul dominio dell’istanza Pilot tramite [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports) su HTTPS. L’endpoint è disabilitato per impostazione iniziale. L’amministratore abilita i client e le risorse accessibili. Il server implementa il profilo di [autorizzazione MCP](https://modelcontextprotocol.io/specification/latest/basic/authorization) come resource server OAuth 2.1. Verifica emittente, destinatario, scadenza e ambiti del token a ogni richiesta. I token ricevuti non vengono inoltrati a Docker, Cloudflare, Nginx Proxy Manager o al modello.
 
-B14 espone in sola lettura gli strumenti di stato e diagnosi. Gli strumenti con suffisso `_plan` sono previsti in B15. Il [profilo OAuth e i limiti operativi](../README.md#assistente-e-mcp-observer) sono configurati per istanza. Il contratto espone gli [strumenti MCP](https://modelcontextprotocol.io/specification/latest/server/tools). Con `tools/list` il client scopre gli strumenti disponibili per la sua identità. Con `tools/call` invia argomenti strutturati. Pilot valida nuovamente schema, identità, ambiti e accesso alla risorsa anche se il client conosce già il nome dello strumento.
+B14 espone in sola lettura gli strumenti di stato e diagnosi. B15 aggiunge gli strumenti `_plan` con delega esplicita. Il [profilo OAuth e i limiti operativi](../README.md#assistente-e-mcp) sono configurati per istanza. Il contratto espone gli [strumenti MCP](https://modelcontextprotocol.io/specification/latest/server/tools). Con `tools/list` il client scopre gli strumenti disponibili per la sua identità. Con `tools/call` invia argomenti strutturati. Pilot valida nuovamente schema, identità, ambiti e accesso alla risorsa anche se il client conosce già il nome dello strumento.
 
 | Strumento proposto | Ambito richiesto | Risultato |
 | --- | --- | --- |
@@ -299,12 +299,16 @@ In AvelStudio l’amministratore vede host, account Linux, scopo, assistente, du
 
 L’agent usa il canale mTLS esistente e una sessione dedicata. L’assistente non eredita il terminale o le credenziali dell’amministratore. L’operatore può osservare e interrompere la sessione. Alla revoca o alla scadenza Pilot blocca nuovi input e l’agent termina la sessione. La chiusura non annulla modifiche già eseguite. L’audit registra delega, identità, host, durata, intervento ed esito, escludendo credenziali e trascrizioni grezze. Dopo l’intervento l’assistente verifica la risoluzione tramite gli strumenti di lettura.
 
+Il terminale B15 esegue tre programmi installati sull’host, `status`, `repair` e `verify`, senza argomenti. L’agent accetta solo questi ingressi e trasmette i codici di uscita. La delega vive in memoria e termina al riavvio del server. Le [istruzioni di configurazione](../README.md#console-host) descrivono i prerequisiti e la prova nel laboratorio.
+
 ### Dal piano all’esecuzione
 
 1. **Preparazione.** Pilot rilegge l’inventario, valida i vincoli del dominio e registra un piano con istanza, richiedente, client, risorse, stato iniziale, differenze, impatto, verifiche, eventuale ripristino e scadenza. Se mancano dati necessari, il piano resta bloccato.
 2. **Revisione.** Il client riceve un riepilogo e un collegamento ad AvelStudio. L’approvazione è associata alla versione esatta del piano. Modificare i parametri genera una nuova versione. Un messaggio in chat o il consenso generico del client MCP non valgono come approvazione del piano.
 3. **Conferma.** Pilot verifica nuovamente identità, autorizzazioni, scadenza e stato delle risorse. Se lo stato è cambiato richiede un nuovo piano. In una sola transazione registra l’autorizzazione e accoda il job River. La chiave di idempotenza impedisce che una conferma ripetuta esegua due volte la stessa modifica.
 4. **Esecuzione e verifica.** Il worker ricontrolla le precondizioni prima della scrittura, usa i normali servizi applicativi e verifica il risultato. In caso di errore esegue il ripristino previsto quando possibile, altrimenti segnala la necessità di intervento. Chiudere la chat non annulla un job già accodato.
+
+Docker usa i piani Operations e i deploy usano la coda River delle release. Il riallineamento DNS e proxy del laboratorio mantiene la conferma sincrona del catalogo, con confronto dell’impronta e rilettura del provider. Non abilita la creazione arbitraria di record o stream. L’esito HTTP di un avvio Docker richiede una misura attiva successiva al job sullo stesso upstream o un controllo di release aggiornato.
 
 **Esempio Gitea.** Alla richiesta di esporre Git via SSH sulla porta 22, Pilot consulta interfacce, socket dell’host, pubblicazioni Docker e stream esistenti. Se SSH amministrativo occupa `0.0.0.0:22`, il piano segnala il conflitto e blocca la modifica. Se l’indirizzo dedicato è libero, mostra il percorso fino a Gitea. Dopo la conferma verifica separatamente il servizio Git e la continuità dell’accesso amministrativo.
 

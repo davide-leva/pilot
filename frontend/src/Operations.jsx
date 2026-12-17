@@ -199,7 +199,11 @@ export function Operations({ initialHost, planId }) {
                       ? 'Servizio raggiungibile dopo il job.'
                       : ['down', 'error'].includes(c.status)
                         ? 'Job completato, servizio irraggiungibile. Controlla i log e la destinazione del proxy.'
-                        : 'Job completato. In attesa di una verifica HTTP aggiornata.'}
+                        : c.status === 'unverified'
+                          ? 'Nessuna prova HTTP. Verifica gli indirizzi autorizzati del monitor.'
+                          : c.status === 'maintenance'
+                            ? 'Servizio in manutenzione.'
+                            : 'Job completato. In attesa di una verifica HTTP aggiornata.'}
                   </Alert>
                 ))
               ) : (

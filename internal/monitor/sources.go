@@ -39,12 +39,12 @@ SELECT json_build_object(
  WHERE kind='npm' AND healthy AND checked_at>now()-interval '15 minutes' AND endpoint=$1),'[]'))`
 
 type Service struct {
-	ID               int64
-	Name, Upstream   string
-	TLS, Maintenance bool
-	Status           string
-	Latency          *int64
-	Sample           sql.NullTime
+	ID                          int64
+	Name, Upstream              string
+	TLS, Maintenance, HTTPProbe bool
+	Status                      string
+	Latency                     *int64
+	Sample                      sql.NullTime
 }
 
 func collect(ctx context.Context, db *sql.DB, now time.Time) (Resources, []Service, error) {
@@ -100,6 +100,7 @@ func probe(ctx context.Context, s *Service) {
 			return
 		}
 		client := http.Client{Timeout: 2500 * time.Millisecond, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		s.HTTPProbe = true
 		s.Sample = sql.NullTime{}
 		start := time.Now()
 		res, e := client.Do(req)

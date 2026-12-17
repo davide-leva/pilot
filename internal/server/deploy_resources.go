@@ -125,7 +125,7 @@ func (x executor) reconcileRelease(ctx context.Context, c projects.Connector, p 
 		return r, false
 	}
 	if c.Monitor {
-		_, err = x.db.ExecContext(ctx, `INSERT INTO release_checks(service_id,domain,upstream,healthy) VALUES($1,$2,$3,true) ON CONFLICT(service_id) DO UPDATE SET checked_at=now(),healthy=true,domain=excluded.domain,upstream=excluded.upstream`, r.service, c.Domain, r.upstream)
+		_, err = x.db.ExecContext(ctx, `INSERT INTO release_checks(service_id,domain,upstream,healthy) VALUES($1,$2,$3,true) ON CONFLICT(service_id) DO UPDATE SET checked_at=now(),probed_at=NULL,healthy=true,domain=excluded.domain,upstream=excluded.upstream`, r.service, c.Domain, r.upstream)
 	}
 	return r, err == nil
 }
@@ -160,12 +160,13 @@ func (x executor) checkServices(ctx context.Context) {
 		}
 		var id int64
 		var domain string
-		err := x.db.QueryRowContext(ctx, `UPDATE release_checks SET checked_at=now() WHERE service_id=(SELECT s.id FROM release_checks r JOIN services s ON s.id=r.service_id AND s.domain=r.domain AND s.upstream=r.upstream WHERE checked_at<=now()-interval '60 seconds' AND coalesce(s.maintenance_until,now())<=now() ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING service_id,domain`).Scan(&id, &domain)
+		var started time.Time
+		err := x.db.QueryRowContext(ctx, `UPDATE release_checks SET checked_at=now() WHERE service_id=(SELECT s.id FROM release_checks r JOIN services s ON s.id=r.service_id AND s.domain=r.domain AND s.upstream=r.upstream WHERE checked_at<=now()-interval '60 seconds' AND coalesce(s.maintenance_until,now())<=now() ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING service_id,domain,checked_at`).Scan(&id, &domain, &started)
 		if err != nil {
 			continue
 		}
 		a, _, _, err := x.adapter(ctx, "npm")
 		ok := err == nil && a.ReleaseHealth(ctx, domain)
-		x.db.ExecContext(ctx, "UPDATE release_checks SET healthy=$1 WHERE service_id=$2 AND domain=$3", ok, id, domain)
+		x.db.ExecContext(ctx, "UPDATE release_checks SET healthy=$1,probed_at=$4 WHERE service_id=$2 AND domain=$3 AND checked_at=$4", ok, id, domain, started)
 	}
 }
