@@ -257,11 +257,13 @@ Per una migrazione irreversibile impostare `deploy.irreversible: true` nel manif
 
 ## Assistente e MCP Observer
 
-Nel [laboratorio](http://127.0.0.1:8190/#/dashboard) aprire **AI** nell’intestazione. La modalità guidata usa i dati reali di Pilot senza chiamare modelli esterni. Provare «Qual è l’ultima release sana di Studio?» e «Quali host sono online?». Il selettore riapre una conversazione salvata. Ogni fonte riporta la data dei dati e segnala risultati mancanti, parziali o obsoleti.
+Nel [laboratorio](http://127.0.0.1:8190/#/dashboard) aprire **AI** nell’intestazione. La modalità guidata predefinita usa i dati reali di Pilot senza chiamare modelli esterni. Provare «Qual è l’ultima release sana di Studio?» e «Quali host sono online?». Il selettore riapre una conversazione salvata. Ogni fonte riporta la data dei dati e segnala risultati mancanti, parziali o obsoleti.
 
 Le due funzioni sono indipendenti e disabilitate per impostazione iniziale nell’installazione ordinaria. Configurare il servizio server e ricrearlo dopo le modifiche. Il primo profilo disponibile è l’amministratore Pilot. Gli strumenti sono in sola lettura. Le operazioni e l’accesso speciale alla console appartengono a B15.
 
 ### Chat
+
+Per provare OpenAI nel laboratorio impostare `PILOT_AI_ENABLED=1`, `PILOT_AI_PROVIDER=openai` e `PILOT_AI_MODEL` in `deploy/lab/.env`, quindi eseguire `make lab`. Solo con questo provider il server usa una rete privata aggiuntiva e un relay CONNECT limitato a `api.openai.com:443`. La verifica TLS rimane sul server. Creare la chiave di prova nel vault del lab sotto **Deployment → Secrets**, ambito `assistant`, nome `openai`. Non occorre riavviare il server dopo aver salvato la chiave. Per tornare alle risposte locali impostare `PILOT_AI_PROVIDER=guided` e rieseguire `make lab`. Usare un progetto OpenAI di test e dati di laboratorio privi di informazioni riservate.
 
 Impostare `PILOT_AI_ENABLED=1` e scegliere `PILOT_AI_PROVIDER`.
 
