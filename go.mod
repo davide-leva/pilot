@@ -14,6 +14,7 @@ require (
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/vishvananda/netlink v1.3.1
 	golang.org/x/crypto v0.62.0
+	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
@@ -41,7 +42,6 @@ require (
 	github.com/vishvananda/netns v0.0.5 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261110000943-09e21b237f2c // indirect

@@ -191,15 +191,16 @@ func (v *Vault) Resolve(ctx context.Context, user int64, id string, version int6
 
 // ProviderToken resolves only the binding saved for this exact destination.
 // A concurrent change of provider cannot redirect an in-flight credential.
-func (v *Vault) ProviderToken(ctx context.Context, user int64, kind, endpoint, revision string) ([]byte, error) {
-	if err := admin(ctx, v.db, user); err != nil {
-		return nil, err
+func (v *Vault) ProviderToken(ctx context.Context, user int64, kind, endpoint, revision string, tx *sql.Tx) ([]byte, error) {
+	query := v.db.QueryRowContext
+	if tx != nil {
+		query = tx.QueryRowContext
 	}
 	var id, ref string
 	var encrypted []byte
 	var version int64
-	err := v.db.QueryRowContext(ctx, `SELECT s.id,s.ref,s.version,s.ciphertext FROM providers p JOIN secrets s ON s.id=p.secret_id
- WHERE p.kind=$1 AND p.endpoint=$2 AND p.revision=$3`, kind, endpoint, revision).Scan(&id, &ref, &version, &encrypted)
+	err := query(ctx, `SELECT s.id,s.ref,s.version,s.ciphertext FROM providers p JOIN secrets s ON s.id=p.secret_id
+ WHERE p.kind=$1 AND p.endpoint=$2 AND p.revision=$3 AND EXISTS(SELECT 1 FROM users WHERE id=$4 AND username='admin')`, kind, endpoint, revision, user).Scan(&id, &ref, &version, &encrypted)
 	if err != nil {
 		return nil, err
 	}

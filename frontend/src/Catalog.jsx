@@ -260,7 +260,11 @@ function ProviderEditor({ item, close, refresh }) {
   return (
     <Editor
       title={providers[item.kind]}
-      description="Associa un token API Bearer con permessi di lettura. Avvia la verifica dopo il salvataggio."
+      description={
+        item.kind === 'cloudflare'
+          ? 'Usa un token con permessi Zone Read e DNS Read. Pilot risolve il nome al salvataggio e memorizza l’ID della zona.'
+          : 'Associa un token API Bearer con permessi di lettura. Avvia la verifica dopo il salvataggio.'
+      }
       close={close}
       save={save}
       disabled={!secret || !item.endpoint}
@@ -278,17 +282,22 @@ function ProviderEditor({ item, close, refresh }) {
           Il token verrà trasmesso in HTTP senza cifratura.
         </Alert>
       )}
-      {item.kind === 'cloudflare' && (
-        <FormField label="ID zona">
-          <Input
-            required
-            pattern="[a-fA-F0-9]{32}"
-            readOnly={!!item.zone}
-            name="zone"
-            defaultValue={item.zone || ''}
-          />
-        </FormField>
-      )}
+      {item.kind === 'cloudflare' &&
+        (item.revision && !item.zone ? (
+          <p>Zona già collegata. Premi Verifica per recuperarne il nome.</p>
+        ) : (
+          <FormField label="Nome della zona">
+            <Input
+              required
+              placeholder="example.com"
+              autoCapitalize="none"
+              spellCheck={false}
+              readOnly={!!item.zone}
+              name="zone"
+              defaultValue={item.zone || ''}
+            />
+          </FormField>
+        ))}
       <FormField label="Secret del token">
         <Picker
           aria-label="Secret del token"

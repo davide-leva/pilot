@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"regexp"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/net/idna"
 	"pilot/internal/catalog"
 	"pilot/internal/secrets"
 )
@@ -80,8 +82,8 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
 	r.Post("/services", admin(a.service))
 	r.Put("/services/{id}", admin(a.service))
 	r.Delete("/services/{id}", admin(a.service))
-	r.Put("/providers/{kind}", admin(a.providerConfig))
-	r.Delete("/providers/{kind}", admin(a.providerConfig))
+	r.Put("/providers/{kind}", admin(func(w http.ResponseWriter, r *http.Request) { a.providerConfig(w, r, v) }))
+	r.Delete("/providers/{kind}", admin(func(w http.ResponseWriter, r *http.Request) { a.providerConfig(w, r, v) }))
 	r.Post("/providers/{kind}/sync", admin(func(w http.ResponseWriter, r *http.Request) { a.syncProvider(w, r, v) }))
 	r.Get("/resources/{kind}", admin(a.resources))
 	r.Put("/resources/{kind}/binding", admin(a.resources))
@@ -159,7 +161,18 @@ func (a api) service(w http.ResponseWriter, r *http.Request) {
 	finishCatalog(w, r, tx, "Servizio salvato · "+input.Name, id)
 }
 
-func (a api) providerConfig(w http.ResponseWriter, r *http.Request) {
+func zoneName(raw string) string {
+	name, err := idna.Lookup.ToASCII(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+	if err != nil || len(name) > 253 || !strings.Contains(name, ".") || !domainPattern.MatchString(name) {
+		return ""
+	}
+	if _, err := netip.ParseAddr(name); err == nil {
+		return ""
+	}
+	return name
+}
+
+func (a api) providerConfig(w http.ResponseWriter, r *http.Request, v *secrets.Vault) {
 	kind := chi.URLParam(r, "kind")
 	endpoint := providerURL(kind)
 	ctx := r.Context()
@@ -186,12 +199,20 @@ func (a api) providerConfig(w http.ResponseWriter, r *http.Request) {
 		Secret         string `json:"secret_id"`
 		Zone, Revision string
 	}
-	if !bodyJSON(w, r, &input) || !catalog.ValidEndpoint(endpoint) || kind == "cloudflare" && !catalog.ZoneID.MatchString(input.Zone) || kind == "npm" && input.Zone != "" {
+	if !bodyJSON(w, r, &input) || !catalog.ValidEndpoint(endpoint) || kind == "npm" && input.Zone != "" {
 		fail(w, 400, "Controlla endpoint, zona e secret")
 		return
 	}
+	if kind == "cloudflare" && (input.Revision == "" || input.Zone != "") {
+		input.Zone = zoneName(input.Zone)
+		if input.Zone == "" {
+			fail(w, 400, "Inserisci il nome della zona, ad esempio example.com")
+			return
+		}
+	}
+	revision := rand.Text()
 	query := `INSERT INTO providers(kind,endpoint,zone,secret_id,revision) VALUES($1,$2,$3,$4,$5)`
-	args := []any{kind, endpoint, input.Zone, input.Secret, rand.Text()}
+	args := []any{kind, endpoint, input.Zone, input.Secret, revision}
 	if input.Revision != "" {
 		query = `UPDATE providers SET secret_id=$4,revision=$5,healthy=false,checked_at=NULL WHERE kind=$1 AND endpoint=$2 AND zone=$3 AND revision=$6`
 		args = append(args, input.Revision)
@@ -205,6 +226,26 @@ func (a api) providerConfig(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Scollega il provider prima di cambiare destinazione")
 		return
 	}
+	if kind == "cloudflare" && input.Revision == "" {
+		// Resolve against the pending binding. A failed lookup rolls back the
+		// connection, leaving no half-configured provider or orphaned secret link.
+		token, err := v.ProviderToken(ctx, ctx.Value(userKey{}).(int64), kind, endpoint, revision, tx)
+		if err != nil {
+			secretError(w, err)
+			return
+		}
+		defer clear(token)
+		adapter := catalog.Adapter{Endpoint: endpoint, Token: string(token)}
+		id, err := adapter.ResolveZone(ctx, input.Zone)
+		if err != nil {
+			fail(w, 422, err.Error())
+			return
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE providers SET zone_id=$1 WHERE kind='cloudflare' AND revision=$2", id, revision); err != nil {
+			unavailable(w)
+			return
+		}
+	}
 	finishCatalog(w, r, tx, "Provider collegato · "+kind, kind)
 }
 
@@ -213,18 +254,21 @@ func (a api) syncProvider(w http.ResponseWriter, r *http.Request, v *secrets.Vau
 	defer cancel()
 	kind := chi.URLParam(r, "kind")
 	endpoint := providerURL(kind)
-	var zone, revision string
-	if a.db.QueryRowContext(ctx, "SELECT zone,revision FROM providers WHERE kind=$1 AND endpoint=$2", kind, endpoint).Scan(&zone, &revision) != nil {
+	var zone, zoneID, revision string
+	if a.db.QueryRowContext(ctx, "SELECT zone,zone_id,revision FROM providers WHERE kind=$1 AND endpoint=$2", kind, endpoint).Scan(&zone, &zoneID, &revision) != nil {
 		fail(w, 409, "Configura il provider")
 		return
 	}
-	token, err := v.ProviderToken(ctx, ctx.Value(userKey{}).(int64), kind, endpoint, revision)
+	token, err := v.ProviderToken(ctx, ctx.Value(userKey{}).(int64), kind, endpoint, revision, nil)
 	defer clear(token)
 	var snapshot catalog.Snapshot
 	if err == nil {
 		adapter := catalog.Adapter{Endpoint: endpoint, Token: string(token)}
 		if kind == "cloudflare" {
-			snapshot, err = adapter.Cloudflare(ctx, zone)
+			snapshot, err = adapter.Cloudflare(ctx, zoneID)
+			if err == nil && zone == "" {
+				zone = zoneName(adapter.ZoneName(ctx, zoneID))
+			}
 		} else {
 			snapshot, err = adapter.NPM(ctx)
 		}
@@ -236,7 +280,7 @@ func (a api) syncProvider(w http.ResponseWriter, r *http.Request, v *secrets.Vau
 		return
 	}
 	defer tx.Rollback()
-	res, e := tx.ExecContext(r.Context(), `UPDATE providers SET healthy=$1,checked_at=now(),snapshot=CASE WHEN $1 THEN $2::jsonb ELSE snapshot END,revision=$3 WHERE kind=$4 AND revision=$5`, err == nil, data, rand.Text(), kind, revision)
+	res, e := tx.ExecContext(r.Context(), `UPDATE providers SET healthy=$1,checked_at=now(),snapshot=CASE WHEN $1 THEN $2::jsonb ELSE snapshot END,revision=$3,zone=$6 WHERE kind=$4 AND revision=$5`, err == nil, data, rand.Text(), kind, revision, zone)
 	if e != nil {
 		unavailable(w)
 		return

@@ -165,3 +165,41 @@ func ValidEndpoint(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Scheme == "http" || u.Scheme == "https")
 }
+
+// ResolveZone accepts only a unique, exact match across all accessible accounts.
+func (a Adapter) ResolveZone(ctx context.Context, name string) (string, error) {
+	var response struct {
+		Success bool
+		Result  []struct{ ID, Name string }
+		Info    struct {
+			Pages int `json:"total_pages"`
+			Total int `json:"total_count"`
+		} `json:"result_info"`
+	}
+	if a.get(ctx, "/zones?name="+url.QueryEscape(name), &response) != nil || !response.Success {
+		return "", errors.New("Impossibile leggere le zone Cloudflare. Verifica la connessione e il permesso Zone Read del token.")
+	}
+	if len(response.Result) == 0 {
+		return "", errors.New("Zona Cloudflare non trovata. Verifica il nome e l’accesso del token alla zona.")
+	}
+	if len(response.Result) != 1 || response.Info.Pages > 1 || response.Info.Total > 1 {
+		return "", errors.New("Più zone corrispondenti. Limita il token alla zona desiderata.")
+	}
+	zone := response.Result[0]
+	if !strings.EqualFold(zone.Name, name) || !ZoneID.MatchString(zone.ID) {
+		return "", ErrProvider
+	}
+	return zone.ID, nil
+}
+
+// ZoneName is only needed for connections created before name-based lookup.
+func (a Adapter) ZoneName(ctx context.Context, id string) string {
+	var response struct {
+		Success bool
+		Result  struct{ ID, Name string }
+	}
+	if !ZoneID.MatchString(id) || a.get(ctx, "/zones/"+id, &response) != nil || !response.Success || !strings.EqualFold(response.Result.ID, id) {
+		return ""
+	}
+	return strings.ToLower(response.Result.Name)
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -123,4 +124,90 @@ func TestCatalog(t *testing.T) {
 	}
 	call(t, h, "GET", "resources/routes", "", token, 409)
 	call(t, h, "DELETE", "services/1", "", token, 200)
+}
+
+type zoneTransport func(*http.Request) (*http.Response, error)
+
+func (f zoneTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestCloudflareZoneCache(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := context.Background()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(Bootstrap(ctx, db, "test-password-3"))
+	vault, err := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
+	check(err)
+	secret, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://cloudflare/api", Value: "TEST_ONLY"})
+	check(err)
+	router := func() http.Handler { return Router(db, fstest.MapFS{}, nil, nil, vault) }
+	h := router()
+	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
+	id := strings.Repeat("a", 32)
+	lookup, reads, legacy := 0, 0, 0
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	http.DefaultTransport = zoneTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "api.cloudflare.com" || r.Method != "GET" || r.Header.Get("Authorization") != "Bearer TEST_ONLY" {
+			t.Fatal("unexpected provider request")
+		}
+		var body string
+		switch r.URL.Path {
+		case "/client/v4/zones":
+			switch r.URL.Query().Get("name") {
+			case "missing.example":
+				body = `{"success":true,"result":[]}`
+			case "ambiguous.example":
+				body = `{"success":true,"result":[{},{}]}`
+			case "example.com":
+				lookup++
+				body = fmt.Sprintf(`{"success":true,"result":[{"name":"example.com","id":"%s"}]}`, id)
+			default:
+				t.Fatal("wrong name")
+			}
+		case "/client/v4/zones/" + id + "/dns_records":
+			reads++
+			body = `{"success":true,"result":[],"result_info":{"page":1,"total_count":0}}`
+		case "/client/v4/zones/" + id:
+			legacy++
+			body = fmt.Sprintf(`{"success":true,"result":{"name":"example.com","id":"%s"}}`, id)
+		default:
+			t.Fatal("wrong endpoint")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	save := func(name string, status int) {
+		call(t, h, "PUT", "providers/cloudflare", fmt.Sprintf(`{"secret_id":%q,"zone":%q}`, secret, name), token, status)
+	}
+	for _, invalid := range []string{id, "https://example.com", "192.0.2.1", "*.example.com", ""} {
+		save(invalid, 400)
+	}
+	save("missing.example", 422)
+	save("ambiguous.example", 422)
+	save("  ExAmPle.COM. ", 200)
+	var name, cached string
+	check(db.QueryRow("SELECT zone,zone_id FROM providers WHERE kind='cloudflare'").Scan(&name, &cached))
+	if name != "example.com" || cached != id {
+		t.Fatal("missing cached zone")
+	}
+	sync := func() { call(t, router(), "POST", "providers/cloudflare/sync", "{}", token, 200) }
+	sync()
+	_, err = vault.Apply(ctx, 1, secret, "rotate", secrets.Change{Revision: 1, Value: "TEST_ONLY"})
+	check(err)
+	sync()
+	if lookup != 1 || reads != 2 || legacy != 0 {
+		t.Fatal(lookup, reads, legacy)
+	}
+	_, err = db.Exec("UPDATE providers SET zone='' WHERE kind='cloudflare'")
+	check(err)
+	sync()
+	sync()
+	check(db.QueryRow("SELECT zone FROM providers WHERE kind='cloudflare'").Scan(&name))
+	if name != "example.com" || lookup != 1 || reads != 4 || legacy != 1 {
+		t.Fatal("legacy backfill failed")
+	}
 }
