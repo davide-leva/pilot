@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+# Match this invocation only. A previous test must never satisfy verification.
+id=$(tr -d '-' </proc/sys/kernel/random/uuid)
+message='Messaggio di test da Pilot'
+logger --journald <<END
+MESSAGE_ID=$id
+SYSLOG_IDENTIFIER=pilot-test
+MESSAGE=$message
+END
+for n in 1 2 3 4 5; do
+  if journalctl -q --no-pager -o cat -n 1 "MESSAGE_ID=$id" "_UID=$(id -u)" -t pilot-test | grep -Fxq "$message"; then
+    exit 0
+  fi
+  sleep 0.2
+done
+exit 1

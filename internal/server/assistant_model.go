@@ -142,6 +142,9 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 		instructions = strings.Replace(instructions, "Non puoi eseguire azioni, aprire console né leggere credenziali.", "Non puoi approvare piani, aprire console né leggere credenziali.", 1)
 		instructions += "\nL’amministratore ha aperto una sessione speciale pilot-ai per il servizio locale. Solo su richiesta esplicita di intervento via console, usa host_console status, poi repair se necessario, poi verify e host_status. Se la verifica fallisce dichiaralo. Non estendere la delega ad altre risorse."
 	}
+	if p.terminal.matches(p) && p.terminal.journal {
+		instructions += "\nQuando l’utente chiede di scrivere un messaggio di test nel journal usa solo journal_test sull’host delegato. Non eseguire repair. Conferma la scrittura solo per exit_code 0."
+	}
 	p.model = m.provider + "/" + m.model
 	r := chatReply{Model: p.model, Sources: []source{}}
 	limit := numberEnv("PILOT_AI_MAX_CALLS", 4, 10)

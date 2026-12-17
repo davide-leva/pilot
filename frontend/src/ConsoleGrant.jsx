@@ -64,6 +64,11 @@ export function ConsoleGrant({
       report(e.message)
     }
   }
+  const selected = hosts.find((h) => String(h.host_id) === host)
+  const journal =
+    selected?.journal ??
+    selected?.capabilities?.includes('console.journal-test.v1') ??
+    false
   async function change(body) {
     wait(true)
     report('')
@@ -141,10 +146,22 @@ export function ConsoleGrant({
                 revoca interrompe la sessione e conserva le modifiche già
                 applicate.
               </p>
+              {journal && (
+                <p>
+                  La sessione consente anche di scrivere e rileggere un
+                  messaggio di prova nel journal con il tag{' '}
+                  <code>pilot-test</code> tramite{' '}
+                  <code>/console journal-test</code>.
+                </p>
+              )}
               <Button
                 disabled={waiting || busy}
                 onClick={() =>
-                  change({ host: Number(host), minutes: Number(minutes) })
+                  change({
+                    host: Number(host),
+                    minutes: Number(minutes),
+                    journal,
+                  })
                 }
               >
                 Autorizza sessione

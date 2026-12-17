@@ -36,6 +36,34 @@ func TestAssistantConsoleBoundary(t *testing.T) {
 	g := &consoleGrant{registry: c, id: "aaaaaaaa-2222-2222-2222-222222222222", conversation: p.conversation, session: p.session, user: 1, host: 1, ctx: life, cancel: end, expires: time.Now().Add(time.Minute), term: terminal}
 	c.active[p.conversation] = g
 	p.terminal = g
+	journal := json.RawMessage(`{"resource":"1"}`)
+	if _, err = o.read(ctx, p, "journal_test", journal); err != deniedRead {
+		t.Fatal("missing journal delegation", err)
+	}
+	g.journal = true
+	if _, err = o.read(ctx, p, "journal_test", json.RawMessage(`{"resource":"2"}`)); err != deniedRead {
+		t.Fatal("cross-host journal", err)
+	}
+	if _, err = o.read(ctx, p, "journal_test", json.RawMessage(`{"resource":"1","text":"custom"}`)); err != badRead {
+		t.Fatal("untrusted journal text", err)
+	}
+	go func() {
+		select {
+		case frame := <-terminal.Input:
+			if string(frame.Input) != "journal-test\n" {
+				t.Error("wrong journal command")
+			}
+			select {
+			case terminal.Output <- &pb.TerminalOutput{Output: []byte("pilot-result journal-test 0\r\n")}:
+			case <-ctx.Done():
+			}
+		case <-ctx.Done():
+		}
+	}()
+	reply, err := o.consoleRequest(ctx, p, []string{"journal-test"})
+	if err != nil || len(reply.Sources) != 1 || reply.Sources[0].Tool != "journal_test" {
+		t.Fatal(reply, err)
+	}
 	for _, change := range []func(*principal){func(x *principal) { x.user++ }, func(x *principal) { x.session[0]++ }, func(x *principal) { x.client = "mcp/x" }, func(x *principal) { x.conversation = "aaaaaaaa-3333-3333-3333-333333333333" }} {
 		other := p
 		change(&other)

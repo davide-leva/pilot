@@ -77,6 +77,9 @@ func (p principal) tools() []readTool {
 		}
 	}
 	if p.terminal.matches(p) {
+		if p.terminal.journal {
+			out = append(out, readTool{"journal_test", "console:session", "Scrive e rilegge Messaggio di test da Pilot nel journal con tag pilot-test. Solo host " + strconv.FormatInt(p.terminal.host, 10) + ". Codice 0 conferma la rilettura.", "#/dashboard", ""})
+		}
 		out = append(out, readTool{"host_console", "console:session", "Terminale pilot-ai sulla sola risorsa " + strconv.FormatInt(p.terminal.host, 10) + ". status controlla il servizio, repair interviene, verify verifica l’esito. Codice 0 indica successo.", "#/dashboard", ""})
 	}
 	return out
@@ -143,6 +146,15 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	}
 	result = observation{Tool: name, Link: t.link, Read: time.Now().UTC(), Items: []map[string]any{}}
 	switch name {
+	case "journal_test":
+		if !p.terminal.journal || key != strconv.FormatInt(p.terminal.host, 10) {
+			return result, deniedRead
+		}
+		code, e := p.terminal.run(ctx, p, "journal-test")
+		if e != nil {
+			return result, e
+		}
+		result.Items = append(result.Items, object{"resource": key, "exit_code": code})
 	case "host_console":
 		cmd, _ := params["command"].(string)
 		if len(params) != 2 || key != strconv.FormatInt(p.terminal.host, 10) || (cmd != "status" && cmd != "repair" && cmd != "verify") {

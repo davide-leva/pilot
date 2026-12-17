@@ -27,6 +27,7 @@ type consoleRegistry struct {
 }
 
 type consoleGrant struct {
+	journal                 bool
 	registry                *consoleRegistry
 	id, conversation, model string
 	user, host              int64
@@ -94,7 +95,7 @@ func (g *consoleGrant) watch() {
 		}
 	}
 }
-func (c *consoleRegistry) open(p principal, host int64, duration time.Duration) (*consoleGrant, error) {
+func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, journal bool) (*consoleGrant, error) {
 	until := time.Now().Add(duration)
 	ctx, cancel := context.WithDeadline(context.Background(), until)
 	g := &consoleGrant{registry: c, id: fmt.Sprintf("%x", randomID()), conversation: p.conversation, session: p.session, user: p.user, host: host, model: os.Getenv("PILOT_AI_PROVIDER") + "/" + os.Getenv("PILOT_AI_MODEL"), expires: until, ctx: ctx, cancel: cancel, activity: "Sessione pronta"}
@@ -106,6 +107,11 @@ func (c *consoleRegistry) open(p principal, host int64, duration time.Duration) 
 	}()
 	if !g.valid() {
 		return nil, deniedRead
+	}
+	if journal {
+		if c.db.QueryRowContext(ctx, "SELECT 'console.journal-test.v1'=ANY(capabilities) FROM agents WHERE host_id=$1", host).Scan(&g.journal) != nil || !g.journal {
+			return nil, deniedRead
+		}
 	}
 	term, err := c.hub.OpenConsole(ctx, host)
 	if err != nil {
@@ -212,6 +218,7 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 			Host    int64
 			Minutes int
 			Revoke  string
+			Journal bool
 		}
 		if !bodyJSON(w, r, &in) {
 			fail(w, 400, "Richiesta non valida")
@@ -230,7 +237,7 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 				return
 			}
 			var err error
-			g, err = o.consoles.open(p, in.Host, time.Duration(in.Minutes)*time.Minute)
+			g, err = o.consoles.open(p, in.Host, time.Duration(in.Minutes)*time.Minute, in.Journal)
 			if err != nil {
 				fail(w, 409, "Terminale dedicato non disponibile. Controlla l’agent e riprova.")
 				return
@@ -253,8 +260,9 @@ func sessionDigest(r *http.Request) [32]byte {
 // A review is transient UI state. Only the authenticated grant endpoint
 // can open a terminal, and restoring a saved turn never requests a grant.
 type consoleTarget struct {
-	Host int64  `json:"host_id"`
-	Name string `json:"hostname"`
+	Journal bool   `json:"journal"`
+	Host    int64  `json:"host_id"`
+	Name    string `json:"hostname"`
 }
 
 func (o observer) consoleRequest(ctx context.Context, p principal, args []string) (chatReply, error) {
@@ -265,8 +273,10 @@ func (o observer) consoleRequest(ctx context.Context, p principal, args []string
 	case len(args) == 0:
 		r.Answer = "Scrivi `/console nome-host` oppure apri **Console host** sopra la conversazione. Dopo l’autorizzazione puoi usare `/console status`, `/console repair` e `/console verify`."
 	case len(args) != 1:
-		r.Answer = "Usa `/console nome-host` per richiedere una delega. Il terminale accetta soltanto `status`, `repair` e `verify` senza argomenti."
-	case args[0] == "status" || args[0] == "repair" || args[0] == "verify":
+		r.Answer = "Usa `/console nome-host` per richiedere una delega. I comandi della sessione non accettano argomenti."
+	case args[0] == "journal-test" && p.terminal.matches(p) && !p.terminal.journal:
+		r.Answer = "Questa sessione non include il test del journal. Verifica le funzioni dell’host nel dialog Console host."
+	case args[0] == "journal-test" || args[0] == "status" || args[0] == "repair" || args[0] == "verify":
 		if p.terminal.matches(p) {
 			return o.consoleCommand(ctx, p, args[0])
 		}
@@ -276,9 +286,9 @@ func (o observer) consoleRequest(ctx context.Context, p principal, args []string
 	default:
 		var target consoleTarget
 		var online, enabled bool
-		err := o.db.QueryRowContext(ctx, `SELECT id,hostname,online,enabled FROM (SELECT h.id,h.hostname,count(*) OVER () matches,coalesce(a.last_seen>now()-interval '30 seconds',false) online,coalesce('console.assistant.v1'=ANY(a.capabilities),false) enabled
+		err := o.db.QueryRowContext(ctx, `SELECT id,hostname,online,enabled,journal FROM (SELECT h.id,h.hostname,count(*) OVER () matches,coalesce(a.last_seen>now()-interval '30 seconds',false) online,coalesce('console.assistant.v1'=ANY(a.capabilities),false) enabled,coalesce('console.journal-test.v1'=ANY(a.capabilities),false) journal
  FROM hosts h JOIN agents a ON a.host_id=h.id WHERE lower(h.hostname)=lower($1) OR h.id::text=$1
- ) candidates WHERE matches=1`, args[0]).Scan(&target.Host, &target.Name, &online, &enabled)
+ ) candidates WHERE matches=1`, args[0]).Scan(&target.Host, &target.Name, &online, &enabled, &target.Journal)
 		switch {
 		case err == sql.ErrNoRows:
 			r.Answer = "Non trovo un host univoco. Apri **Console host** per scegliere tra quelli disponibili."
@@ -304,13 +314,23 @@ func (o observer) consoleCommand(ctx context.Context, p principal, cmd string) (
 	key := strconv.FormatInt(p.terminal.host, 10)
 
 	args, _ := json.Marshal(object{"resource": key, "command": cmd})
-	obs, err := o.read(ctx, p, "host_console", args)
+	tool := "host_console"
+	if cmd == "journal-test" {
+		tool = "journal_test"
+		args, _ = json.Marshal(object{"resource": key})
+	}
+	obs, err := o.read(ctx, p, tool, args)
 	if err != nil {
 		return r, err
 	}
 	r.cite(obs)
 	r.Answer = fmt.Sprintf("Console host %s · **%s** ha restituito il codice %d.", key, cmd, obs.Items[0]["exit_code"])
-	if cmd == "repair" {
+	if cmd == "journal-test" {
+		r.Answer = "Non ho potuto verificare la scrittura nel journal. Controlla journald e i permessi di pilot-ai."
+		if obs.Items[0]["exit_code"] == 0 {
+			r.Answer = "Ho scritto e riletto **Messaggio di test da Pilot** nel journal dell’host #" + key + " con il tag `pilot-test`."
+		}
+	} else if cmd == "repair" {
 		check, err := o.consoleCommand(ctx, p, "verify")
 		if err != nil {
 			return r, err

@@ -38,6 +38,7 @@ import './assistant.css'
 const mode = demo ? __ASSISTANT__ : 'server'
 const sourceName = {
   host_console: 'Console host',
+  journal_test: 'Test del journal',
   proxy_plan: 'Piano proxy',
   dns_plan: 'Piano DNS',
   deploy_plan: 'Piano deploy',

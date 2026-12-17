@@ -101,6 +101,9 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 	}
 	if assistant && assistantCommand() != nil {
 		caps = append(caps, "console.assistant.v1")
+		if consoleProgram("journal-test") {
+			caps = append(caps, "console.journal-test.v1")
+		}
 	} else {
 		assistant = false
 	}

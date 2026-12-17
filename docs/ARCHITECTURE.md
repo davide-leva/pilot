@@ -299,7 +299,7 @@ In AvelStudio l’amministratore vede host, account Linux, scopo, assistente, du
 
 L’agent usa il canale mTLS esistente e una sessione dedicata. L’assistente non eredita il terminale o le credenziali dell’amministratore. L’operatore può osservare e interrompere la sessione. Alla revoca o alla scadenza Pilot blocca nuovi input e l’agent termina la sessione. La chiusura non annulla modifiche già eseguite. L’audit registra delega, identità, host, durata, intervento ed esito, escludendo credenziali e trascrizioni grezze. Dopo l’intervento l’assistente verifica la risoluzione tramite gli strumenti di lettura.
 
-Il terminale B15 esegue tre programmi installati sull’host, `status`, `repair` e `verify`, senza argomenti. L’agent accetta solo questi ingressi e trasmette i codici di uscita. La delega vive in memoria e termina al riavvio del server. Le [istruzioni di configurazione](../README.md#console-host) descrivono i prerequisiti e la prova nel laboratorio.
+Il terminale B15 esegue tre programmi installati sull’host, `status`, `repair` e `verify`, senza argomenti. Quando è installato anche il programma opzionale `journal-test`, la sessione può includere una prova di scrittura e rilettura nel journal locale. Il dialog mostra questa facoltà prima della conferma. L’agent accetta solo questi ingressi e trasmette i codici di uscita. La delega vive in memoria e termina al riavvio del server. Le [istruzioni di configurazione](../README.md#console-host) descrivono i prerequisiti e la prova nel laboratorio.
 
 ### Dal piano all’esecuzione
 
