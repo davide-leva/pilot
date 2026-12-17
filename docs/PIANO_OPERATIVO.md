@@ -45,7 +45,13 @@ Per B10 provare prima una singola regola HTTPS. Poi modificare un percorso di St
 | B12 | Deployment → Progetti. Repository e permessi, webhook Gitea firmati, esito workflow, manifest e Compose allo SHA verificato, digest, riferimenti ai secret e anteprima | B05, B09 | Un evento duplicato identifica una sola release. Una build fallita, un digest non verificabile o un mount non autorizzato impediscono il deploy. |
 | B13 | Deploy manuale e da build autorizzata, serializzazione per host e stack, riconciliazione, verifiche, storico e ripristino della release sana se consentito | B08, B10, B11, B12 | Un nuovo commit sul ramo lascia invariata la release selezionata. Simulare un controllo fallito e verificare sia il recupero sia il caso di migrazione irreversibile con intervento manuale. |
 | B14 | Catalogo comune di strumenti di lettura, chat lato server, conversazioni, OpenAI/Ollama, MCP Observer con accesso delegato e contesto filtrato | B03, B05 | Chat e client MCP restituiscono lo stesso stato dell’host a parità di permessi. Negare accessi fuori ambito e indicare quando i dati sono vecchi. Aggiungere strumenti man mano che i moduli sono pronti. |
-| B15 | Copilot per chat e MCP. Proposte tramite B04, revisione in AvelStudio, conferma puntuale, job ed esito tracciabile | B06, B14 | Proporre un riavvio, rifiutarlo e verificare zero effetti. Provare scadenza, revoca e doppia conferma. Abilitare proposte su proxy e deploy solo con B10 e B13 rispettivamente. |
+| B15 | Copilot per chat e MCP. Risoluzione tramite Operations B04, conferma in AvelStudio, esecuzione e verifica del servizio. Console interattiva con delega speciale | B06, B14 | Proporre un riavvio, rifiutarlo e verificare zero effetti. Provare scadenza, revoca e doppia conferma. Abilitare proposte su proxy e deploy solo con B10 e B13 rispettivamente. |
+
+### Criteri di accettazione per gli interventi dell’assistente
+
+- **B14** La diagnosi identifica il problema, le azioni disponibili e i permessi mancanti. Observer non può eseguire operazioni o aprire una console.
+- **B15 · Operations** Con un servizio fermo, far preparare e seguire all’assistente un intervento autorizzato. Verificare che distingua un job riuscito da un servizio ancora irraggiungibile.
+- **B15 · Console host** Negare l’accesso anche a Copilot senza delega speciale. Nel lab autorizzare una sessione su un solo host, far eseguire all’assistente un intervento interattivo e verificarne l’esito. Provare isolamento da altri host e sessioni, revoca durante l’uso, scadenza, interruzione manuale e assenza di credenziali nello storico.
 
 ## Sequenza di consegna proposta
 

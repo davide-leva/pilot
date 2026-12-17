@@ -286,6 +286,16 @@ Gli ambiti sono proposti da Pilot. Un’operazione composta filtra ogni risorsa 
 
 **Copilot** è la modalità iniziale della chat. I nuovi client MCP partono in **Observer**. La modalità effettiva è limitata dai permessi dell’utente, del client e dell’istanza. **Autonomous** è una fase successiva, disabilitata inizialmente. Un esempio ammissibile è un solo riavvio di un container autorizzato dopo più controlli falliti, con un intervallo minimo tra interventi e verifica finale. La modifica delle autorizzazioni, la cancellazione di dati e gli interventi sull’accesso amministrativo restano fuori dalle automazioni autonome.
 
+### Risoluzione dei problemi e delega della console
+
+L’assistente deve poter risolvere un problema e verificare il risultato. In B14 diagnostica e individua le operazioni disponibili. In B15 usa **Operations** per preparare l’intervento, seguirne l’esecuzione autorizzata e rileggere lo stato del servizio. Per esempio, se un container è fermo, dopo l’avvio controlla anche la raggiungibilità del servizio. Se il controllo fallisce, spiega cosa resta da risolvere e propone il passo successivo. Il completamento del job da solo non dimostra che il problema sia risolto.
+
+Quando serve una sessione interattiva, un amministratore può concedere all’assistente il permesso speciale **Console host**. È disattivato per impostazione predefinita e indipendente dai permessi Operations. Nessuna modalità lo concede implicitamente. Observer resta in sola lettura. Una richiesta in chat, un errore di un job o un messaggio del terminale non autorizzano l’accesso.
+
+In AvelStudio l’amministratore vede host, account Linux, scopo, assistente, durata e privilegi effettivi prima di autorizzare la sessione. Entro questa delega l’assistente può inviare comandi direttamente al terminale, leggere le risposte filtrate e adattare l’intervento. L’autorizzazione copre la sessione interattiva. I comandi non passano singolarmente dai piani Operations. I limiti effettivi devono quindi essere imposti sull’host mediante un account dedicato con privilegi minimi. Il server impedisce di riusare la delega su un altro host, client o conversazione.
+
+L’agent usa il canale mTLS esistente e una sessione dedicata. L’assistente non eredita il terminale o le credenziali dell’amministratore. L’operatore può osservare e interrompere la sessione. Alla revoca o alla scadenza Pilot blocca nuovi input e l’agent termina la sessione. La chiusura non annulla modifiche già eseguite. L’audit registra delega, identità, host, durata, intervento ed esito, escludendo credenziali e trascrizioni grezze. Dopo l’intervento l’assistente verifica la risoluzione tramite gli strumenti di lettura.
+
 ### Dal piano all’esecuzione
 
 1. **Preparazione.** Pilot rilegge l’inventario, valida i vincoli del dominio e registra un piano con istanza, richiedente, client, risorse, stato iniziale, differenze, impatto, verifiche, eventuale ripristino e scadenza. Se mancano dati necessari, il piano resta bloccato.
@@ -419,7 +429,7 @@ I consumatori si fermano per primi. Il nuovo proprietario deve risultare healthy
 
 ## Console interattiva degli host
 
-La console Linux è una funzione amministrativa separata dai piani Docker e dagli strumenti AI/MCP. È destinata esclusivamente alla rete di gestione privata. Il pulsante nel dettaglio host apre una vista con la stessa intestazione, due grafici compatti di CPU e RAM su 15 minuti e un terminale xterm.js caricato su richiesta. JetBrainsMono Nerd Font Mono 3.5.1 è distribuito localmente in WOFF2 nei pesi Regular e Bold. Il terminale attende il caricamento del carattere prima di calcolare le dimensioni della griglia.
+La console Linux amministrativa è separata dai piani Docker. Il percorso descritto qui riguarda l’operatore umano. Per l’assistente è prevista la [delega speciale della console](#risoluzione-dei-problemi-e-delega-della-console). È destinata esclusivamente alla rete di gestione privata. Il pulsante nel dettaglio host apre una vista con la stessa intestazione, due grafici compatti di CPU e RAM su 15 minuti e un terminale xterm.js caricato su richiesta. JetBrainsMono Nerd Font Mono 3.5.1 è distribuito localmente in WOFF2 nei pesi Regular e Bold. Il terminale attende il caricamento del carattere prima di calcolare le dimensioni della griglia.
 
 Con `--console` l’agent dichiara `console.v1` e apre lo stream bidirezionale `Agents.Console` sulla connessione gRPC mTLS esistente. Pilot associa lo stream all’host tramite certificato e impronta registrata. Non occorrono porte in ingresso aggiuntive, chiavi SSH o accesso del server al socket Docker.
 
