@@ -48,6 +48,13 @@ export function projectInput(values) {
       ]),
     ),
   }
+  if (values.environment) {
+    if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(values.environment))
+      throw Error(
+        'Ambiente non valido. Usa lettere minuscole, numeri, trattini o underscore.',
+      )
+    input.environment = values.environment
+  }
   if (values.publish) {
     const ports = [values.port, values.publish].map(Number)
     if (ports.some((n) => !Number.isInteger(n) || n < 1 || n > 65535))

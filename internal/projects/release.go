@@ -219,7 +219,7 @@ func (c Connector) Verify(ctx context.Context, e Event) Result {
 	if r.Conclusion != "success" {
 		return Result{Status: "failed", Issue: "Il workflow si è concluso senza successo. La release precedente resta invariata."}
 	}
-	config := c.File(ctx, r.SHA, ".pilot/pilot.yml")
+	config := c.File(ctx, r.SHA, c.Directory()+"pilot.yml")
 	var m manifest
 	issue := c.inspect(ctx, r.SHA, config)
 	if issue != "" {
@@ -239,18 +239,18 @@ func (c Connector) Verify(ctx context.Context, e Event) Result {
 }
 
 func (c Connector) Inspect(ctx context.Context, sha string) string {
-	return c.inspect(ctx, sha, c.File(ctx, sha, ".pilot/pilot.yml"))
+	return c.inspect(ctx, sha, c.File(ctx, sha, c.Directory()+"pilot.yml"))
 }
 func (c Connector) inspect(ctx context.Context, sha string, config []byte) string {
-	if issue := c.Check(config, c.File(ctx, sha, ".pilot/compose.yml")); issue != "" {
+	if issue := c.Check(config, c.File(ctx, sha, c.Directory()+"compose.yml")); issue != "" {
 		return issue
 	}
 	var proxy, monitor []byte
 	if c.Domain != "" {
-		proxy = c.File(ctx, sha, ".pilot/proxy.yml")
+		proxy = c.File(ctx, sha, c.Directory()+"proxy.yml")
 	}
 	if c.Monitor {
-		monitor = c.File(ctx, sha, ".pilot/monitoring.yml")
+		monitor = c.File(ctx, sha, c.Directory()+"monitoring.yml")
 	}
 	return c.CheckResources(proxy, monitor)
 }

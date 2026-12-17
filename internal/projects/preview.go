@@ -12,11 +12,19 @@ import (
 
 // Policy is supplied by Pilot, independently of the repository.
 type Policy struct {
+	Environment                                         string `json:"environment,omitempty"`
 	Name, Host, Stack, Workflow, Branch, Image, Service string
 	Secrets                                             map[string]string
 	Domain, Provider                                    string
 	Port, Publish                                       int
 	Monitor, Healthcheck, Rollback                      bool
+}
+
+func (p Policy) Directory() string {
+	if p.Environment == "" {
+		return ".pilot/"
+	}
+	return ".pilot/targets/" + p.Environment + "/"
 }
 
 type manifest struct {

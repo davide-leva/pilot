@@ -44,7 +44,7 @@ func Configurations(raw string) ([]Configuration, error) {
 		u, err := url.Parse(c.Origin)
 		validOrigin := err == nil && u.Scheme == "https" && u.Hostname() != "" && c.Origin == "https://"+u.Host
 		validRepo := ok && slug.MatchString(owner) && slug.MatchString(repo) && c.RepoID > 0 && slug.MatchString(c.Workflow) && slug.MatchString(c.Branch)
-		validTarget := identifier.MatchString(c.Name) && !names[c.Name] && slug.MatchString(c.Host) && identifier.MatchString(c.Stack) && identifier.MatchString(c.Service) && imageName.MatchString(c.Image)
+		validTarget := (c.Environment == "" || identifier.MatchString(c.Environment)) && identifier.MatchString(c.Name) && !names[c.Name] && slug.MatchString(c.Host) && identifier.MatchString(c.Stack) && identifier.MatchString(c.Service) && imageName.MatchString(c.Image)
 		if !validOrigin || !validRepo || !validTarget || !c.validResources() {
 			return nil, invalidConfig
 		}

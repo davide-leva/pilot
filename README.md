@@ -346,3 +346,7 @@ Per gli stream su NPM 2.17.1 eseguire il feed sul nodo Linux che ospita Docker e
 ### Notifiche esterne
 
 Ogni regola invia gli eventi al pannello e, a scelta, a un canale esterno. Per Gotify configura `PILOT_GOTIFY_URL` con la base HTTPS e salva il token applicazione in `secret://monitor/gotify`. Per Webhook configura `PILOT_WEBHOOK_URL` con la destinazione HTTPS e salva il token Bearer in `secret://monitor/webhook`. Il POST JSON contiene id, title, message, severity, kind e resource. Usa URL senza credenziali o query. Pilot non segue redirect e non ripete gli invii con esito incerto.
+
+### Destinazioni di deploy
+
+Da un progetto Gitea HTTPS usa **Aggiungi destinazione** per collegare lo stesso repository a un altro ambiente. Ogni destinazione ha un nome univoco e un proprio host, stack, dominio, ramo, workflow e storico. Con ambiente `staging` il connettore legge i file da `.pilot/targets/staging/` allo SHA della build. Senza ambiente resta valida `.pilot/`. Per ciascuna destinazione configura il relativo webhook Gitea e i token e autorizza separatamente i riferimenti ai secret. Una nuova destinazione parte con il deploy disabilitato. La promozione tra ambienti non è implicita.

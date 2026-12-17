@@ -89,3 +89,14 @@ func TestCanonicalProjectFiles(t *testing.T) {
 		t.Fatal(issue)
 	}
 }
+
+func TestTargetDirectory(t *testing.T) {
+	raw := `[{"name":"studio-stage","environment":"stage","origin":"https://git.example.test","repo":"team/studio","repo_id":13,"workflow":"build","branch":"main","stack":"studio","host":"lab","service":"web","image":"registry.test/team/studio"}]`
+	cfg, e := Configurations(raw)
+	if e != nil || cfg[0].Directory() != ".pilot/targets/stage/" || (Policy{}).Directory() != ".pilot/" {
+		t.Fatal(e)
+	}
+	if _, e := Configurations(strings.Replace(raw, `"stage"`, `"../other"`, 1)); e == nil {
+		t.Fatal("invalid environment")
+	}
+}

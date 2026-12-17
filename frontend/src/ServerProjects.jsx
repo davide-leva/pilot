@@ -145,10 +145,36 @@ function ServerProjects({ projectId, section }) {
         {error && <Alert tone="danger">{error}</Alert>}
         {busy && !rows && <p>Caricamento…</p>}
         {rows &&
-          (p ? (
-            <Detail key={p.id} p={p} section={section} reload={reload} />
+          (p && !adding ? (
+            <>
+              <div className="actions">
+                {rows
+                  .filter((x) => x.repo_id === p.repo_id && x.repo === p.repo)
+                  .map((x) => (
+                    <a
+                      key={x.id}
+                      className="host-link"
+                      aria-current={x.id === p.id ? 'page' : undefined}
+                      href={projectLink(x, section)}
+                    >
+                      {x.policy.environment || x.id} · {x.policy.Host}
+                    </a>
+                  ))}
+                {p.repo.startsWith('https://') && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => add(true)}
+                  >
+                    Aggiungi destinazione
+                  </Button>
+                )}
+              </div>
+              <Detail key={p.id} p={p} section={section} reload={reload} />
+            </>
           ) : adding ? (
             <Add
+              base={p}
               cancel={() => add(false)}
               created={async (id) => {
                 add(false)
@@ -177,7 +203,21 @@ function ServerProjects({ projectId, section }) {
   )
 }
 
-function Add({ created, cancel }) {
+function Add({ created, cancel, base }) {
+  const defaults = base
+    ? {
+        repo: base.repo,
+        repo_id: base.repo_id,
+        branch: base.branch,
+        workflow: base.policy.Workflow,
+        stack: base.stack,
+        service: base.policy.Service,
+        image: base.policy.Image,
+        variables: base.refs.join(', '),
+        port: base.policy.Port || '',
+        publish: base.policy.Publish || '',
+      }
+    : {}
   const [hosts, setHosts] = useState([]),
     [error, fail] = useState(''),
     [busy, wait] = useState(false)
@@ -207,7 +247,10 @@ function Add({ created, cancel }) {
       <h2>Nuovo progetto</h2>
       <p>
         Collega un repository Gitea e definisci la destinazione autorizzata.
-        Potrai aggiungere le credenziali dalla scheda Secrets.
+        Ogni destinazione ha un nome di progetto univoco, permessi, credenziali,
+        webhook e storico indipendenti. Se specifichi un ambiente, Pilot legge i
+        file da .pilot/targets/ambiente/. Potrai aggiungere le credenziali dalla
+        scheda Secrets.
       </p>
       <div className="mg-fields">
         {[
@@ -217,6 +260,7 @@ function Add({ created, cancel }) {
             'Repository Gitea',
             'https://git.example.org/team/studio.git',
           ],
+          ['environment', 'Ambiente di deploy', 'staging'],
           ['repo_id', 'ID repository Gitea', '13'],
           ['branch', 'Ramo', 'main', 'main'],
           ['workflow', 'Workflow', 'build', 'build'],
@@ -241,10 +285,13 @@ function Add({ created, cancel }) {
             <input
               className="avel-input"
               required={
-                !['health', 'port', 'publish', 'variables'].includes(name)
+                name === 'environment'
+                  ? !!base
+                  : !['health', 'port', 'publish', 'variables'].includes(name)
               }
               name={name}
-              defaultValue={initial}
+              readOnly={!!base && ['repo', 'repo_id'].includes(name)}
+              defaultValue={defaults[name] ?? initial}
               placeholder={placeholder}
               autoComplete="off"
             />
@@ -670,7 +717,12 @@ function Detail({ p, section, reload }) {
       )}
       {tab === 'files' && (
         <>
-          <h3>.pilot/ · {short(b?.sha)}</h3>
+          <h3>
+            {p.policy.environment
+              ? '.pilot/targets/' + p.policy.environment + '/'
+              : '.pilot/'}{' '}
+            · {short(b?.sha)}
+          </h3>
           <p>
             File ricostruiti dai permessi di Pilot.{' '}
             {b?.compose
@@ -781,7 +833,13 @@ function ProjectSecrets({ p, reload, save, busy, children }) {
   }
   return (
     <>
-      <h3>Riferimenti in .pilot/pilot.yml</h3>
+      <h3>
+        Riferimenti in{' '}
+        {p.policy.environment
+          ? '.pilot/targets/' + p.policy.environment + '/'
+          : '.pilot/'}
+        pilot.yml
+      </h3>
       {error && <Alert tone="danger">{error}</Alert>}
       {p.refs.map((name) => {
         const pin = p.pins[name],

@@ -83,3 +83,17 @@ test('A published port requires a valid internal port', () => {
   for (const port of ['', 0, 65536, 'abc'])
     assert.throws(() => projectInput({ ...values, port }))
 })
+
+test('Deployment environments are explicit and cannot traverse the repository', () => {
+  const values = {
+    name: 'studio-prod',
+    repo: 'https://git.example.test/team/studio',
+    repo_id: '12',
+    variables: 'DB_TOKEN',
+    environment: 'production',
+  }
+  const target = projectInput(values)
+  assert.equal(target.environment, 'production')
+  assert.equal(target.secrets.DB_TOKEN, 'secret://studio-prod/db-token')
+  assert.throws(() => projectInput({ ...values, environment: '../other' }))
+})
