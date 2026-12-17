@@ -607,8 +607,8 @@ export const deployProject = (name, body) =>
 export const chatList = () => request('assistant/conversations')
 export const chatHistory = (id) =>
   request('assistant/conversations/' + encodeURIComponent(id))
-export const sendChat = (message, conversation_id) =>
-  request('assistant/messages', 'POST', { message, conversation_id })
+export const sendChat = (message, conversation_id, mode) =>
+  request('assistant/messages', 'POST', { message, conversation_id,mode })
 export const reviews = () => request('operations/reviews')
 export const rejectReview = (id) =>
   request(

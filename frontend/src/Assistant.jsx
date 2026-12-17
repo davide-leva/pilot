@@ -169,6 +169,8 @@ export function Assistant({ inspect }) {
     [input, type] = useState(''),
     [busy, wait] = useState(false),
     [stats, update] = useState([])
+  const [observer, readOnly] = useState(false)
+  const [delegated, setDelegated] = useState(false)
   const [copilot, setCopilot] = useState(false)
   const [provider, configure] = useState(''),
     [threads, remember] = useState([]),
@@ -304,7 +306,11 @@ export function Assistant({ inspect }) {
           }
         }
       } else {
-        const response = await sendChat(text, current)
+        const response = await sendChat(
+          text,
+          current,
+          observer ? 'observer' : 'copilot',
+        )
         if (id !== version.current) return
         choose(response.conversation_id)
         reviewConsole(response.console_review || null)
@@ -387,7 +393,8 @@ export function Assistant({ inspect }) {
                   ? 'Demo locale · Risposte guidate'
                   : mode === 'local'
                     ? 'Ollama locale · Dati di prova'
-                    : provider + (copilot ? ' · Copilot' : ' · Solo lettura')}
+                    : provider +
+                      (copilot && !observer ? ' · Copilot' : ' · Solo lettura')}
               </DialogDescription>
             </div>
             <Button
@@ -412,8 +419,19 @@ export function Assistant({ inspect }) {
                   ...threads.map((t) => [t.id, t.title]),
                 ]}
               />
-              {copilot && current && (
+              {copilot && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy || delegated}
+                  onClick={() => readOnly(!observer)}
+                >
+                  {observer ? 'Passa a Copilot' : 'Passa a Observer'}
+                </Button>
+              )}
+              {copilot && !observer && current && (
                 <ConsoleGrant
+                  onActive={setDelegated}
                   key={current}
                   conversation={current}
                   target={consoleReview}
@@ -522,7 +540,7 @@ export function Assistant({ inspect }) {
               </Button>
             </div>
             <small>
-              {copilot
+              {copilot && !observer
                 ? 'Non inserire credenziali. Conferma i piani in Operations.'
                 : 'Non inserire credenziali. La chat non applica modifiche.'}
             </small>

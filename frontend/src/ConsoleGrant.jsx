@@ -11,6 +11,7 @@ import { agents, consoleAccess } from './api'
 import { Picker } from './Picker'
 
 export function ConsoleGrant({
+  onActive,
   conversation,
   provider,
   busy,
@@ -64,7 +65,14 @@ export function ConsoleGrant({
       report(e.message)
     }
   }
+  useEffect(() => {
+    onActive?.(!!grant)
+    return () => onActive?.(false)
+  }, [grant?.id, onActive])
   const selected = hosts.find((h) => String(h.host_id) === host)
+  const tools = (selected?.capabilities || [])
+    .filter((x) => /^console\.tool\.(diag|fix)-[a-z][a-z0-9-]{0,30}$/.test(x))
+    .map((x) => x.slice(13))
   const journal =
     selected?.journal ??
     selected?.capabilities?.includes('console.journal-test.v1') ??
@@ -91,6 +99,12 @@ export function ConsoleGrant({
             {new Date(grant.expires).toLocaleTimeString('it-IT')}
             <br />
             {grant.activity}
+            {grant.history?.length > 0 && (
+              <details>
+                <summary>Attività della sessione</summary>
+                <pre>{grant.history.join('\n')}</pre>
+              </details>
+            )}
           </span>
           <Button
             size="sm"
@@ -142,8 +156,15 @@ export function ConsoleGrant({
               />
               <p>
                 Il terminale può eseguire direttamente status, repair e verify
-                senza ulteriori conferme. Riceve solo i codici di uscita. La
-                revoca interrompe la sessione e conserva le modifiche già
+                senza ulteriori conferme. Riceve i codici di uscita e le misure
+                numeriche degli strumenti autorizzati.{' '}
+                {tools.length > 0 && (
+                  <>
+                    Strumenti aggiuntivi inclusi nella delega{' '}
+                    <strong>{tools.join(', ')}</strong>.{' '}
+                  </>
+                )}{' '}
+                La revoca interrompe la sessione e conserva le modifiche già
                 applicate.
               </p>
               {journal && (
@@ -161,6 +182,7 @@ export function ConsoleGrant({
                     host: Number(host),
                     minutes: Number(minutes),
                     journal,
+                    tools,
                   })
                 }
               >

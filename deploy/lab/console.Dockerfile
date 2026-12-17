@@ -7,3 +7,4 @@ RUN useradd --system --gid systemd-journal --create-home --shell /usr/sbin/nolog
     printf '%s\n' '#!/bin/sh' 'test "$(id -un)" = pilot-ai && touch /home/pilot-ai/ready' >repair && \
     printf '%s\n' '#!/bin/sh' "exec /usr/local/bin/node -e \"fetch('http://127.0.0.1:8089').then(r=>process.exit(r.ok?0:1))\"" >verify && \
     chmod 755 status repair verify journal-test
+COPY diag-* /usr/local/lib/pilot-console/

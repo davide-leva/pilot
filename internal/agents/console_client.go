@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -107,7 +109,7 @@ func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bo
 				return
 			}
 			if len(in.Input) > 0 {
-				if first.Assistant && (!validAssistantInput(string(in.Input)) || string(in.Input) == "journal-test\n" && !consoleProgram("journal-test")) {
+				if first.Assistant && (!validAssistantInput(string(in.Input)) || !consoleProgram(strings.TrimSuffix(string(in.Input), "\n"))) {
 					return
 				}
 				if len(in.Input) > 16384 {
@@ -160,11 +162,17 @@ func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bo
 // An assistant never sees login(1) or an administrator's shell. Each command
 // is an argument-free host-installed program. Only its exit status crosses
 // the PTY, even if a program prints credentials or terminal control sequences.
+var ConsoleTool = regexp.MustCompile(`^(diag|fix)-[a-z][a-z0-9-]{0,30}$`)
+
 func validAssistantInput(s string) bool {
-	return s == "journal-test\n" || s == "status\n" || s == "repair\n" || s == "verify\n"
+	return strings.HasSuffix(s, "\n") && ConsoleTool.MatchString(strings.TrimSuffix(s, "\n")) || s == "journal-test\n" || s == "status\n" || s == "repair\n" || s == "verify\n"
 }
 
 func consoleProgram(name string) bool {
+	dir, e := os.Lstat("/usr/local/lib/pilot-console")
+	if e != nil || !dir.IsDir() || dir.Mode().Perm()&0022 != 0 || dir.Sys().(*syscall.Stat_t).Uid != 0 {
+		return false
+	}
 	info, err := os.Lstat("/usr/local/lib/pilot-console/" + name)
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0022 == 0 && info.Mode().Perm()&0001 != 0 && info.Sys().(*syscall.Stat_t).Uid == 0
 }
@@ -189,9 +197,17 @@ func assistantCommand() *exec.Cmd {
 	cmd := exec.Command("/bin/sh", "-c", `
  stty -echo || exit 1
  while IFS= read -r verb; do
- case "$verb" in status|repair|verify|journal-test) ;; *) exit 1 ;; esac
- "/usr/local/lib/pilot-console/$verb" </dev/null >/dev/null 2>&1
- printf 'pilot-result %s %d\n' "$verb" "$?"
+ case "$verb" in
+ diag-*|fix-*)
+  result=$("/usr/local/lib/pilot-console/$verb" </dev/null 2>/dev/null)
+  code=$?
+  printf '%s\n' "$result" | head -c 1000 | grep -Ex '[a-z][a-z0-9_]{0,30}=-?[0-9]{1,10}([.][0-9]{1,3})?' | head -12
+  ;;
+ status|repair|verify|journal-test)
+  "/usr/local/lib/pilot-console/$verb" </dev/null >/dev/null 2>&1
+  code=$? ;;
+ *) exit 1 ;; esac
+ printf 'pilot-result %s %d\n' "$verb" "$code"
  done`)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
 	return cmd

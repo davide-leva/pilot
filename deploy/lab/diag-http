@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/local/bin/node -e 'const start=Date.now();fetch("http://127.0.0.1:8089",{redirect:"manual"}).then(r=>{console.log("http_status="+r.status+"\nlatency_ms="+(Date.now()-start));process.exit(r.ok?0:1)}).catch(()=>process.exit(2))'

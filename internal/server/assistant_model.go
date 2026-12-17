@@ -140,7 +140,7 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 	}
 	if p.terminal.matches(p) {
 		instructions = strings.Replace(instructions, "Non puoi eseguire azioni, aprire console né leggere credenziali.", "Non puoi approvare piani, aprire console né leggere credenziali.", 1)
-		instructions += "\nL’amministratore ha aperto una sessione speciale pilot-ai per il servizio locale. Solo su richiesta esplicita di intervento via console, usa host_console status, poi repair se necessario, poi verify e host_status. Se la verifica fallisce dichiaralo. Non estendere la delega ad altre risorse."
+		instructions += "\nL’amministratore ha aperto una sessione speciale pilot-ai per il servizio locale. Solo su richiesta esplicita di intervento via console, usa host_console status, poi repair se necessario, poi verify e host_status. Se la verifica fallisce dichiaralo. Usa i comandi diag-* disponibili per misurare il problema, interpreta le metriche e usa fix-* solo su richiesta di intervento pertinente. Ripeti la misura dopo la modifica e riferisci il prima e il dopo. Non estendere la delega ad altre risorse."
 	}
 	if p.terminal.matches(p) && p.terminal.journal {
 		instructions += "\nQuando l’utente chiede di scrivere un messaggio di test nel journal usa solo journal_test sull’host delegato. Non eseguire repair. Conferma la scrittura solo per exit_code 0."
@@ -175,7 +175,11 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 	}
 	tools := []object{}
 	for _, t := range p.tools() {
-		f := object{"name": t.name, "description": t.description, "parameters": t.schema()}
+		schema := t.schema()
+		if t.name == "host_console" {
+			schema["properties"].(object)["command"] = object{"type": "string", "enum": p.terminal.commands()}
+		}
+		f := object{"name": t.name, "description": t.description, "parameters": schema}
 		if open {
 			f["type"] = "function"
 			f["strict"] = true

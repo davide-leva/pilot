@@ -101,6 +101,15 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 	}
 	if assistant && assistantCommand() != nil {
 		caps = append(caps, "console.assistant.v1")
+		entries, _ := os.ReadDir("/usr/local/lib/pilot-console")
+		for _, entry := range entries {
+			if len(caps) >= 28 {
+				break
+			}
+			if ConsoleTool.MatchString(entry.Name()) && consoleProgram(entry.Name()) {
+				caps = append(caps, "console.tool."+entry.Name())
+			}
+		}
 		if consoleProgram("journal-test") {
 			caps = append(caps, "console.journal-test.v1")
 		}

@@ -157,14 +157,16 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		result.Items = append(result.Items, object{"resource": key, "exit_code": code})
 	case "host_console":
 		cmd, _ := params["command"].(string)
-		if len(params) != 2 || key != strconv.FormatInt(p.terminal.host, 10) || (cmd != "status" && cmd != "repair" && cmd != "verify") {
+		if len(params) != 2 || key != strconv.FormatInt(p.terminal.host, 10) || !slices.Contains(p.terminal.commands(), cmd) {
 			return result, badRead
 		}
 		code, e := p.terminal.run(ctx, p, cmd)
 		if e != nil {
 			return result, e
 		}
-		result.Items = append(result.Items, object{"resource": key, "command": cmd, "exit_code": code})
+		p.terminal.mu.Lock()
+		result.Items = append(result.Items, object{"resource": key, "command": cmd, "exit_code": code, "output": p.terminal.output})
+		p.terminal.mu.Unlock()
 	case "proxy_plan", "dns_plan", "deploy_plan":
 		return o.domainPlan(ctx, p, t, key, result)
 	case "stack_plan":

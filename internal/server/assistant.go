@@ -117,11 +117,12 @@ func (o observer) chatRoutes(r chi.Router) {
 func retention() int { return numberEnv("PILOT_AI_RETENTION_DAYS", 30, 3650) }
 func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 	var in struct {
+		Mode         string
 		Message      string
 		Conversation string `json:"conversation_id"`
 		History      json.RawMessage
 	}
-	if !bodyJSON(w, r, &in) || strings.TrimSpace(in.Message) == "" || len(in.Message) > 4000 || sensitiveInput.MatchString(in.Message) {
+	if !bodyJSON(w, r, &in) || in.Mode != "" && in.Mode != "observer" && in.Mode != "copilot" || strings.TrimSpace(in.Message) == "" || len(in.Message) > 4000 || sensitiveInput.MatchString(in.Message) {
 		fail(w, 400, "Scrivi una domanda breve senza credenziali.")
 		return
 	}
@@ -149,7 +150,14 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 		unavailable(w)
 		return
 	}
-	if copilotEnabled() {
+	if in.Mode == "observer" {
+		for _, t := range planTools {
+			delete(p.allow, t.scope)
+		}
+		if g := o.consoles.lookup(p); g != nil {
+			g.close("revoked")
+		}
+	} else if copilotEnabled() {
 		p.terminal = o.consoles.lookup(p)
 		if p.terminal != nil {
 			p.allow["console:session"] = []string{strconv.FormatInt(p.terminal.host, 10)}
