@@ -257,3 +257,20 @@
   max-width: 250px;
   margin: 0;
 }
+.project-refresh {
+  float: right;
+  margin-left: 8px;
+}
+.project-detail,
+.project-index,
+.project-columns > *,
+.project-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-detail .project-ref .avel-button {
+  flex-shrink: 0;
+}
+.project-detail .project-files pre {
+  min-width: 0;
+}

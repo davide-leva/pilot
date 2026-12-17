@@ -36,7 +36,7 @@ const date = (value) =>
     timeStyle: 'short',
   })
 const short = (sha) => sha?.slice(0, 8) || '—'
-const sections = {
+export const sections = {
   overview: 'Riepilogo',
   files: 'Manifest',
   secrets: 'Secrets',
@@ -69,6 +69,8 @@ function AddProject({ ctx, cancel }) {
   const [error, fail] = useState('')
   function submit(e) {
     e.preventDefault()
+    if (!e.currentTarget.checkValidity())
+      return fail('Verifica i campi obbligatori.')
     const values = Object.fromEntries(new FormData(e.target))
     const required = Object.fromEntries(
       values.variables
@@ -89,7 +91,7 @@ function AddProject({ ctx, cancel }) {
     location.hash = projectLink(p)
   }
   return (
-    <form className="mg-form" onSubmit={submit}>
+    <form noValidate className="mg-form" onSubmit={submit}>
       <h2>Nuovo progetto</h2>
       <p>
         Collega un repository Gitea. Per la demo, indica i dati che Pilot
@@ -150,17 +152,27 @@ export function Projects(ctx) {
   if (p) return <Detail key={p.id} p={p} ctx={ctx} />
   if (add) return <AddProject ctx={ctx} cancel={() => show(false)} />
   return (
+    <ProjectIndex
+      projects={ctx.projects}
+      add={() => show(true)}
+      getPlan={(p) => releasePlan(p, p.builds[0], ctx)}
+      badge={(p, plan) => <State p={p} plan={plan} />}
+    />
+  )
+}
+export function ProjectIndex({ projects, add, getPlan, badge }) {
+  return (
     <div className="project-index">
       <div className="mg-title">
-        <h2>Progetti · {ctx.projects.length}</h2>
-        <Button onClick={() => show(true)}>
+        <h2>Progetti · {projects.length}</h2>
+        <Button onClick={add}>
           <Plus />
           Nuovo progetto
         </Button>
       </div>
-      {ctx.projects.map((p) => {
+      {projects.map((p) => {
         const b = p.builds[0],
-          plan = releasePlan(p, b, ctx)
+          plan = getPlan(p)
         return (
           <article className="project-row" key={p.id}>
             <a className="project-name" href={projectLink(p)}>
@@ -192,7 +204,7 @@ export function Projects(ctx) {
               Secrets
             </a>
             <a href={projectLink(p)} className="project-state">
-              <State p={p} plan={plan} />
+              {badge(p, plan)}
               <ChevronRight />
             </a>
           </article>
@@ -236,37 +248,13 @@ function Detail({ p, ctx }) {
   const latest = releasePlan(p, p.builds[0], ctx)
   return (
     <div className="project-detail">
-      <a className="host-link" href="#/deployment/projects">
-        <ArrowLeft />
-        Tutti i progetti
-      </a>
-      <div className="mg-title project-head">
-        <div className="mg-line">
-          <h2>{p.name}</h2>
-          <State p={p} plan={latest} />
-        </div>
-        <div className="mg-line">
-          <GitBranch />
-          {p.branch}
-          <span>·</span>
-          <Server />
-          {plan.host?.name} / {p.stack}
-        </div>
-      </div>
-      <div className="project-tabs">
-        {Object.entries(sections).map(([id, label]) => (
-          <a
-            key={id}
-            href={projectLink(p, id)}
-            aria-current={tab === id ? 'page' : undefined}
-          >
-            {label}
-            {id === 'secrets' && latest.missing.length > 0
-              ? ' (' + latest.missing.length + ')'
-              : ''}
-          </a>
-        ))}
-      </div>
+      <ProjectNav
+        p={p}
+        tab={tab}
+        badge={<State p={p} plan={latest} />}
+        host={plan.host?.name}
+        missing={latest.missing.length}
+      />
       {tab === 'overview' && (
         <>
           <div className="release-grid">
@@ -568,7 +556,6 @@ function Plan({ p, b, plan, compact }) {
   )
 }
 function Files({ p, plan, b }) {
-  const [file, open] = useState('pilot.yml')
   const files = manifests(p, plan.host, b, plan.groups)
   return (
     <>
@@ -577,21 +564,7 @@ function Files({ p, plan, b }) {
         Anteprima generata dai dati della demo. Gitea Actions esegue
         .gitea/workflows/{p.workflow}.yml.
       </p>
-      <div className="project-files">
-        <div>
-          {Object.keys(files).map((name) => (
-            <button
-              key={name}
-              aria-pressed={name === file}
-              onClick={() => open(name)}
-            >
-              <FileCode2 />
-              {name}
-            </button>
-          ))}
-        </div>
-        <pre>{files[file]}</pre>
-      </div>
+      <ManifestTabs files={files} />
     </>
   )
 }
@@ -718,5 +691,64 @@ function Settings({ p, plan, store }) {
         Telegram simulate.
       </p>
     </>
+  )
+}
+
+export function ProjectNav({ p, tab, badge, host, missing }) {
+  return (
+    <>
+      {' '}
+      <a className="host-link" href="#/deployment/projects">
+        <ArrowLeft />
+        Tutti i progetti
+      </a>
+      <div className="mg-title project-head">
+        <div className="mg-line">
+          <h2>{p.name}</h2>
+          {badge}
+        </div>
+        <div className="mg-line">
+          <GitBranch />
+          {p.branch}
+          <span>·</span>
+          <Server />
+          {host} / {p.stack}
+        </div>
+      </div>
+      <div className="project-tabs">
+        {Object.entries(sections).map(([id, label]) => (
+          <a
+            key={id}
+            href={projectLink(p, id)}
+            aria-current={tab === id ? 'page' : undefined}
+          >
+            {label}
+            {id === 'secrets' && missing > 0 ? ' (' + missing + ')' : ''}
+          </a>
+        ))}
+      </div>
+    </>
+  )
+}
+
+export function ManifestTabs({ files }) {
+  const [selected, open] = useState('pilot.yml')
+  const file = Object.hasOwn(files, selected) ? selected : 'pilot.yml'
+  return (
+    <div className="project-files">
+      <div>
+        {Object.keys(files).map((name) => (
+          <button
+            key={name}
+            aria-pressed={name === file}
+            onClick={() => open(name)}
+          >
+            <FileCode2 />
+            {name}
+          </button>
+        ))}
+      </div>
+      <pre>{files[file]}</pre>
+    </div>
   )
 }

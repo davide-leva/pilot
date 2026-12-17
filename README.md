@@ -184,7 +184,9 @@ Gitea conserva il repository di prova nei volumi del lab. Il primo avvio crea un
 
 ## Deployment → Progetti
 
-Il server standard legge da `PILOT_PROJECTS` un array JSON di repository autorizzati. Per esempio, nel file `.env` di Compose si può aggiungere questa riga e ricreare il servizio server.
+In **Deployment → Progetti → Nuovo progetto** indicare repository HTTPS, ID Gitea, ramo, workflow, destinazione e immagine. Inserire solo i nomi delle variabili richieste. Pilot genera riferimenti nell’ambito del progetto e conserva la configurazione in PostgreSQL. Il progetto parte con il deploy disabilitato. La scheda **Manifest** mostra i file attesi e, per la release selezionata, il Compose con il digest verificato.
+
+Il server standard accetta anche `PILOT_PROJECTS`, un array JSON di repository autorizzati che ha precedenza sui progetti omonimi definiti nel pannello. Per esempio, nel file `.env` di Compose si può aggiungere questa riga e ricreare il servizio server.
 
 ```dotenv
 PILOT_PROJECTS='[{"name":"studio","origin":"https://git.example.org","repo":"team/studio","repo_id":13,"branch":"main","workflow":"build","host":"harbor","stack":"studio","service":"studio","image":"registry.example.org/team/studio","secrets":{"API_KEY":"secret://studio/api-key"}}]'
@@ -193,7 +195,11 @@ PILOT_PROJECTS='[{"name":"studio","origin":"https://git.example.org","repo":"tea
 1. In **Deployment → Secrets** creare `secret://git-studio/hook` con una chiave casuale di almeno 32 byte e `secret://git-studio/reader` con un token Gitea di sola lettura per il repository e Actions. Usare il nome del progetto al posto di `studio`. Per un registro con autenticazione Bearer impostare `"private_registry":true` e creare `secret://git-studio/registry`. Mantenere separati i secret applicativi.
 2. In Gitea configurare il webhook JSON verso `https://<pilot>/api/projects/studio/gitea` per `push` e `workflow_run`, con la stessa chiave del riferimento `hook`. Usare un ramo protetto e limitare le modifiche al workflow e al runner a utenti fidati. Il connettore è collaudato con Gitea 1.25.5.
 3. Nel repository aggiungere i due file seguenti. Il workflow `.gitea/workflows/build.yml` deve pubblicare l’immagine con l’etichetta OCI `org.opencontainers.image.revision` uguale allo SHA completo. Pubblicare l’artefatto v4 `pilot-release` con il solo file `release.json` secondo il [contratto B12.2](docs/ARCHITECTURE.md#b122--identità-della-release). Un esempio funzionante per il lab si trova in [publish.mjs](deploy/lab/runner/publish.mjs).
-4. In **Progetti** verificare l’esito della build e scegliere **Anteprima** per confrontare la release con l’inventario corrente. Pilot mostra le ultime 30 esecuzioni e la versione attuale di ogni secret. Dopo una modifica dei permessi serve una nuova build. L’esecuzione del deploy è prevista in B13.
+4. In **Riepilogo** scegliere la release da esaminare oppure aprire **Cronologia** per consultare le ultime 30 esecuzioni. Una modifica della policy del repository richiede una nuova build.
+5. In **Secrets** creare o ruotare il valore del progetto. Per riusare un secret già associato allo stack o al servizio di destinazione, selezionarlo accanto alla variabile. In **Autorizzazioni** abilitare la destinazione e, se necessario, le risorse del progetto. Le autorizzazioni sono persistenti. Salvarle non avvia il deploy.
+6. **Verifica iniezione** ricontrolla la release, le autorizzazioni e le versioni nel vault. Il server prepara in memoria le variabili `NOME=valore`, senza interpolare né restituire i valori. La verifica non modifica container o file. La consegna all’agent durante il deploy rientra in B13.
+
+Per collaudare anche il passaggio a un container temporaneo senza rete, eseguire `PILOT_TEST_INJECTION_DOCKER=1 make test` con l’immagine locale `node:24-bookworm-slim`. Il test usa un vault temporaneo, un valore sintetico e il client Docker della macchina di sviluppo.
 
 ```yaml
 # .pilot/pilot.yml

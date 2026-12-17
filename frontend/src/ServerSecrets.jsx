@@ -57,7 +57,14 @@ function choices(rows) {
   return [...targets.values()]
 }
 
-function Editor({ action, item, binding, close, saved }) {
+export function SecretEditor({
+  action,
+  item,
+  binding,
+  close,
+  saved,
+  fixedRef,
+}) {
   const [targets, setTargets] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -81,10 +88,13 @@ function Editor({ action, item, binding, close, saved }) {
     e.preventDefault()
     if (busy) return
     const form = e.currentTarget
+    if (!form.checkValidity())
+      return setError('Verifica i campi richiesti e il formato dei dati.')
     const data = new FormData(form)
     const fields = {}
     if (action === 'create')
       fields.ref =
+        fixedRef ||
         'secret://' + data.get('scope').trim() + '/' + data.get('name').trim()
     if (writes) {
       fields.value = data.get('value')
@@ -120,8 +130,14 @@ function Editor({ action, item, binding, close, saved }) {
             ? 'Il riferimento è visibile nei manifest. Inserisci dati sensibili solo nel campo Valore.'
             : item.ref + ' · v' + item.version}
         </DialogDescription>
-        <form onSubmit={submit} className="secret-form" autoComplete="off">
-          {action === 'create' && (
+        <form
+          noValidate
+          onSubmit={submit}
+          className="secret-form"
+          autoComplete="off"
+        >
+          {action === 'create' && fixedRef && <code>{fixedRef}</code>}
+          {action === 'create' && !fixedRef && (
             <>
               <label>
                 Ambito
@@ -253,7 +269,8 @@ function Editor({ action, item, binding, close, saved }) {
   )
 }
 
-export function ServerSecrets() {
+export function ServerSecrets({ embedded = false }) {
+  const Wrapper = embedded ? 'div' : 'main'
   const [items, setItems] = useState(null)
   const [version, refresh] = useState(0)
   const [editing, edit] = useState(null)
@@ -283,10 +300,10 @@ export function ServerSecrets() {
     }
   }
   return (
-    <main className="wrap secret-page">
+    <Wrapper className={embedded ? 'secret-page' : 'wrap secret-page'}>
       <div className="heading">
         <div>
-          <h1>Secrets</h1>
+          {embedded ? <h2>Secrets</h2> : <h1>Secrets</h1>}
           <p>
             Valori cifrati sul server. Dopo il salvataggio puoi consultare solo
             i riferimenti.
@@ -397,7 +414,7 @@ export function ServerSecrets() {
         </article>
       ))}
       {editing && (
-        <Editor
+        <SecretEditor
           {...editing}
           close={() => edit(null)}
           saved={() => {
@@ -406,6 +423,6 @@ export function ServerSecrets() {
           }}
         />
       )}
-    </main>
+    </Wrapper>
   )
 }

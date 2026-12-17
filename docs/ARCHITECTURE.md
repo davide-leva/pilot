@@ -483,3 +483,11 @@ Opzioni esplicite della policy v1, disattivate quando assenti:
 - `healthcheck: true` richiede in `deploy.healthcheck` lo stesso URL, `timeout: 60s` e `retries: 5`. Con `rollback: true` occorre anche `deploy.rollback: {enabled: true, on_failure: true}`.
 
 Le verifiche di B12 sono di sola lettura. B13 dovrà ripetere i controlli al momento della conferma e prima dell’esecuzione sull’agent.
+
+### Gestione dei progetti e preparazione delle variabili
+
+L’indice, la navigazione e le schede dei file sono condivisi con la demo. Il server aggiunge le configurazioni amministrative di PostgreSQL a quelle definite dall’operatore. Il perimetro di autorizzazione comprende origine, identità del repository e policy. Le scelte di deploy, gestione risorse, automazione e collegamento dei secret hanno una revisione per impedire salvataggi concorrenti obsoleti.
+
+Per un progetto creato nel pannello i riferimenti diretti sono limitati al suo ambito. Un collegamento esterno richiede un’associazione esplicita allo stack o servizio e un host univoco. Se l’associazione scompare il riferimento resta bloccato fino alla scelta di un nuovo collegamento. Il server verifica nuovamente tutti i riferimenti nel vault con una transazione a lettura ripetibile. L’identità, la versione e la revisione del piano devono corrispondere. Il controllo impedisce anche di riutilizzare un piano dopo aver eliminato e ricreato la stessa chiave.
+
+`POST /api/projects/{nome}/injection` è una verifica amministrativa. Il server controlla esecuzione, tentativo, SHA, digest e policy, ricostruisce le associazioni e prepara i valori soltanto durante la verifica. La risposta contiene esito e numero delle variabili. I buffer vengono azzerati al termine. Il deploy B13 dovrà ripetere questi controlli al momento dell’esecuzione prima di consegnare l’ambiente all’agent.

@@ -595,3 +595,9 @@ export const planProvider = (kind, key, revision) =>
   request('reconcile/plan', 'POST', { kind, key, revision })
 export const confirmProvider = (id) =>
   request('reconcile/confirm', 'POST', { id })
+
+export const createProject = (fields) => request('projects', 'POST', fields)
+export const editProject = (name, fields) =>
+  request('projects/' + encodeURIComponent(name), 'PUT', fields)
+export const verifyInjection = (name, plan) =>
+  request('projects/' + encodeURIComponent(name) + '/injection', 'POST', plan)

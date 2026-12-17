@@ -1,0 +1,71 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { asProject, projectInput, injectionPlan } from './projectServer.js'
+
+test('Project setup accepts only names and generates project-scoped references', () => {
+  const values = {
+    name: 'studio',
+    repo: 'https://git.example.test/team/studio.git',
+    repo_id: '12',
+    variables: 'DB_URL, API_KEY',
+  }
+  assert.deepEqual(projectInput(values).secrets, {
+    DB_URL: 'secret://studio/db-url',
+    API_KEY: 'secret://studio/api-key',
+  })
+  for (const variables of ['API_KEY=value', 'DB_URL DB_URL', 'a b'])
+    assert.throws(() => projectInput({ ...values, variables }))
+  assert.throws(() =>
+    projectInput({
+      ...values,
+      repo: 'https://token@git.example.test/team/studio',
+    }),
+  )
+})
+
+test('Injection pins a verified release and changes after secret rotation', () => {
+  const build = {
+    run_id: 3,
+    attempt: 1,
+    sha: 'a',
+    digest: 'b',
+    status: 'verified',
+    current_policy: true,
+    compose: 'services: {}',
+  }
+  const pin = { id: 'key', ref: 'secret://studio/db', version: 1 }
+  const data = {
+    policy: { Name: 'studio', Secrets: { DB: pin.ref } },
+    settings: { allowed: true, revision: 1 },
+    pins: { DB: pin },
+    builds: [build],
+  }
+  const p = asProject(data)
+  const first = injectionPlan(p, build)
+  assert.deepEqual(first, {
+    run_id: 3,
+    attempt: 1,
+    sha: 'a',
+    digest: 'b',
+    revision: 1,
+    pins: data.pins,
+  })
+  assert.notDeepEqual(
+    first,
+    injectionPlan(
+      asProject({ ...data, pins: { DB: { ...pin, version: 2 } } }),
+      build,
+    ),
+  )
+  assert.equal(injectionPlan(asProject({ ...data, pins: {} }), build), null)
+  assert.equal(
+    injectionPlan({ ...p, settings: { allowed: false } }, build),
+    null,
+  )
+  for (const change of [
+    { status: 'failed' },
+    { current_policy: false },
+    { compose: null },
+  ])
+    assert.equal(injectionPlan(p, { ...build, ...change }), null)
+})

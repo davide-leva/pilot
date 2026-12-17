@@ -25,11 +25,10 @@ import {
 import '@avel/ui/styles.css'
 import './styles.css'
 import { origins, certificates } from './resources'
-import { ServerSecrets } from './ServerSecrets'
 import { Operations } from './Operations'
 import { Catalog, Reconciliation } from './Catalog'
 import { ServerHome } from './ServerHome'
-import { ServerProjects } from './ServerProjects'
+import { ServerDeployment } from './ServerProjects'
 import { demo, list, endSession } from './api'
 import { ResourceDialog, Login, labels, provider } from './Dialogs'
 import { Docker, dockerCell } from './Docker'
@@ -562,10 +561,8 @@ function App() {
       />
       {!auth ? (
         <Login onLogin={() => authorize(true)} />
-      ) : !demo && page === 'deployment' && tab !== 'secrets' ? (
-        <ServerProjects />
-      ) : !demo && page === 'deployment' && tab === 'secrets' ? (
-        <ServerSecrets />
+      ) : !demo && page === 'deployment' ? (
+        <ServerDeployment tab={tab} {...deploymentPath} />
       ) : !demo && page === 'reconcile' ? (
         <Reconciliation />
       ) : !demo && page === 'operations' ? (
