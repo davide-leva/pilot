@@ -101,7 +101,9 @@ export function PlanStatus({ plan, offline, canReview }) {
       )}
       {plan.job_id && <strong>Job #{plan.job_id}</strong>}
       {plan.state === 'completed' &&
-        ['docker.start', 'docker.restart'].includes(plan.action) &&
+        ['docker.start', 'docker.restart', 'docker.update'].includes(
+          plan.action,
+        ) &&
         (plan.checks?.length ? (
           plan.checks.map((c) => (
             <p key={c.service_id}>

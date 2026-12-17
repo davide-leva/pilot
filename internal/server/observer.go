@@ -47,6 +47,13 @@ var deniedRead = errors.New("Strumento o risorsa non autorizzati.")
 var badRead = errors.New("Parametri della lettura non validi.")
 var missingRead = errors.New("Dati non disponibili.")
 var readTools = []readTool{
+	{"service_history", "services:read", "Ultima ora per ID servizio. Distingue campioni HTTP sulla destinazione corrente e altri segnali, con latenza p95, errori e ultimi allarmi.", "#/services", `SELECT s.id::text resource,s.name,last_sample observed_at,coalesce(last_sample<now()-interval '30 seconds',true) stale,samples,http_samples,failed_http,p95_ms,last_failed_http,
+ (SELECT json_agg(ev) FROM (SELECT occurred_at,kind,severity,channel,delivery FROM monitor_events WHERE resource='service/'||s.id::text AND occurred_at>now()-interval '1 hour' ORDER BY occurred_at DESC LIMIT 5) ev) events
+ FROM services s CROSS JOIN LATERAL (SELECT max(sampled_at) last_sample,count(*) samples,count(*) FILTER(WHERE http_target=md5(s.upstream)) http_samples,count(*) FILTER(WHERE http_target=md5(s.upstream) AND status IN ('down','error')) failed_http,
+ percentile_disc(0.95) WITHIN GROUP (ORDER BY response_ms) FILTER(WHERE http_target=md5(s.upstream)) p95_ms,
+ max(sampled_at) FILTER(WHERE http_target=md5(s.upstream) AND status IN ('down','error')) last_failed_http
+ FROM monitor_samples WHERE service_id=s.id AND sampled_at>now()-interval '1 hour') stats`},
+	{"release_history", "projects:read", "Rilasci confermati per nome progetto. Mostra stato, commit, esecuzione, ripristino e migrazioni irreversibili.", "#/deployment/projects", `SELECT project resource,confirmed_at observed_at,finished_at,state,plan->>'sha' sha,plan->>'run_id' run_id,plan->>'irreversible' irreversible,restored_id IS NOT NULL restored,owner_id IS NULL automatic FROM deployments WHERE confirmed_at IS NOT NULL`},
 	{"host_status", "hosts:read", "Disponibilità, CPU e memoria degli host per ID host.", "#/dashboard", `SELECT h.id::text resource,h.hostname name,s.collected_at observed_at,` + online + ` online,NOT (` + fresh + ` AND ` + online + `) stale,s.metrics#>>'{cpu,usage_percent}' cpu_percent,s.metrics#>>'{memory,used}' memory_used,s.metrics#>>'{memory,total}' memory_total` + latest},
 	{"network_status", "network:read", "Indirizzi, interfacce e porte in ascolto per ID host.", "#/network", `SELECT h.id::text resource,h.hostname name,s.collected_at observed_at,NOT (` + fresh + ` AND ` + online + `) stale,s.address,
  (SELECT jsonb_agg(jsonb_build_object('name',i->'name','up',i->'link_up','addresses',i->'addrs')) FROM jsonb_array_elements(nullif(s.metrics#>'{network,interfaces}','null')) i) interfaces,

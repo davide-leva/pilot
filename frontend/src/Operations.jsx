@@ -200,7 +200,9 @@ export function Operations({ initialHost, planId, embedded = false }) {
               </p>
             )}
             {p.state === 'completed' &&
-              ['docker.start', 'docker.restart'].includes(p.action) &&
+              ['docker.start', 'docker.restart', 'docker.update'].includes(
+                p.action,
+              ) &&
               (p.checks?.length ? (
                 p.checks.map((c) => (
                   <Alert

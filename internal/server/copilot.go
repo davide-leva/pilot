@@ -58,7 +58,7 @@ func (o observer) stackPlan(ctx context.Context, p principal, key string, args o
 	action, _ := args["action"].(string)
 	container, cok := args["container"].(string)
 	stack, sok := args["stack"].(string)
-	if err != nil || host <= 0 || len(args) != 4 || !cok || !sok || (stack == "") == (container == "") || !resourceKey.MatchString(stack) || !resourceKey.MatchString(container) || (action != "docker.start" && action != "docker.restart" && action != "docker.stop") {
+	if err != nil || host <= 0 || len(args) != 4 || !cok || !sok || (stack == "") == (container == "") || !resourceKey.MatchString(stack) || !resourceKey.MatchString(container) || (action != "docker.start" && action != "docker.restart" && action != "docker.stop" && !(p.client == "chat" && action == "docker.update" && container != "" && stack == "")) {
 		return r, badRead
 	}
 	if o.engine == nil || !p.allow.permits("docker:read", key) {
@@ -70,7 +70,7 @@ func (o observer) stackPlan(ctx context.Context, p principal, key string, args o
 	}
 	var raw []byte
 	args = nil
-	if o.db.QueryRowContext(ctx, `SELECT json_build_object('resource',id,'state',state,'action',action,'expires_at',expires_at,'steps',baseline#>'{docker,steps}','impact','Possibile interruzione. Verifica Docker e servizi associati. Ripristino manuale.') FROM operations WHERE id=$1`, plan.ID).Scan(&raw) != nil || json.Unmarshal(raw, &args) != nil {
+	if o.db.QueryRowContext(ctx, `SELECT json_build_object('resource',id,'state',state,'action',action,'expires_at',expires_at,'steps',baseline#>'{docker,steps}','current',baseline#>>'{docker,update,current}','digest',baseline#>>'{docker,update,digest}','impact','Possibile interruzione. Verifica Docker e servizi associati. Ripristino manuale.') FROM operations WHERE id=$1`, plan.ID).Scan(&raw) != nil || json.Unmarshal(raw, &args) != nil {
 		return r, missingRead
 	}
 	r.Link += "/" + key + "/" + plan.ID

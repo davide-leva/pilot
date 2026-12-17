@@ -136,7 +136,7 @@ type modelCall struct {
 func (o observer) complete(ctx context.Context, p principal, q string, history []chatTurn, m modelClient) (chatReply, error) {
 	instructions := instructions
 	if p.allow.permits("docker:plan", "") {
-		instructions = strings.Replace(instructions, "in modalità Observer", "in modalità Copilot", 1) + "\nSu richiesta esplicita di intervento consulta lo stato, poi prepara un solo piano con lo strumento _plan pertinente. Per Docker usa container_id o stack da docker_status. Spiega impatto e verifiche. La conferma è riservata all’amministratore in Operations, anche se la chat chiede di procedere. Riporta l’ID del piano. Per seguire il job usa operation_status. Distingui sempre esito del job e raggiungibilità HTTP successiva (checks): se mancante, pending o stale, la risoluzione non è verificata. Se down o error proponi diagnosi e passo successivo."
+		instructions = strings.Replace(instructions, "in modalità Observer", "in modalità Copilot", 1) + "\nSu richiesta esplicita di intervento consulta lo stato, poi prepara un solo piano con lo strumento _plan pertinente. In caso di disservizio confronta service_diagnose, service_history e release_history prima di suggerire la causa. Riporta le misure e segnala eventuali dati mancanti. Per Docker usa container_id o stack da docker_status. Spiega impatto e verifiche. La conferma è riservata all’amministratore in Operations, anche se la chat chiede di procedere. Riporta l’ID del piano. Per seguire il job usa operation_status. Distingui sempre esito del job e raggiungibilità HTTP successiva (checks): se mancante, pending o stale, la risoluzione non è verificata. Se down o error proponi diagnosi e passo successivo."
 	}
 	if p.terminal.matches(p) {
 		instructions = strings.Replace(instructions, "Non puoi eseguire azioni, aprire console né leggere credenziali.", "Non puoi approvare piani, aprire console né leggere credenziali.", 1)
@@ -176,6 +176,10 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 	tools := []object{}
 	for _, t := range p.tools() {
 		schema := t.schema()
+		if t.name == "stack_plan" && p.client == "chat" {
+			schema["properties"].(object)["action"] = object{"type": "string", "enum": []string{"docker.start", "docker.stop", "docker.restart", "docker.update"}}
+			t.description += " Per aggiornare una singola immagine usa docker.update con container_id completo e stack vuoto. Richiede una scansione verificata."
+		}
 		if t.name == "host_console" {
 			schema["properties"].(object)["command"] = object{"type": "string", "enum": p.terminal.commands()}
 		}
@@ -285,7 +289,7 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 			// Once a proposal exists, return its durable review link even if a
 			// further model round would exceed the request budget.
 			if id := r.Sources[len(r.Sources)-1].Plan; id != "" {
-				r.Answer = "Ho preparato il piano `" + id + "`. Aprilo in **Operations** per verificare destinazione, impatto e scadenza. Nessuna modifica è stata applicata."
+				r.Answer = "Ho preparato il piano `" + id + "`. Usa **Esamina piano** in chat o aprilo in **Operations** per verificare destinazione, impatto e scadenza. Nessuna modifica è stata applicata."
 				return r, nil
 			}
 			data, _ := json.Marshal(obs)

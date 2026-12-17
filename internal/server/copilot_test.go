@@ -84,6 +84,14 @@ func TestAssistantCopilot(t *testing.T) {
 	var conversation string
 	check(db.QueryRow("SELECT conversation_id FROM operations WHERE id=$1", id).Scan(&conversation))
 	o := observer{api: api{db: db}, engine: e}
+	chat := principal{user: 1, client: "chat", conversation: conversation, allow: adminGrants()}
+	history, err := o.read(ctx, chat, "service_history", json.RawMessage(`{"resource":"1"}`))
+	check(err)
+	if len(history.Items) != 1 || history.Items[0]["failed_http"] != float64(1) || history.Items[0]["http_samples"] != float64(2) {
+		t.Fatal(history)
+	}
+	_, err = o.read(ctx, chat, "release_history", json.RawMessage(`{"resource":""}`))
+	check(err)
 	for _, user := range []int64{1, 2} {
 		snapshot, err := o.planSnapshot(ctx, principal{user: user, conversation: conversation})
 		check(err)
