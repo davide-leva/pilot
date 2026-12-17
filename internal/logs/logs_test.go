@@ -26,7 +26,7 @@ func TestDockerLogs(t *testing.T) {
 	if err := decodeDocker(&buf, add); err != nil {
 		t.Fatal(err)
 	}
-	if len(lines) != 4 || lines[0].Message != "INFO tè" || lines[1].Level != "error" {
+	if len(lines) != 4 || lines[0].Message != "INFO tè" || lines[1].Level != "info" {
 		t.Fatal("invalid framing")
 	}
 	for _, line := range lines {
@@ -104,4 +104,30 @@ func TestVictoriaLogs(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	t.Fatal("no record in archive")
+}
+
+func TestDockerSeverityIndependentOfStream(t *testing.T) {
+	for _, tc := range []struct{ message, want string }{
+		{"2026/12/17 00:10:43 Pilot in ascolto su :8090", "info"},
+		{"2026/12/17 00:10:43 goose: successfully migrated database to version: 9", "info"},
+		{"2026/12/17 00:10:43 OK   009_cloudflare_zone.sql (7.27ms)", "info"},
+		{"2026-12-17 00:10:04.486 UTC [27] LOG:  checkpoint starting: time", "info"},
+		{"2026-12-17 00:10:09.431 UTC [27] LOG:  checkpoint complete: wrote 50 buffers", "info"},
+		{"2026-12-17 00:10:09.431 UTC [27] ERROR:  relation does not exist", "error"},
+		{"WARNING:  connection lost", "warn"},
+		{"panic: unexpected state", "fatal"},
+	} {
+		for _, stream := range []byte{1, 2} {
+			var buf bytes.Buffer
+			text := "2026-12-17T00:10:43Z " + tc.message + "\n"
+			buf.Write([]byte{stream, 0, 0, 0})
+			binary.Write(&buf, binary.BigEndian, uint32(len(text)))
+			buf.WriteString(text)
+			var got string
+			err := decodeDocker(&buf, func(l *pb.LogLine) bool { got = l.Level; return true })
+			if err != nil || got != tc.want {
+				t.Errorf("stream %d, %q: got %q, want %q (%v)", stream, tc.message, got, tc.want, err)
+			}
+		}
+	}
 }

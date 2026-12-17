@@ -190,7 +190,6 @@ func decodeDocker(r io.Reader, add func(*pb.LogLine) bool) error {
 	scan := bufio.NewScanner(reader)
 	scan.Buffer(nil, 1<<20)
 	for {
-		level := "info"
 		var text string
 		if framed {
 			var header [8]byte
@@ -210,9 +209,6 @@ func decodeDocker(r io.Reader, add func(*pb.LogLine) bool) error {
 				return err
 			}
 			text = strings.TrimRight(string(data), "\r\n")
-			if header[0] == 2 {
-				level = "error"
-			}
 		} else if scan.Scan() {
 			text = scan.Text()
 		} else {
@@ -220,7 +216,9 @@ func decodeDocker(r io.Reader, add func(*pb.LogLine) bool) error {
 		}
 		stamp, msg, ok := strings.Cut(text, " ")
 		t, err := time.Parse(time.RFC3339Nano, stamp)
-		if ok && err == nil && !add(Line(t.UnixNano(), level, msg, "")) {
+		// Docker identifies the stream, not the severity. Go and PostgreSQL
+		// also send routine diagnostics to stderr.
+		if ok && err == nil && !add(Line(t.UnixNano(), "info", msg, "")) {
 			return context.Canceled
 		}
 	}
