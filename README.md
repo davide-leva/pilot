@@ -151,3 +151,9 @@ Con Docker Compose, OpenSSL e le dipendenze di sviluppo installate, eseguire `ma
 Il server compilato con il tag `pilotlab` usa l’API Cloudflare simulata da [Lookalyke](https://lookalyke.dev/docs/services/cloudflare/). Nginx Proxy Manager gira nel container ufficiale. I servizi sono su una rete Docker interna. Solo il gateway pubblica le tre interfacce su loopback. Non vengono pubblicate le porte proxy 80 e 443. Il laboratorio non modifica il DNS pubblico e non può emettere certificati Let's Encrypt.
 
 `make lab` rende accessibile Pilot solo dopo aver verificato entrambi i provider e sincronizzato gli inventari. Lo script di avvio configura i secret, la zona `pilot.test`, tre record DNS e il proxy `studio.pilot.test`. Dopo una modifica nei pannelli locali, premere **Verifica** in Pilot per aggiornare l’inventario. Ripetere `make lab` per rinnovare il token NPM scaduto e ripristinare gli esempi mancanti. `make lab-stop` arresta il laboratorio conservando i volumi.
+
+### Confrontare gli inventari
+
+In **Risorse → Riconciliazione** premere **Verifica inventari** per rileggere i provider. Il confronto include solo risorse statiche o associate a un servizio. Per iniziare nel laboratorio, aprire **Record DNS**, scegliere `studio.pilot.test` e impostare la gestione **Statica**. Tornare in **Riconciliazione**, premere **Modifica** e salvare `192.0.2.33`. Il valore osservato rimane `192.0.2.10`. Per annullare la differenza, reinserire il valore osservato.
+
+I proxy gestiti ereditano dal servizio destinazione, TLS e WebSocket. Per i certificati viene verificata la presenza dell’associazione nell’inventario. I record DNS gestiti conservano come riferimento i dati della prima associazione. Le modifiche sono locali e non generano scritture sui provider.

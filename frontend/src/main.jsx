@@ -27,7 +27,7 @@ import './styles.css'
 import { origins, certificates } from './resources'
 import { ServerSecrets } from './ServerSecrets'
 import { Operations } from './Operations'
-import { Catalog } from './Catalog'
+import { Catalog, Reconciliation } from './Catalog'
 import { ServerHome } from './ServerHome'
 import { demo, list, endSession } from './api'
 import { ResourceDialog, Login, labels, provider } from './Dialogs'
@@ -533,6 +533,8 @@ function App() {
         <Login onLogin={() => authorize(true)} />
       ) : !demo && page === 'deployment' && tab === 'secrets' ? (
         <ServerSecrets />
+      ) : !demo && page === 'reconcile' ? (
+        <Reconciliation />
       ) : !demo && page === 'operations' ? (
         <Operations key={planId || tab} initialHost={tab} planId={planId} />
       ) : !demo &&

@@ -108,6 +108,26 @@ func TestCatalog(t *testing.T) {
 	if routes[0]["type"] != "managed" || routes[1]["type"] != "static" {
 		t.Fatal(routes)
 	}
+	call(t, h, "GET", "reconcile", "", "", 401)
+	report := list("reconcile")[0]
+	items := report["items"].([]any)
+	if len(items) != 2 {
+		t.Fatal(report)
+	}
+	edit := func(i int, value string, status int) {
+		row := items[i].(map[string]any)
+		prev := row["desired"].(map[string]any)
+		body, _ := json.Marshal(map[string]any{"kind": "routes", "key": prev["key"], "revision": report["revision"], "previous": prev, "value": value})
+		call(t, h, "PUT", "reconcile/static", string(body), token, status)
+	}
+	edit(1, "http://other.test", 409)
+	edit(0, "http://user:pass@bad.test", 400)
+	edit(0, "http://other.test", 200)
+	edit(0, "http://stale.test", 409)
+	bind("7/alias.example", "static", 0, 200)
+	if list("reconcile")[0]["items"].([]any)[0].(map[string]any)["status"] != "conflict" {
+		t.Fatal("shared proxy not protected")
+	}
 	_, err = vault.Apply(ctx, 1, secret, "rotate", secrets.Change{Revision: 1, Value: "TEST_ONLY"})
 	check(err)
 	if list("providers")[1]["status"] != "unknown" {

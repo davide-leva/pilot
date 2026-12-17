@@ -17,8 +17,8 @@ export const demo =
   (standalone ||
     (typeof window === 'undefined'
       ? __DEMO__
-      : (sessionStorage.getItem('pilot.mode') || (__DEMO__ ? 'demo' : 'real')) ===
-        'demo'))
+      : (sessionStorage.getItem('pilot.mode') ||
+          (__DEMO__ ? 'demo' : 'real')) === 'demo'))
 
 export async function endSession() {
   if (!sessionStorage.getItem('pilot.session')) return
@@ -567,3 +567,13 @@ export const saveService = (id, values) =>
   id
     ? request('services/' + id, values ? 'PUT' : 'DELETE', values)
     : createService(values)
+
+export const comparison = () => request('reconcile')
+export const editExpected = (kind, previous, revision, value) =>
+  request('reconcile/static', 'PUT', {
+    kind,
+    previous,
+    key: previous.key,
+    revision,
+    value,
+  })

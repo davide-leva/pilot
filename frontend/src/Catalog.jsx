@@ -29,6 +29,8 @@ import {
   syncProvider,
   bindResource,
   catalogResources,
+  comparison,
+  editExpected,
   saveService,
 } from './api'
 import { Picker } from './Picker'
@@ -601,9 +603,23 @@ export function Catalog({ page, kind, id, query, Inventory }) {
             ) : lab && page === 'providers' ? (
               <>
                 Cloudflare simulato con{' '}
-                <a className="host-link" href="http://127.0.0.1:4100" target="_blank" rel="noreferrer">Lookalyke</a>
+                <a
+                  className="host-link"
+                  href="http://127.0.0.1:4100"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Lookalyke
+                </a>
                 {' · '}
-                <a className="host-link" href="http://127.0.0.1:8181" target="_blank" rel="noreferrer">Nginx Proxy Manager di prova</a>
+                <a
+                  className="host-link"
+                  href="http://127.0.0.1:8181"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Nginx Proxy Manager di prova
+                </a>
               </>
             ) : page === 'providers' ? (
               'Collega i token del vault e verifica gli inventari in sola lettura.'
@@ -836,6 +852,194 @@ export function Catalog({ page, kind, id, query, Inventory }) {
             refresh()
           }}
         />
+      )}
+    </main>
+  )
+}
+
+const comparisonStates = {
+  aligned: ['Allineata', 'success'],
+  changed: ['Differenze', 'warning'],
+  conflict: ['Conflitto', 'danger'],
+  missing: ['Assente', 'danger'],
+  unknown: ['Sconosciuta', 'neutral'],
+}
+
+export function Reconciliation() {
+  const [reports, set] = useState([]),
+    [busy, loading] = useState(true),
+    [error, fail] = useState(''),
+    [editing, edit] = useState(null)
+  async function refresh(sync = false) {
+    loading(true)
+    fail('')
+    try {
+      if (sync) {
+        const checks = await Promise.allSettled(
+          reports.map((p) => syncProvider(p.kind)),
+        )
+        const failed = checks.find((c) => c.status === 'rejected')
+        if (failed) fail(failed.reason.message)
+      }
+      set(await comparison())
+    } catch (e) {
+      set([])
+      fail(e.message)
+    } finally {
+      loading(false)
+    }
+  }
+  useEffect(() => {
+    refresh()
+  }, [])
+  return (
+    <main className="wrap">
+      <div className="heading">
+        <div>
+          <h1>Riconciliazione</h1>
+          <p>
+            Confronta l’inventario con le regole statiche e i servizi. Le
+            modifiche restano in Pilot.
+          </p>
+        </div>
+        <div className="actions">
+          <a className="host-link" href="#/providers">
+            Provider
+          </a>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => refresh(true)}
+          >
+            <RefreshCw className={busy ? 'spin' : ''} />
+            Verifica inventari
+          </Button>
+        </div>
+      </div>
+      <div className="catalog-stack catalog comparison-list">
+        {error && <Alert tone="danger">{error}</Alert>}
+        {!busy && !error && !reports.length && (
+          <section className="panel plan">
+            <a className="host-link" href="#/providers">
+              Collega un provider per iniziare
+            </a>
+          </section>
+        )}
+        {reports.map((p) => (
+          <section className="panel plan" key={p.kind}>
+            <div className="plan-row">
+              <h2>{providers[p.kind]}</h2>
+              <ProviderState item={{ status: p.ready ? 'ready' : 'unknown' }} />
+            </div>
+            {!p.ready && (
+              <Alert tone="warning">
+                Inventario non disponibile o scaduto. Verifica il provider prima
+                di confrontare le risorse.
+              </Alert>
+            )}
+            {!p.items.length && (
+              <p>
+                Per confrontare una risorsa, impostala come statica o associala
+                a un servizio.
+              </p>
+            )}
+            <div className="actions">
+              {Object.keys(titles)
+                .filter((k) => source(k) === p.kind)
+                .map((k) => (
+                  <a key={k} className="host-link" href={'#/resources/' + k}>
+                    {titles[k]}
+                  </a>
+                ))}
+            </div>
+            {p.items.map((row) => {
+              const item = row.desired
+              const [label, tone] = comparisonStates[row.status]
+              const editable =
+                !row.service &&
+                !['unknown', 'missing'].includes(row.status) &&
+                (row.kind === 'routes' ||
+                  ['A', 'AAAA', 'CNAME'].includes(item.record_type))
+              return (
+                <div key={row.kind + item.key} className="comparison-item">
+                  <div className="plan-row">
+                    <div>
+                      <strong>{item.domain || item.name}</strong>
+                      <p>
+                        {item.record_type || titles[row.kind]} ·{' '}
+                        {row.service || 'Statica'} ·{' '}
+                        {item.upstream || item.value || 'Certificato associato'}
+                      </p>
+                    </div>
+                    <div className="actions">
+                      <Badge tone={tone}>{label}</Badge>
+                      {editable && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => edit({ ...row, revision: p.revision })}
+                        >
+                          <Pencil />
+                          Modifica
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {row.reason && <Alert tone="warning">{row.reason}</Alert>}
+                  {!!row.changes.length && (
+                    <div className="comparison-fields">
+                      <strong>Campo</strong>
+                      <strong>Osservato</strong>
+                      <strong>Atteso</strong>
+                      {row.changes.map((c) => (
+                        <React.Fragment key={c.field}>
+                          <span>{c.field}</span>
+                          <span>{c.actual}</span>
+                          <span>{c.expected}</span>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </section>
+        ))}
+      </div>
+      {editing && (
+        <Editor
+          title="Modifica configurazione statica"
+          description={
+            'Salva il valore atteso per ' +
+            (editing.desired.domain || editing.desired.name) +
+            '. Il provider resta invariato.'
+          }
+          close={() => edit(null)}
+          save={async (form) => {
+            await editExpected(
+              editing.kind,
+              editing.desired,
+              editing.revision,
+              form.get('value'),
+            )
+            await refresh()
+          }}
+        >
+          <FormField
+            label={
+              editing.kind === 'routes'
+                ? 'Destinazione HTTP o HTTPS'
+                : 'Valore ' + editing.desired.record_type
+            }
+          >
+            <Input
+              name="value"
+              required
+              defaultValue={editing.desired.upstream || editing.desired.value}
+            />
+          </FormField>
+        </Editor>
       )}
     </main>
   )

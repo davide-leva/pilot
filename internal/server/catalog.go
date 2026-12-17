@@ -79,6 +79,8 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
 			w.Write(data)
 		}))
 	}
+	r.Get("/reconcile", admin(a.reconcile))
+	r.Put("/reconcile/static", admin(a.editStatic))
 	r.Post("/services", admin(a.service))
 	r.Put("/services/{id}", admin(a.service))
 	r.Delete("/services/{id}", admin(a.service))
@@ -351,7 +353,9 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
    SELECT p.kind,$2,$3,nullif($4::bigint,0),item FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->$2::text) item
    WHERE p.kind=$1 AND item->>'key'=$3 AND ($4=0 OR EXISTS(SELECT 1 FROM services s WHERE s.id=$4 AND
    (s.domain=coalesce(item->>'domain',item->>'name') OR ($2='certs' AND item->>'domain'='*.'||regexp_replace(s.domain,'^[^.]+[.]','')))))
-   ON CONFLICT(provider,kind,resource) DO UPDATE SET service_id=excluded.service_id,desired=excluded.desired`, provider, kind, input.Key, input.Service)
+   ON CONFLICT(provider,kind,resource) DO UPDATE SET service_id=excluded.service_id,
+   desired=CASE WHEN resource_bindings.service_id IS NOT DISTINCT FROM excluded.service_id
+   THEN resource_bindings.desired ELSE excluded.desired END`, provider, kind, input.Key, input.Service)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n != 1 {
 				fail(w, 409, "Il dominio non corrisponde al servizio")
