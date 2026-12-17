@@ -153,6 +153,11 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 	for _, turn := range history {
 		input = append(input, object{"role": "user", "content": turn.Question}, object{"role": "assistant", "content": turn.Answer})
 	}
+	if p.client == "chat" && p.conversation != "" && o.db != nil && p.allow.permits("operations:read", "*") && p.allow.permits("services:read", "*") {
+		if report, err := o.lastOutcome(ctx, p); err == nil {
+			input = append(input, object{"role": "assistant", "content": "Ultimo resoconto storico della conversazione. Per lo stato attuale rileggi gli strumenti. " + report.text()})
+		}
+	}
 	input = append(input, object{"role": "user", "content": q})
 	open := m.provider == "openai"
 	hasTools := true

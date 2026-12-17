@@ -60,6 +60,10 @@ const labels = {
   obsolete: 'Da ripianificare',
   expired: 'Scaduto',
   failed: 'Fallito',
+  rolled_back: 'Ripristino verificato',
+  manual: 'Intervento richiesto',
+  blocked: 'Bloccato',
+  superseded: 'Superato',
 }
 export function PlanStatus({ plan, offline, canReview }) {
   const [open, show] = useState(false)
@@ -100,25 +104,38 @@ export function PlanStatus({ plan, offline, canReview }) {
         </>
       )}
       {plan.job_id && <strong>Job #{plan.job_id}</strong>}
+      {plan.summary && (
+        <section className="ai-outcome">
+          <strong>Esito dell’intervento</strong>
+          <p>{plan.summary}</p>
+          <small>
+            Verifica del{' '}
+            {new Date(plan.outcome.observed_at).toLocaleString('it-IT')}
+          </small>
+        </section>
+      )}
       {plan.state === 'completed' &&
         ['docker.start', 'docker.restart', 'docker.update'].includes(
           plan.action,
         ) &&
         (plan.checks?.length ? (
-          plan.checks.map((c) => (
-            <p key={c.service_id}>
-              <strong>{c.name}</strong> ·{' '}
-              {c.status === 'up'
-                ? 'Servizio raggiungibile.'
-                : ['down', 'error'].includes(c.status)
-                  ? 'Servizio irraggiungibile. Controlla log e proxy.'
-                  : c.status === 'unverified'
-                    ? 'Nessuna prova HTTP. Verifica gli indirizzi autorizzati del monitor.'
-                    : c.status === 'maintenance'
-                      ? 'Servizio in manutenzione.'
-                      : 'Verifica HTTP in attesa di dati aggiornati.'}
-            </p>
-          ))
+          [
+            <strong key="live">Stato attuale</strong>,
+            ...plan.checks.map((c) => (
+              <p key={c.service_id}>
+                <strong>{c.name}</strong> ·{' '}
+                {c.status === 'up'
+                  ? 'Servizio raggiungibile.'
+                  : ['down', 'error'].includes(c.status)
+                    ? 'Servizio irraggiungibile. Controlla log e proxy.'
+                    : c.status === 'unverified'
+                      ? 'Nessuna prova HTTP. Verifica gli indirizzi autorizzati del monitor.'
+                      : c.status === 'maintenance'
+                        ? 'Servizio in manutenzione.'
+                        : 'Verifica HTTP in attesa di dati aggiornati.'}
+              </p>
+            )),
+          ]
         ) : (
           <p>
             Nessun servizio associato. La raggiungibilità resta da verificare.

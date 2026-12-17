@@ -187,6 +187,18 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 }
 func (o observer) respond(ctx context.Context, p principal, q string, history []chatTurn) (chatReply, error) {
 	r := chatReply{Model: "guided", Sources: []source{}}
+	if strings.TrimSpace(q) == "/esito" {
+		f, err := o.lastOutcome(ctx, p)
+		if err == sql.ErrNoRows {
+			r.Answer = "Nessun intervento concluso in questa conversazione. Segui nella scheda i piani ancora in corso."
+			return r, nil
+		}
+		if err != nil {
+			return r, missingRead
+		}
+		r.Answer = f.text()
+		return r, nil
+	}
 	if fields := strings.Fields(q); len(fields) > 0 && (fields[0] == "/console" || fields[0] == "/stack") && !p.allow.permits("docker:plan", "") && p.terminal == nil && p.client == "chat" && p.model == "observer" {
 		r.Answer = "Observer può solo consultare i dati. Passa a Copilot per preparare interventi o richiedere la console."
 		return r, nil

@@ -99,6 +99,37 @@ func TestAssistantCopilot(t *testing.T) {
 			t.Fatal(string(snapshot))
 		}
 	}
+	rows, err := e.List(ctx, 1)
+	check(err)
+	if !strings.Contains(string(rows), "down") {
+		t.Fatal(string(rows))
+	}
+	check(collectOutcomes(ctx, db))
+	check(db.QueryRow("SELECT count(*) FROM assistant_outcomes").Scan(&count))
+	if count != 0 {
+		t.Fatal("failure recorded before grace period")
+	}
+	_, err = db.Exec("UPDATE operations SET verified_at=now()-interval '21 seconds' WHERE id=$1", id)
+	check(err)
+	check(collectOutcomes(ctx, db))
+	report, err := o.respond(ctx, chat, "/esito", nil)
+	check(err)
+	if !strings.Contains(report.Answer, "fallito per #1") {
+		t.Fatal(report.Answer)
+	}
+	_, err = db.Exec("INSERT INTO monitor_samples VALUES(1,clock_timestamp(),'up',10,md5('http://web'))")
+	check(err)
+	check(collectOutcomes(ctx, db))
+	snapshot, err := o.planSnapshot(ctx, chat)
+	check(err)
+	if !strings.Contains(string(snapshot), "fallito per #1") || !strings.Contains(string(snapshot), `"status":"up"`) {
+		t.Fatal(string(snapshot))
+	}
+	other := chat
+	other.user = 2
+	if _, err = o.lastOutcome(ctx, other); err == nil {
+		t.Fatal("outcome crossed owners")
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if !strings.Contains(string(body), "stack_plan") || strings.Contains(string(body), "host_console") {
@@ -112,9 +143,5 @@ func TestAssistantCopilot(t *testing.T) {
 	if len(reply.Sources) != 1 || reply.Sources[0].Plan == "" || !strings.Contains(reply.Sources[0].Link, reply.Sources[0].Plan) {
 		t.Fatal(reply)
 	}
-	rows, err := e.List(ctx, 1)
-	check(err)
-	if !strings.Contains(string(rows), "down") {
-		t.Fatal(string(rows))
-	}
+
 }

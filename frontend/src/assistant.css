@@ -378,3 +378,12 @@
   margin: 0;
   flex-basis: 100%;
 }
+.ai-outcome {
+  flex-basis: 100%;
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 12px;
+  line-height: 1.55;
+}
+.ai-outcome small {
+  opacity: .8;
+}
