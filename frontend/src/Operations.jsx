@@ -27,7 +27,7 @@ const commands = {
 const active = ['queued', 'running', 'retrying', 'verified']
 const date = (value) => new Date(value).toLocaleString('it-IT')
 
-export function Operations({ initialHost, planId }) {
+export function Operations({ initialHost, planId, embedded = false }) {
   const [hosts, setHosts] = useState([])
   const [selected, select] = useState(initialHost)
   const [proposals, setProposals] = useState([])
@@ -53,8 +53,8 @@ export function Operations({ initialHost, planId }) {
           items.sort(
             (a, b) => Number(b.id === planId) - Number(a.id === planId),
           )
-        setProposals(other)
-        setRows(items)
+        setProposals(embedded ? other.filter((x) => x.id === planId) : other)
+        setRows(embedded ? items.filter((x) => x.id === planId) : items)
         setLoadError('')
         if (items.some((p) => active.includes(p.state))) delay = 1200
       } catch (err) {
@@ -68,7 +68,7 @@ export function Operations({ initialHost, planId }) {
       live = false
       clearTimeout(timer)
     }
-  }, [version, planId])
+  }, [version, planId, embedded])
   async function submit(action) {
     if (busy) return
     setBusy(true)
@@ -87,52 +87,61 @@ export function Operations({ initialHost, planId }) {
     (selected ? null : hosts[0])
   return (
     <main className="wrap plans">
-      <div className="heading">
-        <div>
-          <h1>Piani e job</h1>
-          <p>
-            Controlla le destinazioni e gli effetti prima di confermare un
-            piano.
-          </p>
-        </div>
-      </div>
-      <section className="panel plan">
-        <h2>
-          <ClipboardCheck />
-          Verifica inventario
-        </h2>
-        <p>
-          Confronta l’identità dell’agent, l’indirizzo e le interfacce con il
-          prossimo campione. L’operazione è in sola lettura.
-        </p>
-        <div className="plan-row">
-          <Picker
-            aria-label="Host da verificare"
-            value={host?.host_id ?? ''}
-            options={hosts.map((h) => [
-              h.host_id,
-              h.hostname + ' · #' + h.host_id + (h.online ? '' : ' · Offline'),
-            ])}
-            onValueChange={select}
-          />
-          <Button
-            disabled={!host?.online || busy || !!loadError}
-            onClick={() => submit(() => prepareCheck(host.host_id))}
-          >
-            Prepara piano
-          </Button>
-        </div>
-        {rows && !hosts.length && (
-          <p>Nessun agent con inventario disponibile.</p>
-        )}
-      </section>
+      {!embedded && (
+        <>
+          <div className="heading">
+            <div>
+              <h1>Piani e job</h1>
+              <p>
+                Controlla le destinazioni e gli effetti prima di confermare un
+                piano.
+              </p>
+            </div>
+          </div>
+          <section className="panel plan">
+            <h2>
+              <ClipboardCheck />
+              Verifica inventario
+            </h2>
+            <p>
+              Confronta l’identità dell’agent, l’indirizzo e le interfacce con
+              il prossimo campione. L’operazione è in sola lettura.
+            </p>
+            <div className="plan-row">
+              <Picker
+                aria-label="Host da verificare"
+                value={host?.host_id ?? ''}
+                options={hosts.map((h) => [
+                  h.host_id,
+                  h.hostname +
+                    ' · #' +
+                    h.host_id +
+                    (h.online ? '' : ' · Offline'),
+                ])}
+                onValueChange={select}
+              />
+              <Button
+                disabled={!host?.online || busy || !!loadError}
+                onClick={() => submit(() => prepareCheck(host.host_id))}
+              >
+                Prepara piano
+              </Button>
+            </div>
+            {rows && !hosts.length && (
+              <p>Nessun agent con inventario disponibile.</p>
+            )}
+          </section>
+        </>
+      )}
       {(error || loadError) && (
         <Alert tone="danger">{error || loadError}</Alert>
       )}
-      <h2>
-        <History />
-        Operazioni recenti
-      </h2>
+      {!embedded && (
+        <h2>
+          <History />
+          Operazioni recenti
+        </h2>
+      )}
       {!rows && !loadError && <p>Caricamento…</p>}
       {proposals
         .filter((p) => p.id === planId)
@@ -140,7 +149,11 @@ export function Operations({ initialHost, planId }) {
           <Review key={p.id} selected review={p} busy={busy} submit={submit} />
         ))}
       {rows?.length === 0 && !proposals.length && (
-        <p>Non hai ancora preparato piani.</p>
+        <p>
+          {embedded
+            ? 'Piano non più disponibile.'
+            : 'Non hai ancora preparato piani.'}
+        </p>
       )}
       {rows?.map((p) => {
         const planned = p.state === 'planned'

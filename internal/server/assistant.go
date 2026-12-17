@@ -151,6 +151,7 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 		return
 	}
 	if in.Mode == "observer" {
+		p.model = "observer"
 		for _, t := range planTools {
 			delete(p.allow, t.scope)
 		}
@@ -186,6 +187,10 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 }
 func (o observer) respond(ctx context.Context, p principal, q string, history []chatTurn) (chatReply, error) {
 	r := chatReply{Model: "guided", Sources: []source{}}
+	if fields := strings.Fields(q); len(fields) > 0 && (fields[0] == "/console" || fields[0] == "/stack") && !p.allow.permits("docker:plan", "") && p.terminal == nil && p.client == "chat" && p.model == "observer" {
+		r.Answer = "Observer può solo consultare i dati. Passa a Copilot per preparare interventi o richiedere la console."
+		return r, nil
+	}
 	if fields := strings.Fields(q); len(fields) > 0 && fields[0] == "/console" {
 		return o.consoleRequest(ctx, p, fields[1:])
 	}
@@ -196,7 +201,7 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 			return r, err
 		}
 		r.cite(obs)
-		r.Answer = fmt.Sprintf("Ho preparato il piano **%s** per lo stack **%s**. Controlla i container e le possibili interruzioni in Operations prima di confermare. Nessun comando è stato inviato.", obs.Items[0]["resource"], f[3])
+		r.Answer = fmt.Sprintf("Ho preparato il piano **%s** per lo stack **%s**. Controlla i container e le possibili interruzioni con **Esamina piano** prima di confermare. Nessun comando è stato inviato.", obs.Items[0]["resource"], f[3])
 		return r, nil
 	}
 	if provider := os.Getenv("PILOT_AI_PROVIDER"); provider != "" && provider != "guided" {

@@ -100,7 +100,7 @@ async function read() {
     resources: { records, routes, certs, ingress },
   })
 }
-function Reply({ item, view, close, plans }) {
+function Reply({ item, view, close, plans, canReview }) {
   return (
     <div className="ai-reply">
       <div className="ai-byline">
@@ -131,6 +131,7 @@ function Reply({ item, view, close, plans }) {
             key={s.plan_id}
             plan={plans?.find((p) => p.id === s.plan_id)}
             offline={!plans}
+            canReview={canReview}
           />
         ))}
       {item.sources?.map((s, i) => (
@@ -488,6 +489,7 @@ export function Assistant({ inspect }) {
                     key={i}
                     item={m}
                     plans={plans}
+                    canReview={copilot && !observer}
                     close={() => toggle(false)}
                     view={(draft) => {
                       toggle(false)

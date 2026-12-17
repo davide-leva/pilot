@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react'
-import { Badge } from '@avel/ui'
+import { Operations } from './Operations'
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogTitle,
+  DialogDescription,
+  DialogContent,
+} from '@avel/ui'
 import { planStream } from './api'
 
 export function usePlanStream(id) {
@@ -53,7 +61,8 @@ const labels = {
   expired: 'Scaduto',
   failed: 'Fallito',
 }
-export function PlanStatus({ plan, offline }) {
+export function PlanStatus({ plan, offline, canReview }) {
+  const [open, show] = useState(false)
   if (offline)
     return <small>Connessione interrotta. Recupero lo stato del piano…</small>
   if (!plan) return null
@@ -64,6 +73,32 @@ export function PlanStatus({ plan, offline }) {
       >
         {labels[plan.state] || plan.state}
       </Badge>
+      {canReview && (
+        <>
+          <Button size="sm" variant="secondary" onClick={() => show(true)}>
+            {plan.state === 'planned' ? 'Esamina piano' : 'Dettagli operazione'}
+          </Button>
+          <Dialog open={open} onOpenChange={show}>
+            <DialogContent
+              style={{
+                maxHeight: '85dvh',
+                overflowY: 'auto',
+                maxWidth: 'min(760px,94vw)',
+              }}
+            >
+              <DialogTitle>Operazione proposta da Pilot</DialogTitle>
+              <DialogDescription>
+                Controlla la destinazione, le modifiche previste e le verifiche
+                di servizio.
+              </DialogDescription>
+              {open && <Operations key={plan.id} embedded planId={plan.id} />}
+              <Button variant="secondary" onClick={() => show(false)}>
+                Torna alla chat
+              </Button>
+            </DialogContent>
+          </Dialog>
+        </>
+      )}
       {plan.job_id && <strong>Job #{plan.job_id}</strong>}
       {plan.state === 'completed' &&
         ['docker.start', 'docker.restart'].includes(plan.action) &&
