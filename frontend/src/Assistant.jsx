@@ -18,6 +18,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { Picker } from './Picker'
+import { AssistantMessage } from './AssistantMessage'
 import {
   list,
   demo,
@@ -98,7 +99,7 @@ function Reply({ item, view, close }) {
         <Sparkles />
         Pilot <time>{item.time}</time>
       </div>
-      <div className="ai-text">{item.text}</div>
+      <AssistantMessage text={item.text} />
       {item.rows?.length > 0 && (
         <div className="ai-data">
           {(item.draft || item.blocked) && (

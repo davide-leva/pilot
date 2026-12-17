@@ -18,7 +18,9 @@
     "ipaddr.js": "2.5.0",
     "lucide-react": "1.52.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "private": true,
   "devDependencies": {

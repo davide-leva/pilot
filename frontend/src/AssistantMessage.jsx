@@ -1,0 +1,26 @@
+import React from 'react'
+import Markdown from 'react-markdown'
+import gfm from 'remark-gfm'
+
+// Navigation stays in Pilot's source list. Model output never loads remote media.
+const components = {
+  a: ({ children }) => <>{children}</>,
+  img: ({ alt }) => <>{alt}</>,
+  table: ({ children }) => (
+    <div className="ai-scroll">
+      <table>{children}</table>
+    </div>
+  ),
+  h1: ({ children }) => <h3>{children}</h3>,
+  h2: ({ children }) => <h3>{children}</h3>,
+}
+
+export function AssistantMessage({ text }) {
+  return (
+    <div className="ai-text">
+      <Markdown skipHtml remarkPlugins={[gfm]} components={components}>
+        {text}
+      </Markdown>
+    </div>
+  )
+}

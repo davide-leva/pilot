@@ -139,6 +139,7 @@
   white-space: pre-wrap;
 }
 .ai-reply {
+  grid-template-columns: minmax(0, 1fr);
   margin-bottom: 24px;
   display: grid;
   justify-items: start;
@@ -155,8 +156,67 @@
   font-size: 11px;
 }
 .ai-text {
-  white-space: pre-wrap;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   line-height: 1.6;
+}
+.ai-text :where(p, ul, ol, blockquote, pre, h3, h4, h5, h6, hr) {
+  margin: 0;
+}
+.ai-text > * + * {
+  margin-top: 0.7em;
+}
+.ai-text :is(h3, h4, h5, h6) {
+  font-size: 1.08em;
+  line-height: 1.35;
+}
+.ai-text :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.ai-text li + li {
+  margin-top: 0.25em;
+}
+.ai-text blockquote {
+  border-left: 3px solid var(--blue);
+  padding-left: 12px;
+  color: var(--muted);
+}
+.ai-text code {
+  background: var(--avel-primary-subtle);
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 0.92em;
+}
+.ai-text pre,
+.ai-text .ai-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ai-text pre {
+  padding: 12px;
+  white-space: pre;
+}
+.ai-text pre code {
+  background: none;
+  padding: 0;
+}
+.ai-text table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ai-text :is(th, td) {
+  padding: 6px 10px;
+  text-align: left;
+  min-width: 6em;
+}
+.ai-text th {
+  background: var(--avel-primary-subtle);
+}
+.ai-text td {
+  border-top: 1px solid var(--line);
 }
 .ai-data {
   width: 100%;
@@ -252,9 +312,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.ai-server .ai-reply {
-  grid-template-columns: minmax(0, 1fr);
 }
 .ai-server .ai-source {
   font-size: 12px;
