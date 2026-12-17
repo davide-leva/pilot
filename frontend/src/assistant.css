@@ -387,3 +387,14 @@
 .ai-outcome small {
   opacity: .8;
 }
+.ai-console-history {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 36vh;
+  border-radius: 8px;
+  padding: 14px;
+  background: #101923;
+  color: #d3f7ed;
+  font: 13px/1.6 monospace;
+}

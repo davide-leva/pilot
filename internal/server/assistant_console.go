@@ -29,6 +29,7 @@ type consoleRegistry struct {
 }
 
 type consoleGrant struct {
+	diagnostic              bool
 	tools                   []string
 	output                  string
 	history                 []string
@@ -101,10 +102,10 @@ func (g *consoleGrant) watch() {
 		}
 	}
 }
-func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, journal bool, tools ...string) (*consoleGrant, error) {
+func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, diagnostic, journal bool, tools ...string) (*consoleGrant, error) {
 	until := time.Now().Add(duration)
 	ctx, cancel := context.WithDeadline(context.Background(), until)
-	g := &consoleGrant{registry: c, id: fmt.Sprintf("%x", randomID()), conversation: p.conversation, session: p.session, user: p.user, host: host, model: os.Getenv("PILOT_AI_PROVIDER") + "/" + os.Getenv("PILOT_AI_MODEL"), expires: until, ctx: ctx, cancel: cancel, activity: "Sessione pronta"}
+	g := &consoleGrant{diagnostic: diagnostic, registry: c, id: fmt.Sprintf("%x", randomID()), conversation: p.conversation, session: p.session, user: p.user, host: host, model: os.Getenv("PILOT_AI_PROVIDER") + "/" + os.Getenv("PILOT_AI_MODEL"), expires: until, ctx: ctx, cancel: cancel, activity: "Sessione pronta"}
 	success := false
 	defer func() {
 		if !success {
@@ -114,12 +115,12 @@ func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, 
 	if !g.valid() {
 		return nil, deniedRead
 	}
-	if len(tools) > 24 {
+	if len(tools) > 24 || diagnostic && journal {
 		return nil, deniedRead
 	}
 	for _, name := range tools {
 		var exists bool
-		if !agents.ConsoleTool.MatchString(name) || c.db.QueryRowContext(ctx, "SELECT $1=ANY(capabilities) FROM agents WHERE host_id=$2", "console.tool."+name, host).Scan(&exists) != nil || !exists {
+		if diagnostic && strings.HasPrefix(name, "fix-") || !agents.ConsoleTool.MatchString(name) || c.db.QueryRowContext(ctx, "SELECT $1=ANY(capabilities) FROM agents WHERE host_id=$2", "console.tool."+name, host).Scan(&exists) != nil || !exists {
 			return nil, deniedRead
 		}
 		g.tools = append(g.tools, name)
@@ -130,6 +131,19 @@ func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, 
 		}
 	}
 	term, err := c.hub.OpenConsole(ctx, host)
+	// A revoked session closes the agent RPC. Allow the replacement channel
+	// to register, without retrying an input or taking an occupied console.
+	for i := 0; err == agents.ErrConsolePending && i < 25; i++ {
+		select {
+		case <-ctx.Done():
+			return nil, deniedRead
+		case <-time.After(200 * time.Millisecond):
+		}
+		if !g.valid() {
+			return nil, deniedRead
+		}
+		term, err = c.hub.OpenConsole(ctx, host)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +168,7 @@ func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, 
 	}
 	c.Lock()
 	defer c.Unlock()
-	if c.active[p.conversation] != nil || !g.valid() || !g.audit("granted") {
+	if c.active[p.conversation] != nil || !g.valid() || !g.audit(map[bool]string{true: "granted:diagnostic", false: "granted"}[diagnostic]) {
 		return nil, deniedRead
 	}
 	c.active[p.conversation] = g
@@ -167,11 +181,16 @@ func randomID() []byte { var b [16]byte; rand.Read(b[:]); return b[:] }
 var consoleMetric = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}=-?[0-9]{1,10}([.][0-9]{1,3})?$`)
 
 func (g *consoleGrant) commands() []string {
-	return append([]string{"status", "repair", "verify"}, g.tools...)
+	commands := []string{"status", "verify", "diagnose"}
+	if !g.diagnostic {
+		commands = append(commands, "repair", "recover")
+	}
+	return append(commands, g.tools...)
 }
 func (g *consoleGrant) run(ctx context.Context, p principal, cmd string) (int, error) {
-	g.serial.Lock()
-	defer g.serial.Unlock()
+	if cmd == "recover" || cmd == "diagnose" {
+		return 0, deniedRead
+	}
 	if !(slices.Contains(g.commands(), cmd) || cmd == "journal-test" && g.journal) || !g.matches(p) || !g.valid() || !g.audit("input:"+cmd) {
 		return 0, deniedRead
 	}
@@ -248,11 +267,12 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 	g := o.consoles.lookup(p)
 	if r.Method == "POST" {
 		var in struct {
-			Host    int64
-			Minutes int
-			Revoke  string
-			Journal bool
-			Tools   []string
+			Host       int64
+			Diagnostic *bool
+			Minutes    int
+			Revoke     string
+			Journal    bool
+			Tools      []string
 		}
 		if !bodyJSON(w, r, &in) {
 			fail(w, 400, "Richiesta non valida")
@@ -271,8 +291,12 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 				return
 			}
 			var err error
-			g, err = o.consoles.open(p, in.Host, time.Duration(in.Minutes)*time.Minute, in.Journal, in.Tools...)
+			g, err = o.consoles.open(p, in.Host, time.Duration(in.Minutes)*time.Minute, in.Diagnostic == nil || *in.Diagnostic, in.Journal, in.Tools...)
 			if err != nil {
+				if err == agents.ErrConsolePending || err == agents.ErrConsoleBusy {
+					fail(w, 409, err.Error())
+					return
+				}
 				fail(w, 409, "Terminale dedicato non disponibile. Controlla l’agent e riprova.")
 				return
 			}
@@ -281,7 +305,7 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 	list := []object{}
 	if g != nil {
 		g.mu.Lock()
-		list = append(list, object{"id": g.id, "host": g.host, "expires": g.expires, "activity": g.activity, "history": slices.Clone(g.history)})
+		list = append(list, object{"id": g.id, "host": g.host, "expires": g.expires, "activity": g.activity, "history": slices.Clone(g.history), "diagnostic": g.diagnostic, "commands": g.commands(), "journal": g.journal})
 		g.mu.Unlock()
 	}
 	json.NewEncoder(w).Encode(list)
@@ -306,12 +330,14 @@ func (o observer) consoleRequest(ctx context.Context, p principal, args []string
 	case !copilotEnabled() || p.client != "chat":
 		r.Answer = "La console richiede la modalità Copilot e una delega dell’amministratore."
 	case len(args) == 0:
-		r.Answer = "Scrivi `/console nome-host` oppure apri **Console host** sopra la conversazione. Dopo l’autorizzazione puoi usare `/console status`, `/console repair` e `/console verify`."
+		r.Answer = "Scrivi `/console nome-host` oppure apri **Console host** sopra la conversazione. Scegli Solo diagnosi per `/console diagnose` o Diagnosi e intervento per `/console recover`."
 	case len(args) != 1:
 		r.Answer = "Usa `/console nome-host` per richiedere una delega. I comandi della sessione non accettano argomenti."
 	case args[0] == "journal-test" && p.terminal.matches(p) && !p.terminal.journal:
 		r.Answer = "Questa sessione non include il test del journal. Verifica le funzioni dell’host nel dialog Console host."
-	case agents.ConsoleTool.MatchString(args[0]) || args[0] == "journal-test" || args[0] == "status" || args[0] == "repair" || args[0] == "verify":
+	case p.terminal.matches(p) && !slices.Contains(p.terminal.commands(), args[0]) && args[0] != "journal-test":
+		r.Answer = "Questa delega non include il comando richiesto. Apri il terminale della sessione per consultare i comandi disponibili."
+	case args[0] == "diagnose" || args[0] == "recover" || agents.ConsoleTool.MatchString(args[0]) || args[0] == "journal-test" || args[0] == "status" || args[0] == "repair" || args[0] == "verify":
 		if p.terminal.matches(p) {
 			return o.consoleCommand(ctx, p, args[0])
 		}
@@ -365,6 +391,11 @@ func (o observer) consoleCommand(ctx context.Context, p principal, cmd string) (
 	if output, _ := obs.Items[0]["output"].(string); output != "" {
 		r.Answer += "\n\n```\n" + output + "\n```"
 	}
+	if cmd == "recover" || cmd == "diagnose" {
+		result := obs.Items[0]
+		r.Answer = consoleSummary(result)
+		return r, nil
+	}
 	if cmd == "journal-test" {
 		r.Answer = "Non ho potuto verificare la scrittura nel journal. Controlla journald e i permessi di pilot-ai."
 		if obs.Items[0]["exit_code"] == 0 {
@@ -387,4 +418,75 @@ func (o observer) consoleCommand(ctx context.Context, p principal, cmd string) (
 		r.Answer += " Il codice 0 indica che la verifica locale è riuscita. Controlla separatamente la raggiungibilità del servizio."
 	}
 	return r, nil
+}
+
+func consoleSummary(result object) string {
+	return fmt.Sprint(result["summary"]) + "\n\n```\n" + fmt.Sprint(result["output"]) + "\n```"
+}
+
+// The caller holds serial for the whole intervention. Each PTY input still
+// revalidates the live grant, including the step between diagnosis and repair.
+func (g *consoleGrant) sequence(ctx context.Context, p principal, cmd string) (object, error) {
+	if !slices.Contains(g.commands(), cmd) {
+		return nil, deniedRead
+	}
+	var lines []string
+	step := func(name string) (int, error) {
+		code, e := g.run(ctx, p, name)
+		if e != nil {
+			return 0, e
+		}
+		g.mu.Lock()
+		output := g.output
+		g.mu.Unlock()
+		lines = append(lines, strings.TrimSpace(fmt.Sprintf("%s · codice %d\n%s", name, code, output)))
+		return code, nil
+	}
+	probe := func() (bool, error) {
+		status, e := step("status")
+		if e != nil {
+			return false, e
+		}
+		verify, e := step("verify")
+		if e != nil {
+			return false, e
+		}
+		if slices.Contains(g.tools, "diag-http") {
+			httpCode, e := step("diag-http")
+			if e != nil {
+				return false, e
+			}
+			if httpCode != 0 {
+				verify = 1
+			}
+		}
+		return status == 0 && verify == 0, nil
+	}
+	healthy, e := probe()
+	if e != nil {
+		return nil, e
+	}
+	summary := "I controlli locali sono riusciti. Non è stato necessario intervenire."
+	if !healthy {
+		summary = "I controlli locali indicano un problema. Non ho modificato il servizio."
+		if cmd == "recover" {
+			code, e := step("repair")
+			if e != nil {
+				return nil, e
+			}
+			healthy, e = probe()
+			if e != nil {
+				return nil, e
+			}
+			switch {
+			case !healthy:
+				summary = "Ho tentato un ripristino. I controlli locali continuano a fallire. Esamina i log prima di riprovare."
+			case code != 0:
+				summary = "Il comando di ripristino ha segnalato un errore, ma i controlli locali successivi sono riusciti."
+			default:
+				summary = "Dopo il ripristino il servizio ha superato i controlli locali. La raggiungibilità esterna resta da verificare."
+			}
+		}
+	}
+	return object{"resource": strconv.FormatInt(g.host, 10), "command": cmd, "output": strings.Join(lines, "\n"), "exit_code": map[bool]int{true: 0, false: 1}[healthy], "summary": summary}, nil
 }

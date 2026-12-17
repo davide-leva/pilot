@@ -273,8 +273,10 @@ Il Copilot può anche proporre il riallineamento di un singolo record DNS o di u
 
 ### Console host
 
-La console richiede una delega separata. In laboratorio inviare `/console pilot-console-lab` per aprire il dialog con l’host preselezionato. Controllare account, privilegi e durata, quindi autorizzare la sessione. Questo secondo agent è isolato dal socket Docker. Serve unicamente a provare un servizio HTTP locale che inizialmente risponde 503.
+La console richiede una delega separata. In laboratorio inviare `/console pilot-console-lab` per aprire il dialog con l’host preselezionato. Controllare account, privilegi e durata, quindi autorizzare la sessione. **Solo diagnosi** è la scelta iniziale. Per consentire un ripristino o la prova del journal scegliere **Diagnosi e intervento**. Con **Terminale** si possono seguire i passaggi in diretta, inviare comandi autorizzati e revocare la delega. Questo secondo agent è isolato dal socket Docker. Serve unicamente a provare un servizio HTTP locale che inizialmente risponde 503.
 
+- Con `/console diagnose` Pilot verifica lo stato del servizio e ripete la prova HTTP quando disponibile. Con `/console recover` tenta una sola riparazione se i controlli falliscono e li ripete. Ogni passaggio verifica la delega.
+- Con `/esito` Pilot recupera l’ultimo resoconto dei piani Operations della conversazione, anche dopo aver chiuso la chat.
 - Con `/console status` si controlla lo stato. Il codice 1 indica che il servizio di prova è ancora fermo.
 - Con `/console repair` il terminale esegue il ripristino e avvia anche `verify`, che interroga il servizio locale. Il codice 0 indica successo.
 - Con `/console journal-test` oppure «Scrivi un messaggio di test nel journal» si registra **Messaggio di test da Pilot** con tag `pilot-test`. Il programma opzionale `journal-test` verifica la stessa voce tramite un identificativo univoco. Nel lab il journal è volatile e appartiene soltanto al container `console-agent`. La chat riceve solo il codice di uscita.

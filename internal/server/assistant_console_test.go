@@ -40,6 +40,38 @@ func TestAssistantConsoleBoundary(t *testing.T) {
 	if _, err = o.read(ctx, p, "journal_test", journal); err != deniedRead {
 		t.Fatal("missing journal delegation", err)
 	}
+	g.diagnostic = true
+	for _, cmd := range []string{"recover", "repair", "fix-web"} {
+		if _, err = o.read(ctx, p, "host_console", json.RawMessage(`{"resource":"1","command":"`+cmd+`"}`)); err == nil {
+			t.Fatal("diagnostic escalation", cmd)
+		}
+	}
+	g.diagnostic = false
+	for _, tc := range []struct {
+		commands []string
+		codes    []string
+	}{
+		{[]string{"status", "verify"}, []string{"0", "0"}},
+		{[]string{"status", "verify", "repair", "status", "verify"}, []string{"1", "1", "0", "0", "0"}},
+	} {
+		go func() {
+			for i, name := range tc.commands {
+				select {
+				case <-ctx.Done():
+					return
+				case frame := <-terminal.Input:
+					if string(frame.Input) != name+"\n" {
+						t.Error("wrong sequence")
+					}
+					terminal.Output <- &pb.TerminalOutput{Output: []byte("pilot-result " + name + " " + tc.codes[i] + "\r\n")}
+				}
+			}
+		}()
+		result, e := o.read(ctx, p, "host_console", json.RawMessage(`{"resource":"1","command":"recover"}`))
+		if e != nil || result.Items[0]["exit_code"] != 0 {
+			t.Fatal(e, result)
+		}
+	}
 	g.journal = true
 	if _, err = o.read(ctx, p, "journal_test", json.RawMessage(`{"resource":"2"}`)); err != deniedRead {
 		t.Fatal("cross-host journal", err)

@@ -432,6 +432,7 @@ export function Assistant({ inspect }) {
               )}
               {copilot && !observer && current && (
                 <ConsoleGrant
+                  send={send}
                   onActive={setDelegated}
                   key={current}
                   conversation={current}

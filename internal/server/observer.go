@@ -87,7 +87,7 @@ func (p principal) tools() []readTool {
 		if p.terminal.journal {
 			out = append(out, readTool{"journal_test", "console:session", "Scrive e rilegge Messaggio di test da Pilot nel journal con tag pilot-test. Solo host " + strconv.FormatInt(p.terminal.host, 10) + ". Codice 0 conferma la rilettura.", "#/dashboard", ""})
 		}
-		out = append(out, readTool{"host_console", "console:session", "Terminale pilot-ai sulla sola risorsa " + strconv.FormatInt(p.terminal.host, 10) + ". status controlla il servizio, repair interviene, verify verifica l’esito. Codice 0 indica successo.", "#/dashboard", ""})
+		out = append(out, readTool{"host_console", "console:session", "Terminale pilot-ai sulla sola risorsa " + strconv.FormatInt(p.terminal.host, 10) + ". diagnose misura stato e disponibilità. Se autorizzato, recover verifica il guasto prima di intervenire una sola volta e ripete le misure. Codice 0 indica successo.", "#/dashboard", ""})
 	}
 	return out
 }
@@ -157,6 +157,8 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		if !p.terminal.journal || key != strconv.FormatInt(p.terminal.host, 10) {
 			return result, deniedRead
 		}
+		p.terminal.serial.Lock()
+		defer p.terminal.serial.Unlock()
 		code, e := p.terminal.run(ctx, p, "journal-test")
 		if e != nil {
 			return result, e
@@ -166,6 +168,16 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		cmd, _ := params["command"].(string)
 		if len(params) != 2 || key != strconv.FormatInt(p.terminal.host, 10) || !slices.Contains(p.terminal.commands(), cmd) {
 			return result, badRead
+		}
+		p.terminal.serial.Lock()
+		defer p.terminal.serial.Unlock()
+		if cmd == "recover" || cmd == "diagnose" {
+			item, e := p.terminal.sequence(ctx, p, cmd)
+			if e != nil {
+				return result, e
+			}
+			result.Items = append(result.Items, item)
+			break
 		}
 		code, e := p.terminal.run(ctx, p, cmd)
 		if e != nil {

@@ -11,6 +11,7 @@ import { agents, consoleAccess } from './api'
 import { Picker } from './Picker'
 
 export function ConsoleGrant({
+  send,
   onActive,
   conversation,
   provider,
@@ -18,6 +19,8 @@ export function ConsoleGrant({
   target,
   consumeTarget,
 }) {
+  const [terminal, inspect] = useState(false)
+  const [scope, setScope] = useState('diagnostic')
   const [open, toggle] = useState(false)
   const [hosts, setHosts] = useState([])
   const [host, select] = useState('')
@@ -46,6 +49,7 @@ export function ConsoleGrant({
   useEffect(() => {
     if (!target) return
     consumeTarget(null)
+    setScope('diagnostic')
     setHosts([target])
     select(String(target.host_id))
     duration('1')
@@ -58,6 +62,7 @@ export function ConsoleGrant({
       const list = (await agents()).filter(
         (a) => a.online && a.capabilities.includes('console.assistant.v1'),
       )
+      setScope('diagnostic')
       setHosts(list)
       select(String(list[0]?.host_id || ''))
       toggle(true)
@@ -73,6 +78,7 @@ export function ConsoleGrant({
   const tools = (selected?.capabilities || [])
     .filter((x) => /^console\.tool\.(diag|fix)-[a-z][a-z0-9-]{0,30}$/.test(x))
     .map((x) => x.slice(13))
+    .filter((x) => scope === 'repair' || x.startsWith('diag-'))
   const journal =
     selected?.journal ??
     selected?.capabilities?.includes('console.journal-test.v1') ??
@@ -99,13 +105,49 @@ export function ConsoleGrant({
             {new Date(grant.expires).toLocaleTimeString('it-IT')}
             <br />
             {grant.activity}
-            {grant.history?.length > 0 && (
-              <details>
-                <summary>Attività della sessione</summary>
-                <pre>{grant.history.join('\n')}</pre>
-              </details>
-            )}
+            {grant.diagnostic ? ' · Diagnosi' : ' · Intervento'}
           </span>
+          <Button size="sm" variant="secondary" onClick={() => inspect(true)}>
+            Terminale
+          </Button>
+          <Dialog open={terminal} onOpenChange={inspect}>
+            <DialogContent className="ai-delegate-dialog">
+              <DialogTitle>Console host #{grant.host}</DialogTitle>
+              <DialogDescription>
+                pilot-ai ·{' '}
+                {grant.diagnostic ? 'Solo diagnosi' : 'Diagnosi e intervento'} ·
+                scade alle {new Date(grant.expires).toLocaleTimeString('it-IT')}
+              </DialogDescription>
+              <pre className="ai-console-history" role="log">
+                {grant.history?.join('\n\n') || 'Sessione pronta'}
+                {grant.activity.startsWith('In corso')
+                  ? '\n' + grant.activity
+                  : ''}
+              </pre>
+              <div className="actions">
+                {[
+                  ...grant.commands,
+                  ...(grant.journal ? ['journal-test'] : []),
+                ].map((cmd) => (
+                  <Button
+                    key={cmd}
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy || waiting}
+                    onClick={() => send('/console ' + cmd)}
+                  >
+                    {cmd}
+                  </Button>
+                ))}
+              </div>
+              <Button
+                disabled={waiting}
+                onClick={() => change({ revoke: grant.id })}
+              >
+                Revoca sessione
+              </Button>
+            </DialogContent>
+          </Dialog>
           <Button
             size="sm"
             variant="secondary"
@@ -131,8 +173,8 @@ export function ConsoleGrant({
         <DialogContent className="ai-delegate-dialog">
           <DialogTitle>Delega Console host</DialogTitle>
           <DialogDescription>
-            Autorizza {provider} in questa conversazione a diagnosticare e
-            ripristinare il servizio locale tramite l’account Linux pilot-ai.
+            Scegli cosa può fare {provider} in questa conversazione con
+            l’account Linux pilot-ai.
           </DialogDescription>
           {host ? (
             <>
@@ -154,10 +196,21 @@ export function ConsoleGrant({
                   ['5', '5 minuti'],
                 ]}
               />
+              <Picker
+                aria-label="Permessi della sessione"
+                value={scope}
+                onValueChange={setScope}
+                options={[
+                  ['diagnostic', 'Solo diagnosi'],
+                  ['repair', 'Diagnosi e intervento'],
+                ]}
+              />
               <p>
-                Il terminale può eseguire direttamente status, repair e verify
-                senza ulteriori conferme. Riceve i codici di uscita e le misure
-                numeriche degli strumenti autorizzati.{' '}
+                {scope === 'repair'
+                  ? 'Pilot può ripristinare il servizio senza ulteriori conferme. Il comando recover verifica prima il guasto e poi il risultato.'
+                  : 'Pilot può controllare lo stato e verificare la disponibilità. Le riparazioni e la scrittura nel journal sono escluse.'}{' '}
+                Riceve i codici di uscita e le misure numeriche degli strumenti
+                autorizzati.{' '}
                 {tools.length > 0 && (
                   <>
                     Strumenti aggiuntivi inclusi nella delega{' '}
@@ -167,7 +220,7 @@ export function ConsoleGrant({
                 La revoca interrompe la sessione e conserva le modifiche già
                 applicate.
               </p>
-              {journal && (
+              {journal && scope === 'repair' && (
                 <p>
                   La sessione consente anche di scrivere e rileggere un
                   messaggio di prova nel journal con il tag{' '}
@@ -181,7 +234,8 @@ export function ConsoleGrant({
                   change({
                     host: Number(host),
                     minutes: Number(minutes),
-                    journal,
+                    diagnostic: scope === 'diagnostic',
+                    journal: scope === 'repair' && journal,
                     tools,
                   })
                 }
