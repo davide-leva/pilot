@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"pilot/internal/catalog"
@@ -82,6 +83,12 @@ func (a api) addProject(w http.ResponseWriter, r *http.Request) {
 	if !bodyJSON(w, r, &p) {
 		fail(w, 400, "Configurazione non valida.")
 		return
+	}
+	for _, ref := range p.Secrets {
+		if !strings.HasPrefix(ref, "secret://"+p.Name+"/") {
+			fail(w, 400, "Usa riferimenti del progetto. Le associazioni esterne si autorizzano separatamente.")
+			return
+		}
 	}
 	raw, _ := json.Marshal(p)
 	if _, err := projects.Configurations("[" + string(raw) + "]"); err != nil {

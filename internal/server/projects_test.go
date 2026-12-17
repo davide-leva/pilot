@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -230,6 +231,7 @@ func TestProjectInjection(t *testing.T) {
 	token := call(t, router, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
 	config := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: labRepo, RepoID: 13}
 	config.Name = "sample"
+	config.Secrets["API_KEY"] = "secret://sample/api-key"
 	config.Image = "registry.example.test/team/studio"
 	raw, _ := json.Marshal(config)
 	call(t, router, "POST", "projects", string(raw), token, 200)
@@ -248,7 +250,7 @@ func TestProjectInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	const value = "literal $HOME = 'spaces'\nsecond line"
-	id, err := v.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://studio/api-key", Value: value})
+	id, err := v.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://sample/api-key", Value: value})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,6 +267,14 @@ func TestProjectInjection(t *testing.T) {
 	var retained []byte
 	err = a.withReleaseEnvironment(ctx, v, c, plan, func(env [][]byte) error {
 		retained = env[0]
+		if os.Getenv("PILOT_TEST_INJECTION_DOCKER") == "1" {
+			cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--user=node", "--env", "API_KEY", "-i", "node:24-bookworm-slim", "node", "-e", `process.exit(process.env.API_KEY===require("fs").readFileSync(0,"utf8")?0:1)`)
+			cmd.Env = append(os.Environ(), string(env[0]))
+			cmd.Stdin = strings.NewReader(value)
+			if err := cmd.Run(); err != nil {
+				return err
+			}
+		}
 		cmd := exec.Command("/bin/sh", "-c", `test "$API_KEY" = "$EXPECTED"`)
 		cmd.Env = []string{string(env[0]), "EXPECTED=" + value}
 		return cmd.Run()
