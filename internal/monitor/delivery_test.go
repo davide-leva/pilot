@@ -63,3 +63,33 @@ func TestMetricsExport(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+func TestChannelDispatchUsesOwnVaultEntry(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := context.Background()
+	if _, e := db.Exec("INSERT INTO users(username,password_hash) VALUES('admin','unused')"); e != nil {
+		t.Fatal(e)
+	}
+	vault, e := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, channel := range []string{"Webhook", "Gotify"} {
+		key := "test-" + channel
+		_, e = vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://monitor/" + strings.ToLower(channel), Value: key})
+		if e != nil {
+			t.Fatal(e)
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if channel == "Webhook" && r.Header.Get("Authorization") != "Bearer "+key || channel == "Gotify" && r.Header.Get("X-Gotify-Key") != key {
+				t.Error("wrong credential")
+			}
+			http.Redirect(w, r, "/other", 307)
+		}))
+		t.Setenv("PILOT_"+strings.ToUpper(channel)+"_URL", srv.URL)
+		if dispatch(ctx, vault, 1, channel, "Allarme", "Alta", "prova", "alert", "service/1") != "failed" {
+			t.Error("redirect")
+		}
+		srv.Close()
+	}
+}

@@ -26,7 +26,7 @@ const monitorSQL = `SELECT json_build_object(
  SELECT service_id,json_agg(json_build_object('start',first_ms,'end',last_ms,'count',n,'state',ratio) ORDER BY first_ms) series FROM (
  SELECT service_id,extract(epoch FROM first_seen)*1000 first_ms,extract(epoch FROM last_seen)*1000 last_ms,
  observed n,healthy::float/observed ratio FROM monitor_history WHERE last_seen>=now()-interval '30 days') buckets GROUP BY service_id) history),'{}'),
- 'events',coalesce((SELECT json_agg(e) FROM (SELECT id,message,kind,severity,resource,delivery,occurred_at FROM monitor_events ORDER BY id DESC LIMIT 100)e),'[]')
+ 'events',coalesce((SELECT json_agg(e) FROM (SELECT id,message,kind,severity,resource,channel,delivery,occurred_at FROM monitor_events ORDER BY id DESC LIMIT 100)e),'[]')
  ) FROM monitor_config`
 
 func (a api) monitoring(w http.ResponseWriter, r *http.Request) {

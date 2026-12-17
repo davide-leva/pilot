@@ -545,7 +545,11 @@ function ServerMonitoring() {
                   <div>
                     <strong>{e.message}</strong>
                     <p>
-                      {date(e.occurred_at)} · {delivery[e.delivery]}
+                      {date(e.occurred_at)} ·{' '}
+                      {e.channel && e.channel !== 'Pannello'
+                        ? e.channel + ' · '
+                        : ''}
+                      {delivery[e.delivery]}
                     </p>
                   </div>
                   <Badge
