@@ -1,9 +1,11 @@
 import React from 'react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
+import { AssistantBlock } from './AssistantBlock'
 
 // Navigation stays in Pilot's source list. Model output never loads remote media.
 const components = {
+  pre: AssistantBlock,
   a: ({ children }) => <>{children}</>,
   img: ({ alt }) => <>{alt}</>,
   table: ({ children }) => (

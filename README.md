@@ -263,6 +263,10 @@ Le due funzioni sono indipendenti e disabilitate per impostazione iniziale nell�
 
 ### Chat
 
+Le risposte nuove e quelle salvate supportano Markdown, tabelle e blocchi di codice. OpenAI e Ollama ricevono [istruzioni ed esempi](internal/server/assistant_format.md) per inserire blocchi JSON `avel-ui` nel testo. Pilot mostra lo stato di una risorsa con `StatusPanel`, confronta più risorse con `Card` e `Badge`, segnala problemi con `Alert` e visualizza percentuali con `Progress`. Per provare il confronto chiedere «Confronta gli host in una scheda con un badge per ciascuno».
+
+Il client verifica tipo, campi, toni e dimensioni. I blocchi sconosciuti o non validi rimangono codice leggibile. Le schede rappresentano la risposta del modello e possono contenere errori. Per verificare i dati usare i collegamenti alle fonti aggiunti dal server. Il modello non può creare azioni, caricare immagini o inserire collegamenti attivi.
+
 Per provare OpenAI nel laboratorio impostare `PILOT_AI_ENABLED=1`, `PILOT_AI_PROVIDER=openai` e `PILOT_AI_MODEL` in `deploy/lab/.env`, quindi eseguire `make lab`. Solo con questo provider il server usa una rete privata aggiuntiva e un relay CONNECT limitato a `api.openai.com:443`. La verifica TLS rimane sul server. Creare la chiave di prova nel vault del lab sotto **Deployment → Secrets**, ambito `assistant`, nome `openai`. Non occorre riavviare il server dopo aver salvato la chiave. Per tornare alle risposte locali impostare `PILOT_AI_PROVIDER=guided` e rieseguire `make lab`. Usare un progetto OpenAI di test e dati di laboratorio privi di informazioni riservate.
 
 Impostare `PILOT_AI_ENABLED=1` e scegliere `PILOT_AI_PROVIDER`.

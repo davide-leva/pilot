@@ -28,6 +28,9 @@ func TestAssistantProviders(t *testing.T) {
 				if strings.Contains(s, "docker_status") || strings.Contains(s, "fake-key") {
 					t.Error("grant or credential leaked")
 				}
+				if r.URL.Path != "/api/show" && !strings.Contains(s, "```avel-ui") {
+					t.Error("missing UI instructions")
+				}
 				if mode == "openai" {
 					if r.URL.Path != "/responses" || r.Header.Get("Authorization") != "Bearer fake-key" {
 						t.Error("bad request")

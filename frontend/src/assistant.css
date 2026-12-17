@@ -321,3 +321,31 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.ai-widget .avel-status-panel,
+.ai-widget .ai-card {
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+}
+.ai-widget .avel-status-title {
+  font-size: 16px;
+  margin: 0;
+}
+.ai-widget .avel-badge {
+  white-space: normal;
+  max-width: 100%;
+}
+.ai-card dl,
+.ai-card dd {
+  margin: 0;
+}
+.ai-card dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+}
+.ai-card dd {
+  max-width: 55%;
+}
