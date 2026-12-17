@@ -601,3 +601,5 @@ export const editProject = (name, fields) =>
   request('projects/' + encodeURIComponent(name), 'PUT', fields)
 export const verifyInjection = (name, plan) =>
   request('projects/' + encodeURIComponent(name) + '/injection', 'POST', plan)
+export const deployProject = (name, body) =>
+  request('projects/' + encodeURIComponent(name) + '/deploy', 'POST', body)

@@ -28,6 +28,7 @@ var (
 )
 
 type Engine struct {
+	Deploy func(context.Context, string) error
 	db     *sql.DB
 	client *river.Client[*sql.Tx]
 }
@@ -49,9 +50,10 @@ func New(ctx context.Context, db *sql.DB) (*Engine, error) {
 	e := &Engine{db: db}
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &worker{engine: e})
+	river.AddWorker(workers, &deploymentWorker{engine: e})
 	e.client, err = river.NewClient(driver, &river.Config{
 		Workers: workers, PollOnly: true, Queues: map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}},
-		JobTimeout: 35 * time.Second, RescueStuckJobsAfter: time.Minute,
+		JobTimeout: 35 * time.Second, RescueStuckJobsAfter: 6 * time.Minute,
 	})
 	return e, err
 }

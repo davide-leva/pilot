@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/net/idna"
 	"pilot/internal/catalog"
+	"pilot/internal/operations"
 	"pilot/internal/secrets"
 )
 
@@ -54,7 +55,7 @@ func providerURL(kind string) string {
 	return ""
 }
 
-func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
+func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.Engine) {
 	admin := func(f http.HandlerFunc) http.HandlerFunc {
 		return a.authorized(func(w http.ResponseWriter, r *http.Request) {
 			var ok bool
@@ -86,6 +87,9 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
 	r.Post("/projects", admin(a.addProject))
 	r.Put("/projects/{project}", admin(a.projectEdit))
 	r.Post("/projects/{project}/injection", admin(a.verifyInjection(v)))
+	if engine != nil {
+		r.Post("/projects/{project}/deploy", admin(a.deployPlan(engine)))
+	}
 	r.Post("/projects/{project}/gitea", a.projectHook(v))
 	if catalog.Lab {
 		r.Post("/lab/gitea/push", a.labPush)
