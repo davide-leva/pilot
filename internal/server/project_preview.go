@@ -93,7 +93,14 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 			blockers = append(blockers, "Il dominio è già associato a una regola proxy. Verifica la proprietà della risorsa.")
 		}
 	}
-	return map[string]any{"files": c.Files(), "settings": grants, "choices": choices, "pins": pins, "origin": c.Origin, "repo": c.Repository.Name, "repo_id": c.Repository.ID, "policy": c.Policy, "versions": versions, "builds": builds, "blockers": blockers, "observed_image": image, "inventory_known": hosts == 1 && fresh && instances <= 1}, nil
+	var history json.RawMessage
+	err = a.db.QueryRowContext(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (
+ SELECT d.id,d.state,d.message,d.confirmed_at,d.finished_at,d.owner_id IS NULL AS automatic,d.plan->'run_id' AS run_id,d.plan->'attempt' AS attempt,d.plan->>'sha' AS sha,d.plan->>'digest' AS digest,old.plan->'run_id' AS restored
+ FROM deployments d LEFT JOIN deployments old ON d.restored_id=old.id WHERE d.scope=$1 AND d.state<>'planned' ORDER BY d.confirmed_at DESC LIMIT 50)t`, scopeOf(c)).Scan(&history)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"deployments": history, "files": c.Files(), "settings": grants, "choices": choices, "pins": pins, "origin": c.Origin, "repo": c.Repository.Name, "repo_id": c.Repository.ID, "policy": c.Policy, "versions": versions, "builds": builds, "blockers": blockers, "observed_image": image, "inventory_known": hosts == 1 && fresh && instances <= 1}, nil
 }
 
 func (a api) projectList(v *secrets.Vault) http.HandlerFunc {

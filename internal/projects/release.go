@@ -201,7 +201,10 @@ func (c Connector) verifyImage(ctx context.Context, sha, digest string) bool {
 	return hash(config) == manifest.Config.Digest && json.Unmarshal(config, &img) == nil && img.Config.Labels["org.opencontainers.image.revision"] == sha
 }
 
-type Result struct{ Status, Digest, Issue string }
+type Result struct {
+	Status, Digest, Issue string
+	Irreversible          bool
+}
 
 func (c Connector) Verify(ctx context.Context, e Event) Result {
 	r := e.Run
@@ -216,7 +219,9 @@ func (c Connector) Verify(ctx context.Context, e Event) Result {
 	if r.Conclusion != "success" {
 		return Result{Status: "failed", Issue: "Il workflow si è concluso senza successo. La release precedente resta invariata."}
 	}
-	issue := c.Inspect(ctx, r.SHA)
+	config := c.File(ctx, r.SHA, ".pilot/pilot.yml")
+	var m manifest
+	issue := c.inspect(ctx, r.SHA, config)
 	if issue != "" {
 		return Result{Status: "blocked", Issue: issue}
 	}
@@ -227,11 +232,17 @@ func (c Connector) Verify(ctx context.Context, e Event) Result {
 	if !c.verifyImage(ctx, r.SHA, digest) {
 		return Result{Status: "blocked", Issue: "Il digest o la revisione dell’immagine non sono verificabili nel registro."}
 	}
-	return Result{Status: "verified", Digest: digest}
+	if !decode(config, &m) {
+		return Result{Status: "blocked", Issue: "Manifest non valido."}
+	}
+	return Result{Status: "verified", Digest: digest, Irreversible: m.Deploy.Irreversible}
 }
 
 func (c Connector) Inspect(ctx context.Context, sha string) string {
-	if issue := c.Check(c.File(ctx, sha, ".pilot/pilot.yml"), c.File(ctx, sha, ".pilot/compose.yml")); issue != "" {
+	return c.inspect(ctx, sha, c.File(ctx, sha, ".pilot/pilot.yml"))
+}
+func (c Connector) inspect(ctx context.Context, sha string, config []byte) string {
+	if issue := c.Check(config, c.File(ctx, sha, ".pilot/compose.yml")); issue != "" {
 		return issue
 	}
 	var proxy, monitor []byte

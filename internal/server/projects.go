@@ -98,8 +98,8 @@ func (a api) recordBuild(ctx context.Context, c projects.Connector, e projects.E
 	if err != nil {
 		return "", err
 	}
-	_, err = a.db.ExecContext(ctx, `INSERT INTO project_builds(project,origin,repo_id,run_id,attempt,sha,policy,status,digest,issue)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, append(args, e.Run.SHA, policy, result.Status, result.Digest, result.Issue)...)
+	_, err = a.db.ExecContext(ctx, `INSERT INTO project_builds(project,origin,repo_id,run_id,attempt,sha,policy,status,digest,issue,irreversible)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`, append(args, e.Run.SHA, policy, result.Status, result.Digest, result.Issue, result.Irreversible)...)
 	if err != nil {
 		return "", err
 	}
@@ -114,7 +114,7 @@ func (a api) builds(ctx context.Context, c projects.Connector) (json.RawMessage,
 	}
 	var raw json.RawMessage
 	err = a.db.QueryRowContext(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (
- SELECT run_id,attempt,sha,received_at,status,issue,digest,policy=$4::jsonb AS current_policy,policy->>'Image' AS image
+ SELECT run_id,attempt,sha,received_at,status,issue,digest,irreversible,policy=$4::jsonb AS current_policy,policy->>'Image' AS image
  FROM project_builds WHERE project=$1 AND origin=$2 AND repo_id=$3 ORDER BY run_id DESC,attempt DESC LIMIT 30)t`, c.Name, c.Origin, c.Repository.ID, policy).Scan(&raw)
 	if err != nil {
 		return nil, err

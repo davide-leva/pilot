@@ -81,6 +81,7 @@ func (a Adapter) Plan(ctx context.Context, zone string, rule Binding) (Change, e
 				return c, ErrUnsupported
 			}
 		}
+		c.previous = map[string]any{"content": document["content"]}
 		c.fields["content"] = want.Value
 	case "routes", "locations", "redirects", "streams":
 		id, _, _ := strings.Cut(want.Key, "/")
@@ -420,4 +421,27 @@ func (a Adapter) ReleaseHealth(ctx context.Context, domain string) bool {
 func (a Adapter) ValidCertificate(ctx context.Context, domain, key string) bool {
 	var c Change
 	return a.certificate(ctx, &c, domain, 0, map[string]any{}) == nil && key == fmt.Sprintf("%d/%s", c.Certificate, domain)
+}
+
+// Restore only fields we wrote and only while they still match that write.
+func (a Adapter) Restore(ctx context.Context, c Change) bool {
+	if !Lab || len(c.previous) == 0 {
+		return false
+	}
+	var result struct{ Success bool }
+	if c.method == "PUT" && a.Endpoint == "http://npm:81" {
+		return a.proxyMatches(ctx, c, c.fields, true) && a.request(ctx, "PUT", c.path, c.previous, &result) == nil && a.proxyMatches(ctx, c, c.previous, true)
+	}
+	if c.method != "PATCH" || a.Endpoint != Cloudflare {
+		return false
+	}
+	matches := func(value any) bool {
+		var response struct {
+			Success bool
+			Result  map[string]any
+		}
+		want := c.Comparison.Desired
+		return a.get(ctx, c.path, &response) == nil && response.Success && response.Result["id"] == want.Key && response.Result["name"] == want.Name && response.Result["type"] == want.RecordType && response.Result["content"] == value
+	}
+	return matches(c.fields["content"]) && a.request(ctx, "PATCH", c.path, c.previous, &result) == nil && result.Success && matches(c.previous["content"])
 }

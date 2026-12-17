@@ -15,12 +15,13 @@ import (
 
 type releasePlan struct {
 	injectionPlan
-	Resources []resourceStep `json:"resources"`
-	HostID    int64          `json:"host_id"`
-	Agent     string         `json:"agent"`
-	Before    string         `json:"before"`
-	Target    string         `json:"target"`
-	Scope     string         `json:"scope"`
+	Irreversible bool           `json:"irreversible"`
+	Resources    []resourceStep `json:"resources"`
+	HostID       int64          `json:"host_id"`
+	Agent        string         `json:"agent"`
+	Before       string         `json:"before"`
+	Target       string         `json:"target"`
+	Scope        string         `json:"scope"`
 }
 
 var stalePlan = errors.New("Il piano è scaduto o le dipendenze sono cambiate. Verifica di nuovo la release.")
@@ -40,8 +41,8 @@ func (a executor) review(ctx context.Context, c projects.Connector, i injectionP
 	}
 	p.Before = view["observed_image"].(string)
 	policy, _ := json.Marshal(c.Policy)
-	err = a.db.QueryRowContext(ctx, `SELECT h.id,a.id FROM hosts h JOIN agents a ON a.host_id=h.id WHERE h.hostname=$1 AND 'compose.deploy.v1'=ANY(a.capabilities)
- AND EXISTS(SELECT FROM project_builds WHERE project=$2 AND origin=$3 AND repo_id=$4 AND run_id=$5 AND attempt=$6 AND sha=$7 AND digest=$8 AND policy=$9::jsonb AND status='verified')`, c.Host, c.Name, c.Origin, c.Repository.ID, i.Run, i.Attempt, i.SHA, i.Digest, policy).Scan(&p.HostID, &p.Agent)
+	err = a.db.QueryRowContext(ctx, `SELECT h.id,a.id,b.irreversible FROM hosts h JOIN agents a ON a.host_id=h.id CROSS JOIN project_builds b WHERE h.hostname=$1 AND 'compose.deploy.v1'=ANY(a.capabilities)
+ AND b.project=$2 AND origin=$3 AND repo_id=$4 AND run_id=$5 AND attempt=$6 AND sha=$7 AND digest=$8 AND policy=$9::jsonb AND b.status='verified'`, c.Host, c.Name, c.Origin, c.Repository.ID, i.Run, i.Attempt, i.SHA, i.Digest, policy).Scan(&p.HostID, &p.Agent, &p.Irreversible)
 	if err != nil {
 		return p, stalePlan
 	}

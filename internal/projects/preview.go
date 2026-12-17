@@ -24,6 +24,7 @@ type manifest struct {
 	Name    string
 	Deploy  struct {
 		Host, Stack, Compose string
+		Irreversible         bool
 		Healthcheck          *struct {
 			URL, Timeout string
 			Retries      int

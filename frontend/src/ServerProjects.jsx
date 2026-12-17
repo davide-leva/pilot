@@ -287,7 +287,26 @@ function Add({ created, cancel }) {
   )
 }
 
+const deployStates = {
+  queued: 'In coda',
+  running: 'In corso',
+  healthy: 'Verificato',
+  rolled_back: 'Ripristinato',
+  manual: 'Intervento richiesto',
+  blocked: 'Bloccato',
+  superseded: 'Superato',
+}
 function Detail({ p, section, reload }) {
+  const history = p.deployments || []
+  const latest = history[0]
+  const healthy = history.find((d) => d.state === 'healthy')
+  const active = history.some((d) => ['queued', 'running'].includes(d.state))
+  useEffect(() => {
+    if (!active) return
+    const id = setTimeout(reload, 4000)
+    return () => clearTimeout(id)
+  }, [active, p])
+
   const tab = Object.hasOwn(sections, section) ? section : 'overview'
   const [selected, select] = useState(''),
     [error, fail] = useState(''),
@@ -395,6 +414,14 @@ function Detail({ p, section, reload }) {
       {error && <Alert tone="danger">{error}</Alert>}
       {tab === 'overview' && (
         <>
+          {latest && (
+            <p>
+              <a className="host-link" href={projectLink(p, 'history')}>
+                Deploy #{latest.run_id} · {deployStates[latest.state]}
+              </a>{' '}
+              {latest.message}
+            </p>
+          )}
           <div className="release-grid">
             <div>
               <small>
@@ -413,8 +440,14 @@ function Detail({ p, section, reload }) {
                 <Server />
                 Ultima release sana
               </small>
-              <strong>Nessuna</strong>
-              <span>Primo deploy da eseguire</span>
+              <strong>
+                {healthy ? 'Build #' + healthy.run_id : 'Nessuna'}
+              </strong>
+              <span>
+                {healthy
+                  ? short(healthy.sha) + ' · ' + date(healthy.finished_at)
+                  : 'In attesa di una verifica riuscita'}
+              </span>
             </div>
             <a href={projectLink(p, 'secrets')}>
               <small>
@@ -524,7 +557,7 @@ function Detail({ p, section, reload }) {
                 )}
                 {injection}
                 <Button
-                  disabled={busy || !plan || !!p.blockers.length}
+                  disabled={busy || active || !plan || !!p.blockers.length}
                   onClick={prepare}
                 >
                   Verifica e distribuisci
@@ -549,6 +582,12 @@ function Detail({ p, section, reload }) {
                         {review.plan.before || 'Prima installazione'}
                       </p>
                       <p>Nuova immagine · {review.plan.target}</p>
+                      {review.plan.irreversible && (
+                        <Alert tone="warning">
+                          Questa release dichiara una migrazione irreversibile.
+                          In caso di errore dovrai intervenire manualmente.
+                        </Alert>
+                      )}
                       {Object.entries(review.plan.pins || {}).map(([k, v]) => (
                         <p key={k}>
                           {k} · versione {v.version}
@@ -646,7 +685,26 @@ function Detail({ p, section, reload }) {
       {tab === 'history' && (
         <>
           <h3>Deploy e ripristini</h3>
-          <p>Nessun deploy registrato.</p>
+          {!history.length && <p>Nessun deploy registrato.</p>}
+          {history.map((d) => (
+            <details key={d.id}>
+              <summary>
+                #{d.run_id} · {deployStates[d.state]} ·{' '}
+                {d.automatic ? 'Automatico' : 'Manuale'} ·{' '}
+                {date(d.confirmed_at)}
+              </summary>
+              <p>
+                {d.message}{' '}
+                {d.restored && 'Release ripristinata #' + d.restored}
+              </p>
+              <p style={{ overflowWrap: 'anywhere' }}>
+                Commit {d.sha} · tentativo {d.attempt}
+                <br />
+                {d.digest}
+              </p>
+              {d.finished_at && <p>Concluso il {date(d.finished_at)}</p>}
+            </details>
+          ))}
           <h3>Build Gitea</h3>
           {p.builds.map((x) => (
             <div className="project-ref" key={x.key}>

@@ -49,17 +49,83 @@ func (x executor) execute(ctx context.Context, id string) error {
 		if fresh, err := x.review(ctx, c, p.injectionPlan); err == nil && reflect.DeepEqual(fresh, p) {
 			state, message = "manual", "Compose non confermato. Controlla lo stato dello stack sull’host."
 			if x.apply(ctx, id, c, p) == nil {
-				if _, ok := x.reconcileRelease(ctx, c, p); ok {
+				if resources, ok := x.reconcileRelease(ctx, c, p); ok {
 					state, message = "healthy", "Compose ha confermato l’avvio del servizio."
 					if c.Healthcheck {
 						message = "Servizio raggiungibile via HTTPS. Verifica di salute superata."
 					}
 				} else {
-					state, message = "manual", "Verifica del servizio o delle risorse non riuscita."
+					state, message = x.recoverRelease(ctx, id, c, p, resources)
 				}
 			}
 		}
 	}
-	_, err = x.db.ExecContext(ctx, "UPDATE deployments SET state=$2,message=$3,finished_at=now() WHERE id=$1", id, state, message)
-	return err
+	return x.finish(ctx, id, name, state, message)
+}
+
+func rollbackReason(c projects.Connector, p releasePlan, previous *releasePlan) string {
+	switch {
+	case p.Irreversible:
+		return "La release dichiara una migrazione irreversibile. Serve un intervento manuale."
+	case !c.Rollback:
+		return "Il ripristino automatico è disabilitato."
+	case previous == nil:
+		return "Non ci sono release sane da ripristinare."
+	case previous.Agent != p.Agent || previous.HostID != p.HostID || previous.Target != p.Before || previous.Scope != p.Scope:
+		return "La destinazione è cambiata rispetto all’ultima release sana."
+	}
+	return ""
+}
+func (x executor) recoverRelease(ctx context.Context, id string, c projects.Connector, p releasePlan, r releaseResources) (string, string) {
+	var oldID string
+	var raw []byte
+	var old *releasePlan
+	if x.db.QueryRowContext(ctx, "SELECT id,plan FROM deployments WHERE scope=$1 AND state='healthy' ORDER BY finished_at DESC LIMIT 1", p.Scope).Scan(&oldID, &raw) == nil {
+		if json.Unmarshal(raw, &old) != nil {
+			old = nil
+		}
+	}
+	if reason := rollbackReason(c, p, old); reason != "" {
+		return "manual", "Verifica fallita. " + reason
+	}
+	// Keep the original secret versions. A rotation must not silently change a
+	// known-good release. Recheck the current authorization in apply.
+	old.Revision = p.Revision
+	view, err := x.projectView(ctx, c)
+	if err != nil || view["observed_image"] != p.Target || x.apply(ctx, id+"-restore", c, *old) != nil {
+		return "manual", "Verifica fallita. Non è stato possibile confermare il ripristino di Compose."
+	}
+	for j := len(r.applied) - 1; j >= 0; j-- {
+		i := r.applied[j]
+		if !r.adapters[i].Restore(ctx, r.changes[i]) {
+			return "manual", "Compose ripristinato. Controlla le risorse del provider."
+		}
+	}
+	if !r.healthy(ctx, c.Domain) {
+		return "manual", "La release precedente non supera il controllo di salute."
+	}
+	if _, err = x.db.ExecContext(ctx, "UPDATE deployments SET restored_id=$2 WHERE id=$1", id, oldID); err != nil {
+		return "manual", "Verifica lo storico del ripristino."
+	}
+	return "rolled_back", "Verifica fallita. Pilot ha ripristinato e verificato l’ultima release sana."
+}
+func (x executor) finish(ctx context.Context, id, name, state, message string) error {
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "UPDATE deployments SET state=$2,message=$3,finished_at=now() WHERE id=$1", id, state, message); err != nil {
+		return err
+	}
+	severity := "warning"
+	if state == "healthy" {
+		severity = "info"
+	} else if state == "manual" {
+		severity = "critical"
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO monitor_events(resource,message,severity,kind) VALUES($1,$2,$3,'deploy')`, name, "Deploy "+name+" · "+message, severity); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
