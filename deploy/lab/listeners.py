@@ -1,5 +1,6 @@
 """Local, request-free inventory feed. No Docker socket or host PID mount in Pilot."""
 import ipaddress
+import os
 import json
 from pathlib import Path
 import socket
@@ -26,10 +27,10 @@ def listeners(pid):
 
 
 def inventory():
-    name = "pilot-lab-npm-1"
+    name = os.environ.get("PILOT_NPM_CONTAINER", "pilot-lab-npm-1")
     template = "{{json .State.Pid}} {{.HostConfig.NetworkMode}} {{.Id}} {{json .NetworkSettings.Ports}}"
     pid, network, identity, ports = docker("inspect", "-f", template, name).split(" ", 3)
-    if int(pid) <= 0 or network != "pilot-lab_default" or any(json.loads(ports).values()):
+    if int(pid) <= 0 or network in ("host", "none") or network.startswith("container:") or (name == "pilot-lab-npm-1" and (network != "pilot-lab_default" or any(json.loads(ports).values()))):
         raise ValueError("unexpected NPM namespace or host publication")
     published = []
     ids = docker("ps", "-q").split()
@@ -47,7 +48,7 @@ def inventory():
     )
 
 
-sock = Path(".inventory/feed/live")
+sock = Path(os.environ.get("PILOT_INVENTORY_SOCKET", ".inventory/feed/live"))
 if sock.exists():
     sock.unlink()
 with socket.socket(socket.AF_UNIX) as server:

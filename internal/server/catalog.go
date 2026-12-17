@@ -38,7 +38,7 @@ const activitiesSQL = `SELECT * FROM (
  UNION ALL SELECT 'Secret · '||action||' · '||ref,occurred_at,'secret' FROM secret_events
  ) events ORDER BY occurred_at DESC LIMIT 25`
 const currentProvider = `p.healthy AND p.checked_at>now()-interval '15 minutes'`
-const providerSQL = `SELECT k.kind,p.secret_id,s.ref,p.zone,p.checked_at,p.revision,
+const providerSQL = `SELECT CASE WHEN k.kind='npm' THEN $3::boolean ELSE $4::boolean END writable,k.kind,p.secret_id,s.ref,p.zone,p.checked_at,p.revision,
  CASE WHEN k.kind='npm' THEN $1 ELSE $2 END endpoint,
  CASE WHEN p.kind IS NULL THEN 'unconfigured' WHEN ` + currentProvider + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN 'ready' ELSE 'unknown' END status,
  CASE WHEN ` + currentProvider + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN
@@ -70,7 +70,7 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 		r.Get(path, admin(func(w http.ResponseWriter, r *http.Request) {
 			var args []any
 			if path == "/providers" {
-				args = []any{providerURL("npm"), catalog.Cloudflare}
+				args = []any{providerURL("npm"), catalog.Cloudflare, catalog.Writable(providerURL("npm")), catalog.Writable(catalog.Cloudflare)}
 			}
 			var data []byte
 			if a.db.QueryRowContext(r.Context(), "SELECT coalesce(json_agg(items),'[]') FROM ("+query+")items", args...).Scan(&data) != nil {
@@ -95,6 +95,8 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 		r.Post("/lab/gitea/push", a.labPush)
 		r.Get("/lab/projects", admin(a.labProjects))
 		r.Get("/lab/gitea", admin(func(w http.ResponseWriter, r *http.Request) { a.labGitStatus(w, r, v) }))
+	}
+	if catalog.Writable(catalog.Cloudflare) {
 		r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
 		r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))
 	}

@@ -963,8 +963,8 @@ export function Reconciliation() {
           <h1>Riconciliazione</h1>
           <p>
             Confronta l’inventario con le regole statiche e i servizi.{' '}
-            {lab
-              ? 'Ogni scrittura nel laboratorio richiede conferma.'
+            {reports.some((p) => p.writable)
+              ? 'Ogni scrittura sul provider richiede conferma.'
               : 'Le modifiche restano in Pilot.'}
           </p>
         </div>
@@ -1046,7 +1046,7 @@ export function Reconciliation() {
                     </div>
                     <div className="actions">
                       <Badge tone={tone}>{label}</Badge>
-                      {lab && row.status === 'changed' && (
+                      {p.writable && row.status === 'changed' && (
                         <Button
                           size="sm"
                           disabled={busy}
@@ -1060,7 +1060,13 @@ export function Reconciliation() {
                           size="sm"
                           variant="secondary"
                           disabled={busy}
-                          onClick={() => edit({ ...row, revision: p.revision })}
+                          onClick={() =>
+                            edit({
+                              ...row,
+                              revision: p.revision,
+                              writable: p.writable,
+                            })
+                          }
                         >
                           <Pencil />
                           Modifica
@@ -1091,7 +1097,7 @@ export function Reconciliation() {
       </div>
       {plan && (
         <Editor
-          title="Conferma modifica nel laboratorio"
+          title="Conferma modifica sul provider"
           submitLabel="Conferma e applica"
           description={
             providers[source(plan.comparison.kind)] +
@@ -1153,7 +1159,9 @@ export function Reconciliation() {
               editing.desired,
               editing.revision,
               form.get('value'),
-              lab && editing.kind === 'routes' ? form.has('tls') : undefined,
+              editing.writable && editing.kind === 'routes'
+                ? form.has('tls')
+                : undefined,
               editing.kind === 'redirects'
                 ? {
                     code: Number(form.get('code')),
@@ -1215,14 +1223,14 @@ export function Reconciliation() {
               </label>
             </>
           )}
-          {lab && editing.kind === 'routes' && (
+          {editing.writable && editing.kind === 'routes' && (
             <label>
               <input
                 name="tls"
                 type="checkbox"
                 defaultChecked={editing.desired.tls}
               />{' '}
-              TLS con certificato locale
+              TLS con certificato verificato
             </label>
           )}
         </Editor>

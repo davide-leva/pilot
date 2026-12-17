@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -199,7 +200,7 @@ func (a Adapter) Plan(ctx context.Context, zone string, rule Binding) (Change, e
 }
 
 func (a Adapter) Apply(ctx context.Context, c Change) error {
-	if !Lab || (a.Endpoint != Cloudflare && a.Endpoint != "http://npm:81") || len(c.fields) == 0 {
+	if !Writable(a.Endpoint) || len(c.fields) == 0 {
 		return ErrUnsupported
 	}
 	var result struct{ Success bool }
@@ -276,7 +277,7 @@ func (c Change) probe(ctx context.Context) error {
 			return ErrProvider
 		case <-time.After(300 * time.Millisecond):
 		}
-		req, err := http.NewRequestWithContext(ctx, "HEAD", scheme+"://npm"+path, nil)
+		req, err := http.NewRequestWithContext(ctx, "HEAD", scheme+"://"+net.JoinHostPort(proxyHost(), map[string]string{"http": "80", "https": "443"}[scheme])+path, nil)
 		if err != nil {
 			return ErrProvider
 		}
@@ -296,7 +297,7 @@ func (c Change) probe(ctx context.Context) error {
 			}
 			if c.Comparison.Kind == "locations" {
 				u, _ := url.Parse(w.Upstream)
-				if u.Hostname() == "studio" && res.Header.Get("X-Studio-Port") != u.Port() {
+				if Lab && u.Hostname() == "studio" && res.Header.Get("X-Studio-Port") != u.Port() {
 					continue
 				}
 				if res.StatusCode < 200 || res.StatusCode >= 300 {
@@ -356,15 +357,30 @@ func (c *Change) locationFields(doc map[string]any) error {
 
 func (a Adapter) certificate(ctx context.Context, c *Change, domain string, current float64, document map[string]any) error {
 	var certs []struct {
-		ID      int
-		Domains []string `json:"domain_names"`
-		Meta    struct{ Certificate string }
+		Provider string
+		Expires  string `json:"expires_on"`
+		ID       int
+		Domains  []string `json:"domain_names"`
+		Meta     struct{ Certificate string }
 	}
 	if a.get(ctx, "/api/nginx/certificates", &certs) != nil {
 		return ErrProvider
 	}
 	for _, cert := range certs {
 		if cert.ID <= 0 || (current != 0 && current != float64(cert.ID)) || len(cert.Domains) != 1 || cert.Domains[0] != domain {
+			continue
+		}
+		if !Lab && cert.Provider == "letsencrypt" {
+			if c.Certificate != 0 {
+				return ErrUnsupported
+			}
+			roots, e := x509.SystemCertPool()
+			if e != nil {
+				return ErrUnsupported
+			}
+			c.Certificate = cert.ID
+			c.roots = roots
+			document["pilot_cert_expiry"] = cert.Expires
 			continue
 		}
 		roots := x509.NewCertPool()
@@ -397,7 +413,7 @@ func (a Adapter) certificate(ctx context.Context, c *Change, domain string, curr
 // ReleaseHealth pins the lab certificate and always connects to the configured
 // proxy. Neither the repository nor the service chooses the network address.
 func (a Adapter) ReleaseHealth(ctx context.Context, domain string) bool {
-	if !Lab || a.Endpoint != "http://npm:81" {
+	if !Writable(a.Endpoint) || a.Endpoint == Cloudflare {
 		return false
 	}
 	var c Change
@@ -405,7 +421,7 @@ func (a Adapter) ReleaseHealth(ctx context.Context, domain string) bool {
 		return false
 	}
 	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{ServerName: domain, RootCAs: c.roots, MinVersion: tls.VersionTLS12}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://npm/api/health", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://"+net.JoinHostPort(proxyHost(), "443")+"/api/health", nil)
 	if err != nil {
 		return false
 	}
@@ -425,11 +441,11 @@ func (a Adapter) ValidCertificate(ctx context.Context, domain, key string) bool 
 
 // Restore only fields we wrote and only while they still match that write.
 func (a Adapter) Restore(ctx context.Context, c Change) bool {
-	if !Lab || len(c.previous) == 0 {
+	if !Writable(a.Endpoint) || len(c.previous) == 0 {
 		return false
 	}
 	var result struct{ Success bool }
-	if c.method == "PUT" && a.Endpoint == "http://npm:81" {
+	if c.method == "PUT" && a.Endpoint != Cloudflare {
 		return a.proxyMatches(ctx, c, c.fields, true) && a.request(ctx, "PUT", c.path, c.previous, &result) == nil && a.proxyMatches(ctx, c, c.previous, true)
 	}
 	if c.method != "PATCH" || a.Endpoint != Cloudflare {

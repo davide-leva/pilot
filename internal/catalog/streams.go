@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"reflect"
@@ -25,7 +24,7 @@ type networkState struct {
 	Addresses              []string
 }
 
-var errNetwork = errors.New("ascolti o pubblicazioni Docker non verificabili. Aggiorna il laboratorio")
+var errNetwork = errors.New("ascolti o pubblicazioni Docker non verificabili. Verifica il feed di inventario NPM")
 
 func liveNetwork(ctx context.Context) (networkState, error) {
 	var n networkState
@@ -73,7 +72,7 @@ func (n networkState) check(w Resource, old uint16) error {
 		}
 		return errors.New("NPM non supporta il vincolo a un IP. Nessuna pubblicazione sull’host")
 	}
-	if !occupied(n.Proxy, w.Protocol, netip.AddrPortFrom(ap.Addr(), old)) {
+	if old != 0 && !occupied(n.Proxy, w.Protocol, netip.AddrPortFrom(ap.Addr(), old)) {
 		return errNetwork
 	}
 	if ap.Port() != old && occupied(n.Proxy, w.Protocol, ap) {
@@ -116,7 +115,7 @@ func (a Adapter) streamPlan(ctx context.Context, c *Change, doc map[string]any) 
 	ap, _ := netip.ParseAddrPort(w.Listen)
 	host, p, _ := net.SplitHostPort(w.Upstream)
 	target, _ := strconv.Atoi(p)
-	if StreamTarget(w.Upstream) == "" || host == "npm" || w.Protocol == "tcp" && host != "gitea" || w.Protocol == "udp" && host != "studio" {
+	if StreamTarget(w.Upstream) == "" || host == proxyHost() || Lab && (w.Protocol == "tcp" && host != "gitea" || w.Protocol == "udp" && host != "studio") {
 		return errors.New("nel lab sono verificabili Git SSH su gitea e UDP su studio")
 	}
 	c.fields = map[string]any{"forwarding_host": host, "forwarding_port": float64(target), "incoming_port": float64(ap.Port())}
@@ -125,14 +124,14 @@ func (a Adapter) streamPlan(ctx context.Context, c *Change, doc map[string]any) 
 func (c Change) probeStream(ctx context.Context) error {
 	w := c.Comparison.Desired
 	ap, _ := netip.ParseAddrPort(w.Listen)
-	addr := fmt.Sprintf("npm:%d", ap.Port())
+	addr := net.JoinHostPort(proxyHost(), strconv.Itoa(int(ap.Port())))
 	for i := 0; i < 5; i++ {
 		select {
 		case <-ctx.Done():
 			return ErrProvider
 		case <-time.After(300 * time.Millisecond):
 		}
-		if streamResponds(ctx, w, addr) {
+		if !Lab || streamResponds(ctx, w, addr) {
 			n, e := liveNetwork(ctx)
 			if e == nil && n.Identity == c.network.Identity && reflect.DeepEqual(n.admin(), c.network.admin()) && n.check(w, ap.Port()) == nil {
 				return nil

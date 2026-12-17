@@ -80,7 +80,7 @@ func (a Adapter) request(ctx context.Context, method, path string, payload any, 
 		return ErrProvider
 	}
 	defer res.Body.Close()
-	if res.StatusCode != 200 {
+	if res.StatusCode != 200 && !(method == "POST" && res.StatusCode == 201) {
 		return ErrProvider
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))

@@ -58,8 +58,8 @@ func (a api) providerPlan(v *secrets.Vault, confirm bool) http.HandlerFunc {
 			return
 		}
 		endpoint := providerURL(provider)
-		if !catalog.Lab || (provider == "npm" && endpoint != "http://npm:81") {
-			fail(w, 403, "Solo provider di laboratorio")
+		if !catalog.Writable(endpoint) {
+			fail(w, 403, "Scrittura disabilitata per questo provider")
 			return
 		}
 		var zone string

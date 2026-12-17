@@ -69,7 +69,7 @@ func (o observer) domainPlan(ctx context.Context, p principal, t readTool, key s
 		if t.name == "dns_plan" {
 			provider, kind, field, scope = "cloudflare", "records", "name", "dns:read"
 		}
-		if !p.allow.permits(scope, key) || !catalog.Lab || o.vault == nil || provider == "npm" && providerURL(provider) != "http://npm:81" {
+		if !p.allow.permits(scope, key) || o.vault == nil || !catalog.Writable(providerURL(provider)) {
 			return r, deniedRead
 		}
 		var raw []byte

@@ -1,0 +1,4 @@
+services:
+  server:
+    volumes:
+      - ${PILOT_INVENTORY_DIR:?Directory del feed di ascolti}:/inventory:ro
