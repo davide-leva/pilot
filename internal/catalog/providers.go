@@ -80,6 +80,9 @@ func (a Adapter) request(ctx context.Context, method, path string, payload any, 
 		return ErrProvider
 	}
 	defer res.Body.Close()
+	if method == "DELETE" && res.StatusCode == 204 {
+		return nil
+	}
 	if res.StatusCode != 200 && !(method == "POST" && res.StatusCode == 201) {
 		return ErrProvider
 	}

@@ -97,6 +97,8 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 		r.Get("/lab/gitea", admin(func(w http.ResponseWriter, r *http.Request) { a.labGitStatus(w, r, v) }))
 	}
 	if catalog.Writable(catalog.Cloudflare) {
+		r.Post("/reconcile/resources/plan", admin(a.lifecycle(v, false)))
+		r.Post("/reconcile/resources/confirm", admin(a.lifecycle(v, true)))
 		r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
 		r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))
 	}

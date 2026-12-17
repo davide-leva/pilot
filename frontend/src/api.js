@@ -608,7 +608,7 @@ export const chatList = () => request('assistant/conversations')
 export const chatHistory = (id) =>
   request('assistant/conversations/' + encodeURIComponent(id))
 export const sendChat = (message, conversation_id, mode) =>
-  request('assistant/messages', 'POST', { message, conversation_id,mode })
+  request('assistant/messages', 'POST', { message, conversation_id, mode })
 export const reviews = () => request('operations/reviews')
 export const rejectReview = (id) =>
   request(
@@ -642,3 +642,5 @@ export async function planStream(id, signal) {
     throw Error('Stato del piano non disponibile')
   return response.body
 }
+export const changeResource = (body) =>
+  request('reconcile/resources/' + (body.id ? 'confirm' : 'plan'), 'POST', body)

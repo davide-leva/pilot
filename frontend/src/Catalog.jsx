@@ -32,6 +32,7 @@ import {
   comparison,
   editExpected,
   planProvider,
+  changeResource,
   labGit,
   confirmProvider,
   saveService,
@@ -87,7 +88,11 @@ function Editor({
     e.preventDefault()
     setBusy(true)
     try {
-      await save(new FormData(e.currentTarget))
+      if ((await save(new FormData(e.currentTarget))) === false) {
+        fail('')
+        setBusy(false)
+        return
+      }
       close()
     } catch (e) {
       fail(e.message)
@@ -330,7 +335,187 @@ function ProviderEditor({ item, close, refresh }) {
   )
 }
 
-function ResourceEditor({ kind, item, services, close, refresh }) {
+function ResourceMutation({ kind, provider, action, item, close, refresh }) {
+  const [plan, review] = useState(null)
+  const [record, choose] = useState('A')
+  const [proto, protocol] = useState('tcp')
+  const [code, redirect] = useState('301')
+  const verb = { create: 'Crea', delete: 'Elimina', renew: 'Rinnova' }[action]
+  const resource = {
+    routes: 'proxy',
+    redirects: 'redirect',
+    certs: 'certificato',
+    records: 'record DNS',
+    locations: 'percorso',
+    streams: 'stream',
+  }[kind]
+  async function save(form) {
+    if (plan) {
+      await changeResource({ id: plan.id })
+      refresh()
+      return
+    }
+    const input = Object.fromEntries(form)
+    for (const key of ['tls', 'websocket', 'proxied', 'preserve'])
+      if (input[key]) input[key] = true
+    if (kind === 'records') {
+      input.record_type = record
+      input.ttl = Number(input.ttl)
+    }
+    if (kind === 'streams') input.protocol = proto
+    if (kind === 'redirects') input.code = Number(code)
+    review(
+      await changeResource({
+        revision: provider.revision,
+        kind,
+        action,
+        item: item ? { key: item.key } : input,
+      }),
+    )
+    return false
+  }
+  const fields = {
+    domain: 'Dominio',
+    name: 'Nome DNS',
+    value: 'Valore',
+    ttl: 'TTL in secondi, 1 per automatico',
+    path: 'Percorso',
+    upstream: 'Destinazione',
+    listen: 'Indirizzo e porta',
+    tls: 'TLS',
+    proxied: 'Proxy Cloudflare',
+    websocket: 'WebSocket',
+    preserve: 'Mantieni percorso',
+    protocol: 'Protocollo',
+    record_type: 'Tipo',
+    code: 'Codice HTTP',
+    expires_at: 'Scadenza',
+    enabled: 'Attivo',
+    key: 'Identificativo',
+  }
+  function field(name, placeholder = '') {
+    return (
+      <FormField label={fields[name]}>
+        <Input
+          required
+          name={name}
+          placeholder={placeholder}
+          defaultValue={name === 'ttl' ? '1' : undefined}
+        />
+      </FormField>
+    )
+  }
+  function flag(name) {
+    return (
+      <label>
+        <input type="checkbox" name={name} /> {fields[name]}
+      </label>
+    )
+  }
+  return (
+    <Editor
+      title={verb + ' ' + resource}
+      description={
+        plan
+          ? 'Controlla i dati del provider. Il piano scade tra cinque minuti.'
+          : action === 'create'
+            ? 'La nuova risorsa sarà statica. Potrai associarla a un servizio dopo la verifica.'
+            : 'Pilot ricontrolla le dipendenze prima di procedere.'
+      }
+      submitLabel={plan ? 'Conferma sul provider' : 'Prepara piano'}
+      save={save}
+      close={close}
+    >
+      {plan || item ? (
+        <dl>
+          {Object.entries(plan?.item || item)
+            .filter(([k, v]) => fields[k] && v !== '')
+            .map(([k, v]) => (
+              <div key={k}>
+                <dt>{fields[k]}</dt>
+                <dd>
+                  {typeof v === 'boolean' ? (v ? 'Sì' : 'No') : String(v)}
+                </dd>
+              </div>
+            ))}
+        </dl>
+      ) : (
+        <>
+          {kind === 'records' ? (
+            <>
+              {field('name', provider.zone)}
+              <Picker
+                aria-label="Tipo DNS"
+                value={record}
+                onValueChange={choose}
+                options={['A', 'AAAA', 'CNAME'].map((x) => [x, x])}
+              />
+              {field('value')}
+              {field('ttl')}
+              {flag('proxied')}
+            </>
+          ) : kind === 'streams' ? (
+            <>
+              {field('listen', '0.0.0.0:2222')}
+              <Picker
+                aria-label="Protocollo"
+                value={proto}
+                onValueChange={protocol}
+                options={[
+                  ['tcp', 'TCP'],
+                  ['udp', 'UDP'],
+                ]}
+              />
+            </>
+          ) : (
+            field('domain', 'app.example.org')
+          )}
+          {kind === 'locations' && field('path', '/api')}
+          {!['records', 'certs'].includes(kind) &&
+            field(
+              'upstream',
+              kind === 'streams'
+                ? 'host:22'
+                : kind === 'redirects'
+                  ? 'https://example.org'
+                  : 'http://host:8080',
+            )}
+          {['routes', 'redirects'].includes(kind) && flag('tls')}
+          {kind === 'routes' && flag('websocket')}
+          {kind === 'redirects' && (
+            <>
+              <Picker
+                aria-label="Codice HTTP"
+                value={code}
+                onValueChange={redirect}
+                options={['301', '302', '303', '307', '308'].map((x) => [x, x])}
+              />
+              {flag('preserve')}
+            </>
+          )}
+        </>
+      )}
+      {kind === 'certs' &&
+        action !== 'delete' &&
+        (lab ? (
+          <p>Il lab usa un certificato autofirmato.</p>
+        ) : (
+          <label>
+            <input type="checkbox" required /> Autorizzo la richiesta a Let’s
+            Encrypt tramite NPM e accetto i termini del servizio.
+          </label>
+        ))}
+      {action === 'delete' && (
+        <Alert tone="danger">
+          La rimozione sul provider può interrompere il traffico ed è
+          irreversibile.
+        </Alert>
+      )}
+    </Editor>
+  )
+}
+
+function ResourceEditor({ kind, item, services, close, refresh, mutate }) {
   const [type, manage] = useState(item.type),
     [id, link] = useState(item.service_id || '')
   const name = (item.domain || item.name) + (item.path || '')
@@ -365,6 +550,28 @@ function ResourceEditor({ kind, item, services, close, refresh }) {
           item.expires_at ||
           'Scadenza sconosciuta'}
       </p>
+      {mutate && item.type !== 'external' && (
+        <div className="actions">
+          {kind === 'certs' && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => mutate('renew')}
+            >
+              Rinnova certificato
+            </Button>
+          )}
+          {item.type === 'static' && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => mutate('delete')}
+            >
+              Elimina sul provider
+            </Button>
+          )}
+        </div>
+      )}
       <FormField label="Gestione">
         <Picker
           aria-label="Gestione risorsa"
@@ -643,6 +850,12 @@ export function Catalog({ page, kind, id, query, Inventory }) {
           </p>
         </div>
         <div className="actions">
+          {resources && provider?.writable && provider.status === 'ready' && (
+            <Button onClick={() => edit({ action: 'create' })}>
+              <Plus />
+              Nuova risorsa
+            </Button>
+          )}
           <Button
             variant="secondary"
             disabled={busy}
@@ -865,10 +1078,25 @@ export function Catalog({ page, kind, id, query, Inventory }) {
           refresh={refresh}
         />
       )}
+      {dialog?.action && (
+        <ResourceMutation
+          action={dialog.action}
+          kind={kind}
+          provider={provider}
+          item={dialog.item}
+          close={close}
+          refresh={refresh}
+        />
+      )}
       {dialog?.resource && (
         <ResourceEditor
           kind={kind}
           item={dialog.resource}
+          mutate={
+            provider?.writable
+              ? (action) => edit({ action, item: dialog.resource })
+              : null
+          }
           services={data.services || []}
           close={close}
           refresh={refresh}
@@ -917,6 +1145,74 @@ export function Reconciliation() {
     [editing, edit] = useState(null)
   const [plan, preview] = useState(null),
     [notice, inform] = useState('')
+  const [batch, setBatch] = useState(null)
+  const changes = reports.flatMap((p) =>
+    p.writable && p.ready
+      ? p.items
+          .filter((row) => row.status === 'changed' && row.kind !== 'certs')
+          .map((row) => ({ row, revision: p.revision }))
+      : [],
+  )
+  async function prepareAll() {
+    loading(true)
+    fail('')
+    inform('')
+    try {
+      const plans = []
+      for (const { row, revision } of changes) {
+        const p = await planProvider(row.kind, row.desired.key, revision)
+        if (p.writes === 1) plans.push(p)
+      }
+      if (plans.length) setBatch(plans)
+      else await refresh(true)
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      loading(false)
+    }
+  }
+  async function applyAll() {
+    let count = 0
+    try {
+      for (const plan of batch) {
+        if (Date.parse(plan.expires_at) <= Date.now())
+          throw Error('Anteprima scaduta.')
+        const row = plan.comparison
+        const report = (await comparison()).find(
+          (x) => x.kind === source(row.kind),
+        )
+        if (!report?.ready || !report.writable)
+          throw Error('Inventario non disponibile.')
+        const now = await planProvider(
+          row.kind,
+          row.desired.key,
+          report.revision,
+        )
+        if (
+          now.writes !== 1 ||
+          JSON.stringify(now.comparison) !== JSON.stringify(row) ||
+          now.certificate !== plan.certificate
+        )
+          throw Error(
+            'Le differenze sono cambiate. Prepara una nuova anteprima.',
+          )
+        await confirmProvider(now.id)
+        count++
+      }
+      await refresh()
+      inform(count + ' modifiche verificate.')
+    } catch (e) {
+      await refresh()
+      fail(
+        'Interrotto dopo ' +
+          count +
+          ' modifiche verificate su ' +
+          batch.length +
+          '. ' +
+          e.message,
+      )
+    }
+  }
   async function prepare(row, revision) {
     loading(true)
     fail('')
@@ -969,6 +1265,11 @@ export function Reconciliation() {
           </p>
         </div>
         <div className="actions">
+          {changes.length > 1 && (
+            <Button disabled={busy} onClick={prepareAll}>
+              Anteprima di gruppo ({changes.length})
+            </Button>
+          )}
           <a className="host-link" href="#/providers">
             Provider
           </a>
@@ -1095,6 +1396,29 @@ export function Reconciliation() {
           </section>
         ))}
       </div>
+      {batch && (
+        <Editor
+          title="Riconciliazione di gruppo"
+          description="Le modifiche vengono applicate in ordine. Se un controllo fallisce, le modifiche già verificate restano attive."
+          submitLabel={'Conferma ' + batch.length + ' modifiche'}
+          close={() => setBatch(null)}
+          save={applyAll}
+        >
+          {batch.map(({ id, comparison: r }) => (
+            <section key={id}>
+              <strong>
+                {titles[r.kind]} · {r.desired.domain || r.desired.name}
+                {r.desired.path}
+              </strong>
+              {r.changes.map((c) => (
+                <p key={c.field}>
+                  {c.field} · {c.actual} → {c.expected}
+                </p>
+              ))}
+            </section>
+          ))}
+        </Editor>
+      )}
       {plan && (
         <Editor
           title="Conferma modifica sul provider"
