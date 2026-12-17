@@ -84,6 +84,7 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
 	r.Get("/reconcile", admin(a.reconcile))
 	if catalog.Lab {
 		r.Post("/lab/gitea/push", a.labPush)
+		r.Get("/lab/projects", admin(a.labProjects))
 		r.Get("/lab/gitea", admin(func(w http.ResponseWriter, r *http.Request) { a.labGitStatus(w, r, v) }))
 		r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
 		r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))

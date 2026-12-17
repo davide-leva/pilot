@@ -101,7 +101,13 @@ const groups = demo
           ['updates', 'Aggiornamenti', Download],
         ],
       ],
-      ['Deployment', [['deployment/secrets', 'Secrets', KeyRound]]],
+      [
+        'Deployment',
+        [
+          ...(lab ? [['deployment/projects', 'Progetti', GitBranch]] : []),
+          ['deployment/secrets', 'Secrets', KeyRound],
+        ],
+      ],
     ]
 export function Header({
   auth,

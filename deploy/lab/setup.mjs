@@ -313,6 +313,45 @@ try {
       assert.equal((await api('/lab/gitea')).sha, result.commit.sha),
     )
   }
+  // Only seed an untouched project. Never overwrite operator edits.
+  if (
+    !(await git(repo + '/contents/.pilot/pilot.yml')) &&
+    !(await git(repo + '/contents/.pilot/compose.yml'))
+  ) {
+    const declarations = {
+      'pilot.yml': `version: 1
+name: studio
+deploy:
+  host: pilot-lab-agent
+  stack: studio
+  compose: compose.yml
+  triggers:
+    - {event: build.success, workflow: build, branch: main}
+secrets:
+  API_KEY: secret://studio/api-key
+`,
+      'compose.yml': `services:
+  studio:
+    image: gitea:3000/pilotlab/studio
+    environment:
+      API_KEY: \${API_KEY}
+`,
+    }
+    const result = await git(repo + '/contents', {
+      branch: 'main',
+      message: 'Aggiunge il manifest e Compose per l’anteprima di Studio',
+      files: Object.entries(declarations).map(([name, text]) => ({
+        operation: 'create',
+        path: '.pilot/' + name,
+        content: Buffer.from(text).toString('base64'),
+      })),
+    })
+    await ready(async () => {
+      const [project] = await api('/lab/projects')
+      assert.equal(project?.sha, result.commit.sha)
+      assert.equal(project.issue, '')
+    })
+  }
   let service = (await api('/services')).find(
     (s) => s.domain === 'gitea.pilot.test',
   )

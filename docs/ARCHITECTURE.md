@@ -452,3 +452,11 @@ La transazione blocca la configurazione, aggiorna lo stato per regola e risorsa 
 PostgreSQL conserva i campioni dei servizi per circa un’ora e i conteggi per mezz’ora per 30 giorni. La disponibilità è il rapporto fra campioni positivi e campioni noti. Le misure degli host mantengono la finestra B03 di due ore. L’esportazione opzionale verso VictoriaMetrics è asincrona e può saltare campioni se il destinatario è lento.
 
 La notifica sul pannello coincide con la registrazione della transizione. Per Telegram la stessa riga funge da coda persistente. Il worker prenota una consegna con un blocco di riga e apre il token dal vault solo al momento dell’invio. Una consegna interrotta o priva di conferma resta visibile come incerta per evitare duplicati. I canali della demo rimangono separati.
+
+### B12.1 · Anteprima di Studio nel lab
+
+L’endpoint amministrativo `GET /api/lab/projects` usa il primo ID di repository verificato per `pilotlab/studio`. Se il nome viene riutilizzato da un altro repository, la verifica si interrompe. Pilot seleziona l’ultimo push distinto ricevuto su `main`, ricontrolla repository e commit e legge `.pilot/pilot.yml` e `.pilot/compose.yml` tramite Contents API con lo stesso parametro `ref=<sha>`. La configurazione non può scegliere URL o percorsi di lettura.
+
+La policy del lab è definita nel server. Ammette il solo servizio Studio, host e stack prestabiliti, una sola immagine e un riferimento al secret. Lo schema ridotto rifiuta campi aggiuntivi, mount, privilegi, alias, documenti multipli e valori letterali nelle variabili. La risposta espone la policy, l’esito e la presenza del riferimento. Il contenuto YAML e gli errori del parser restano esclusi.
+
+[Gitea 1.24.6](https://github.com/go-gitea/gitea/blob/v1.24.6/modules/webhook/type.go) espone l’evento di job `workflow_job`. Manca l’evento di conclusione dell’intero workflow richiesto da P3. La verifica del push è utile per l’anteprima. La creazione di release rimane disabilitata.

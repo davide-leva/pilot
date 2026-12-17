@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -24,5 +25,34 @@ func TestLabRejectsUnsignedAndUnrelatedPushes(t *testing.T) {
 		if w.Code != status {
 			t.Fatalf("expected %d, got %d", status, w.Code)
 		}
+	}
+}
+
+func TestProjectUsesOnlyPinnedGitFiles(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	kind := "file"
+	get := func(path string, dst any) bool {
+		var data string
+		switch path {
+		case "":
+			data = `{"full_name":"pilotlab/studio","id":42}`
+		case "/git/commits/" + sha:
+			data = `{"sha":"` + sha + `"}`
+		case "/contents/.pilot/pilot.yml?ref=" + sha:
+			data = `{"type":"` + kind + `","path":".pilot/pilot.yml","encoding":"base64","content":"b2s="}`
+		default:
+			t.Fatal("unexpected Git request", path)
+		}
+		return json.Unmarshal([]byte(data), dst) == nil
+	}
+	if !verifyCommit(get, 42, sha) || verifyCommit(get, 43, sha) {
+		t.Fatal("repository identity")
+	}
+	if string(projectFile(get, sha, ".pilot/pilot.yml")) != "ok" {
+		t.Fatal("missing file")
+	}
+	kind = "symlink"
+	if projectFile(get, sha, ".pilot/pilot.yml") != nil {
+		t.Fatal("accepted symlink")
 	}
 }
