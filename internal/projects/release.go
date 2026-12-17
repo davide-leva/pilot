@@ -125,21 +125,24 @@ type receipt struct {
 
 func (c Connector) artifact(ctx context.Context, r Run) string {
 	var list struct {
+		Total     int `json:"total_count"`
 		Artifacts []struct {
 			ID      int64
 			Name    string
 			Expired bool
 			Run     struct {
-				ID  int64
-				SHA string `json:"head_sha"`
+				ID      int64
+				RepoID  int64  `json:"repository_id"`
+				Attempt int64  `json:"run_attempt"`
+				SHA     string `json:"head_sha"`
 			} `json:"workflow_run"`
 		}
 	}
-	if json.Unmarshal(c.git(ctx, fmt.Sprintf("/actions/runs/%d/artifacts?name=pilot-release", r.ID)), &list) != nil || len(list.Artifacts) != 1 {
+	if json.Unmarshal(c.git(ctx, fmt.Sprintf("/actions/runs/%d/artifacts?name=pilot-release", r.ID)), &list) != nil || list.Total != 1 || len(list.Artifacts) != 1 {
 		return ""
 	}
 	a := list.Artifacts[0]
-	if a.Name != "pilot-release" || a.ID <= 0 || a.Expired || a.Run.ID != r.ID || a.Run.SHA != r.SHA {
+	if a.Name != "pilot-release" || a.ID <= 0 || a.Expired || a.Run.ID != r.ID || a.Run.RepoID != c.Repository.ID || a.Run.Attempt != r.Attempt || a.Run.SHA != r.SHA {
 		return ""
 	}
 	raw := c.git(ctx, fmt.Sprintf("/actions/artifacts/%d/zip", a.ID))
@@ -203,17 +206,17 @@ type Result struct{ Status, Digest, Issue string }
 func (c Connector) Verify(ctx context.Context, e Event) Result {
 	r := e.Run
 	var actual Run
-	var repo Repository
-	var commit struct{ SHA string }
-	if !c.Accept(e) || json.Unmarshal(c.git(ctx, ""), &repo) != nil || repo != c.Repository ||
-		json.Unmarshal(c.git(ctx, "/actions/runs/"+strconv.FormatInt(r.ID, 10)), &actual) != nil || actual != r ||
-		json.Unmarshal(c.git(ctx, "/git/commits/"+r.SHA), &commit) != nil || commit.SHA != r.SHA {
+	if !c.Accept(e) || !c.Commit(ctx, r.SHA) ||
+		json.Unmarshal(c.git(ctx, "/actions/runs/"+strconv.FormatInt(r.ID, 10)), &actual) != nil || actual != r {
 		return Result{Status: "blocked", Issue: "Gitea non conferma l’esecuzione e il commit indicati."}
+	}
+	if r.Conclusion == "cancelled" {
+		return Result{Status: "failed", Issue: "Gitea ha annullato la build. La release precedente resta invariata."}
 	}
 	if r.Conclusion != "success" {
 		return Result{Status: "failed", Issue: "Il workflow si è concluso senza successo. La release precedente resta invariata."}
 	}
-	issue := c.Check(c.File(ctx, r.SHA, ".pilot/pilot.yml"), c.File(ctx, r.SHA, ".pilot/compose.yml"))
+	issue := c.Inspect(ctx, r.SHA)
 	if issue != "" {
 		return Result{Status: "blocked", Issue: issue}
 	}
@@ -225,4 +228,24 @@ func (c Connector) Verify(ctx context.Context, e Event) Result {
 		return Result{Status: "blocked", Issue: "Il digest o la revisione dell’immagine non sono verificabili nel registro."}
 	}
 	return Result{Status: "verified", Digest: digest}
+}
+
+func (c Connector) Inspect(ctx context.Context, sha string) string {
+	if issue := c.Check(c.File(ctx, sha, ".pilot/pilot.yml"), c.File(ctx, sha, ".pilot/compose.yml")); issue != "" {
+		return issue
+	}
+	var proxy, monitor []byte
+	if c.Domain != "" {
+		proxy = c.File(ctx, sha, ".pilot/proxy.yml")
+	}
+	if c.Monitor {
+		monitor = c.File(ctx, sha, ".pilot/monitoring.yml")
+	}
+	return c.CheckResources(proxy, monitor)
+}
+
+func (c Connector) Commit(ctx context.Context, sha string) bool {
+	var repo Repository
+	var commit struct{ SHA string }
+	return commitPattern.MatchString(sha) && json.Unmarshal(c.git(ctx, ""), &repo) == nil && repo == c.Repository && json.Unmarshal(c.git(ctx, "/git/commits/"+sha), &commit) == nil && commit.SHA == sha
 }

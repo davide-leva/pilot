@@ -3,6 +3,7 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -11,10 +12,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"pilot/internal/catalog"
 	"pilot/internal/projects"
+	"pilot/internal/secrets"
 	"pilot/internal/testdb"
 )
 
@@ -72,7 +77,7 @@ func TestVerifiedBuild(t *testing.T) {
 			}
 			out.Encode(map[string]string{"path": strings.TrimPrefix(path, "/contents/"), "type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(body))})
 		case "/actions/runs/7/artifacts", "/actions/runs/8/artifacts":
-			fmt.Fprintf(w, `{"artifacts":[{"id":11,"name":"pilot-release","workflow_run":{"id":%d,"head_sha":"%s"}}]}`, event.Run.ID, sha)
+			fmt.Fprintf(w, `{"total_count":1,"artifacts":[{"id":11,"name":"pilot-release","workflow_run":{"repository_id":1,"id":%d,"head_sha":"%s"}}]}`, event.Run.ID, sha)
 		case "/actions/artifacts/11/zip":
 			z := zip.NewWriter(w)
 			f, _ := z.Create("release.json")
@@ -114,5 +119,96 @@ func TestVerifiedBuild(t *testing.T) {
 	var total, verified int
 	if err := db.QueryRow("SELECT count(*),count(*) FILTER(WHERE digest=$1 AND sha=$2) FROM project_builds", digest, sha).Scan(&total, &verified); err != nil || total != 3 || verified != 1 {
 		t.Fatal(err, total, verified)
+	}
+}
+
+func TestReleasePreview(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	a := api{db: db}
+	c := projects.Connector{Policy: studioPolicy(), Origin: "https://git.test", Repository: projects.Repository{ID: 1, Name: labRepo}}
+	c.Port = 9000
+	c.Publish = 19000
+	policy, _ := json.Marshal(c.Policy)
+	digest := "sha256:" + strings.Repeat("b", 64)
+	_, err := db.Exec(`INSERT INTO project_builds(project,origin,repo_id,run_id,attempt,sha,policy,status,digest)
+ VALUES('studio','https://git.test',1,5,0,repeat('a',40),$1,'verified',$2)`, policy, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := a.projectView(ctx, c)
+	if err != nil || len(view["blockers"].([]string)) != 2 {
+		t.Fatal(view, err)
+	}
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent');
+ INSERT INTO agents(id,host_id,certificate_hash,last_seen) VALUES('agent',1,'hash',now());
+ INSERT INTO host_samples(host_id,collected_at,address,metrics) VALUES(1,now(),'192.0.2.1','{"network":{"listeners_available":true,"listeners":[{"port":19000,"protocol":"tcp"}]}}');
+ INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]');
+ INSERT INTO secrets(id,ref,ciphertext,version) VALUES('key','secret://studio/api-key','PRIVATE',4)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = a.projectView(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(view)
+	if !strings.Contains(string(raw), "già occupata") || !strings.Contains(string(raw), "@"+digest) || !strings.Contains(string(raw), `"API_KEY":4`) || strings.Contains(string(raw), "PRIVATE") {
+		t.Fatal(string(raw))
+	}
+	c.Stack = "different"
+	view, err = a.projectView(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(view)
+	if strings.Contains(string(raw), `"compose":`) || !strings.Contains(string(raw), `"current_policy":false`) {
+		t.Fatal(string(raw))
+	}
+}
+
+func TestConfiguredRepository(t *testing.T) {
+	if catalog.Lab {
+		t.Skip("standard server routes")
+	}
+	ctx := context.Background()
+	db := testdb.Open(t)
+	if err := Bootstrap(ctx, db, "test-password-3"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PILOT_PROJECTS", `[{"name":"web","origin":"https://git.example.test","repo":"team/web","repo_id":13,"workflow":"build","branch":"main","stack":"web","host":"lab","service":"web","image":"registry.test/team/web","secrets":{"DB":"secret://web/db"}}]`)
+	router := Router(db, fstest.MapFS{}, nil, nil, v)
+	call(t, router, "GET", "projects", "", "", 401)
+	token := call(t, router, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
+	view := func() string {
+		req := httptest.NewRequest("GET", "/api/projects", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "SENSITIVE") {
+			t.Fatal("invalid preview", w.Code)
+		}
+		return w.Body.String()
+	}
+	if !strings.Contains(view(), "credenziali") {
+		t.Fatal("missing connector credentials")
+	}
+	for _, ref := range []string{"git-web/hook", "git-web/reader", "web/db"} {
+		_, err = v.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://" + ref, Value: strings.Repeat("SENSITIVE", 5)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if raw := view(); !strings.Contains(raw, `"DB":1`) || strings.Contains(raw, "credenziali") {
+		t.Fatal(raw)
+	}
+	call(t, router, "POST", "projects/web/gitea", "{}", "", 403)
+	call(t, router, "POST", "projects/other/gitea", "{}", "", 404)
+	if _, err = v.ProjectCredential(ctx, "web", "db"); err == nil {
+		t.Fatal("read application secret via connector")
 	}
 }

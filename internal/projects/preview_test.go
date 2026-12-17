@@ -6,7 +6,7 @@ import (
 )
 
 func TestPreviewPolicy(t *testing.T) {
-	p := Policy{Name: "studio", Host: "lab", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "registry/studio", Variable: "API_KEY", Ref: "secret://studio/api-key"}
+	p := Policy{Name: "studio", Host: "lab", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "registry/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
 	const config = `version: 1
 name: studio
 deploy:
@@ -38,5 +38,43 @@ secrets: {API_KEY: secret://studio/api-key}
 		if issue == "" || strings.Contains(issue, "SENSITIVE") {
 			t.Errorf("unsafe result for %q: %q", tc.to, issue)
 		}
+	}
+}
+
+func TestConfigurationAndResources(t *testing.T) {
+	const raw = `[{"name":"studio","origin":"https://git.example.test","repo":"team/studio","repo_id":13,"workflow":"build","branch":"main","stack":"studio","host":"lab","service":"web","image":"registry.test/team/studio","domain":"studio.test","provider":"npm","monitor":true,"port":8080,"publish":18080,"secrets":{"DB":"secret://studio/db"}}]`
+	configs, err := Configurations(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range [][2]string{{"https:", "http:"}, {"https://", "https://user:pass@"}, {"team/studio", "../foo"}, {"registry.test/team/studio", "registry.test/team/studio:latest"}, {"secret://studio/db", "secret://git-studio/reader"}, {"secret://studio/db", "inline"}, {"npm", "other"}, {"18080", "70000"}} {
+		if _, err := Configurations(strings.ReplaceAll(raw, change[0], change[1])); err == nil {
+			t.Error(change)
+		}
+	}
+	p := configs[0]
+	const proxy = `hosts: [{domain: studio.test, provider: npm, ssl: automatic, routes: [{path: /, service: web, port: 8080}]}]`
+	const monitor = `url: https://studio.test/api/health
+interval: 60s`
+	if issue := p.CheckResources([]byte(proxy), []byte(monitor)); issue != "" {
+		t.Fatal(issue)
+	}
+	for _, v := range []string{"studio.test", "npm", "8080", "web"} {
+		if p.CheckResources([]byte(strings.ReplaceAll(proxy, v, "other")), []byte(monitor)) == "" {
+			t.Error(v)
+		}
+	}
+	if p.CheckResources([]byte(proxy), []byte("url: https://another.test")) == "" {
+		t.Fatal("unapproved monitor")
+	}
+	digest := "sha256:" + strings.Repeat("a", 64)
+	output := p.ResolvedCompose(digest)
+	for _, value := range []string{"@" + digest, "${DB}", "18080:8080"} {
+		if !strings.Contains(output, value) {
+			t.Fatal(output)
+		}
+	}
+	if p.ResolvedCompose("latest") != "" {
+		t.Fatal("mutable image")
 	}
 }

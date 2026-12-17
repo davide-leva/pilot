@@ -575,7 +575,7 @@ export const saveService = (id, values) =>
     : createService(values)
 
 export const labGit = () => request('lab/gitea', 'GET', undefined, 'gitStatus')
-export const labProjects = () => request('lab/projects')
+export const projectList = () => request('projects')
 export const monitorSnapshot = () =>
   request('monitor', 'GET', undefined, 'monitor')
 export const monitorChange = (data) => request('monitor', 'PUT', data)

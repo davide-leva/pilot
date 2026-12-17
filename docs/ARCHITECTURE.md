@@ -468,3 +468,18 @@ Il laboratorio usa Gitea 1.25.5 con [workflow_run](https://github.com/go-gitea/g
 Pilot verifica HMAC sul corpo originale, ID e nome del repository, percorso del workflow, evento push, ramo, stato e conclusione. Confronta nuovamente questi dati con le API Gitea. Per una build riuscita legge i file allo SHA verificato e cerca l’unico artefatto v4 `pilot-release` associato a quella esecuzione. Lo ZIP contiene il solo file `release.json` con `run_id` numerico, `sha`, `image` senza tag e `digest` SHA-256. Pilot richiede il manifest per digest, calcola l’hash dei byte del manifest e della configurazione e verifica l’etichetta OCI `org.opencontainers.image.revision`. Il registro deve servire direttamente questi documenti. Gli indici multiarch restano esclusi.
 
 La chiave univoca comprende progetto, origine, ID repository, esecuzione e tentativo. Solo una riga verificata conserva un digest. Una consegna duplicata restituisce l’esito registrato. Una build fallita o una verifica bloccata resta nello storico e richiede una nuova esecuzione per produrre una release. La selezione del digest per il deploy spetta a B13.
+
+### B12.3 · Permessi e anteprima
+
+Il server standard legge la configurazione amministrativa [PILOT_PROJECTS](../README.md#deployment--progetti). L’endpoint amministrativo `GET /api/projects` espone i permessi, la cronologia e le anteprime. Ogni progetto ha un ID repository e un’origine HTTPS fissati dall’operatore. L’endpoint pubblico `POST /api/projects/{nome}/gitea` verifica la firma prima di interrogare Gitea. Le credenziali del connettore sono separate dai riferimenti applicativi. I push aggiornano la vista dell’ultimo commit ricevuto. La release conserva lo SHA e il digest della propria build.
+
+Il profilo v1 ammette un servizio per progetto, un’immagine OCI per piattaforma, zero o più variabili da secret e una pubblicazione TCP opzionale. Il server ricostruisce la rappresentazione Compose dai campi verificati, con l’immagine fissata per digest. Variabili non dichiarate, valori in chiaro, mount, privilegi, estensioni, build locali, riferimenti esterni e file aggiuntivi fuori schema bloccano la verifica. L’anteprima confronta l’immagine con quella osservata nello stack locale e segnala inventario incerto, corrispondenze ambigue, conflitti di porta, dominio occupato, proxy non aggiornato e secret mancanti. Una modifica ai permessi invalida l’anteprima precedente. La rotazione di un secret aggiorna la versione visualizzata senza alterare la release.
+
+Opzioni esplicite della policy v1, disattivate quando assenti:
+
+- `port` e `publish` autorizzano rispettivamente la porta interna e la porta TCP pubblicata. Il Compose deve contenere esattamente `ports: ["18080:8080"]` per `publish=18080` e `port=8080`.
+- `domain`, `provider: npm` e `port` richiedono `resources.proxy: proxy.yml`. Il file contiene un solo host nella lista `hosts`, il dominio autorizzato, `provider: npm`, `ssl: automatic` e una sola voce in `routes` con `path: /`, `service` e `port` autorizzati.
+- `monitor: true` richiede `resources.monitoring: monitoring.yml`. Il file indica `url: https://<dominio>/api/health` e `interval: 60s`.
+- `healthcheck: true` richiede in `deploy.healthcheck` lo stesso URL, `timeout: 60s` e `retries: 5`. Con `rollback: true` occorre anche `deploy.rollback: {enabled: true, on_failure: true}`.
+
+Le verifiche di B12 sono di sola lettura. B13 dovrà ripetere i controlli al momento della conferma e prima dell’esecuzione sull’agent.

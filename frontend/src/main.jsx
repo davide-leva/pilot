@@ -29,8 +29,8 @@ import { ServerSecrets } from './ServerSecrets'
 import { Operations } from './Operations'
 import { Catalog, Reconciliation } from './Catalog'
 import { ServerHome } from './ServerHome'
-import { LabProjects } from './LabProjects'
-import { demo, lab, list, endSession } from './api'
+import { ServerProjects } from './ServerProjects'
+import { demo, list, endSession } from './api'
 import { ResourceDialog, Login, labels, provider } from './Dialogs'
 import { Docker, dockerCell } from './Docker'
 import { Overview, Status } from './Overview'
@@ -562,8 +562,8 @@ function App() {
       />
       {!auth ? (
         <Login onLogin={() => authorize(true)} />
-      ) : lab && page === 'deployment' && tab !== 'secrets' ? (
-        <LabProjects />
+      ) : !demo && page === 'deployment' && tab !== 'secrets' ? (
+        <ServerProjects />
       ) : !demo && page === 'deployment' && tab === 'secrets' ? (
         <ServerSecrets />
       ) : !demo && page === 'reconcile' ? (

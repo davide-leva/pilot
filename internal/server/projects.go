@@ -11,10 +11,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"pilot/internal/projects"
+	"pilot/internal/secrets"
 )
 
 func studioPolicy() projects.Policy {
-	return projects.Policy{Name: "studio", Host: "pilot-lab-agent", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "registry:5000/pilotlab/studio", Variable: "API_KEY", Ref: "secret://studio/api-key"}
+	return projects.Policy{Name: "studio", Host: "pilot-lab-agent", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "registry:5000/pilotlab/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
 }
 
 func (a api) studio(ctx context.Context) (projects.Connector, error) {
@@ -36,6 +37,24 @@ func (a api) workflow(w http.ResponseWriter, r *http.Request, c projects.Connect
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil || !projects.Signed(data, r.Header.Get("X-Gitea-Signature"), key) {
 		fail(w, 403, "Firma non valida")
+		return
+	}
+	if r.Header.Get("X-Gitea-Event") == "push" && !c.InsecureLab {
+		var push struct {
+			Ref, After string
+			Repository projects.Repository
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		if json.Unmarshal(data, &push) != nil || push.Repository != c.Repository || push.Ref != "refs/heads/"+c.Branch || !c.Commit(ctx, push.After) {
+			fail(w, 409, "Push non verificato")
+			return
+		}
+		if _, err = a.db.ExecContext(ctx, "INSERT INTO project_pushes(project,origin,repo_id,branch,sha) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", c.Name, c.Origin, c.Repository.ID, c.Branch, push.After); err != nil {
+			unavailable(w)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	var e projects.Event
@@ -92,5 +111,63 @@ func (a api) builds(ctx context.Context, c projects.Connector) (json.RawMessage,
 	err = a.db.QueryRowContext(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (
  SELECT run_id,attempt,sha,received_at,status,issue,digest,policy=$4::jsonb AS current_policy,policy->>'Image' AS image
  FROM project_builds WHERE project=$1 AND origin=$2 AND repo_id=$3 ORDER BY run_id DESC,attempt DESC LIMIT 30)t`, c.Name, c.Origin, c.Repository.ID, policy).Scan(&raw)
-	return raw, err
+	if err != nil {
+		return nil, err
+	}
+	var rows []map[string]any
+	if err = json.Unmarshal(raw, &rows); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row["current_policy"] == true && row["status"] == "verified" {
+			digest, _ := row["digest"].(string)
+			row["compose"] = c.ResolvedCompose(digest)
+		}
+	}
+	return json.Marshal(rows)
+}
+
+func configuredProject(ctx context.Context, v *secrets.Vault, p projects.Configuration) (projects.Connector, error) {
+	c := projects.Connector{Policy: p.Policy, Repository: projects.Repository{ID: p.RepoID, Name: p.Repo}, Origin: p.Origin}
+	token, err := v.ProjectCredential(ctx, p.Name, "reader")
+	if err != nil {
+		return c, err
+	}
+	c.Token = string(token)
+	clear(token)
+	if p.PrivateRegistry {
+		token, err = v.ProjectCredential(ctx, p.Name, "registry")
+		c.RegistryToken = string(token)
+		clear(token)
+	}
+	return c, err
+}
+
+func (a api) projectHook(v *secrets.Vault) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		configs, err := projects.Configurations(os.Getenv("PILOT_PROJECTS"))
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		for _, p := range configs {
+			if p.Name != chi.URLParam(r, "project") {
+				continue
+			}
+			key, err := v.ProjectCredential(r.Context(), p.Name, "hook")
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			defer clear(key)
+			c, err := configuredProject(r.Context(), v, p)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			a.workflow(w, r, c, key)
+			return
+		}
+		fail(w, 404, "Progetto non disponibile")
+	}
 }

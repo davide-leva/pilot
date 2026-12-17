@@ -129,7 +129,7 @@ La ricreazione riprende la configurazione corrente di Docker. Non rilegge i file
 
 ## Servizi e provider
 
-Da **Infrastruttura → Servizi** registrare un dominio, un upstream HTTP o HTTPS e, se necessario, un container Docker. Una porta TCP pubblicata in Docker permette di precompilare il servizio. Il dettaglio mostra il container, il collegamento ai log e il numero di risorse associate. «Container attivo» descrive lo stato Docker. Il monitoraggio applicativo è previsto in B11.
+Da **Infrastruttura → Servizi** registrare un dominio, un upstream HTTP o HTTPS e, se necessario, un container Docker. Una porta TCP pubblicata in Docker permette di precompilare il servizio. Il dettaglio mostra il container, il collegamento ai log e il numero di risorse associate. «Container attivo» descrive lo stato Docker. La disponibilità applicativa si consulta in Monitoraggio.
 
 1. In **Deployment → Secrets** creare un riferimento per ciascun token Bearer. Inserire solo il valore del token, senza prefisso. Usare credenziali con permessi di lettura.
 2. In **Risorse → Provider** scegliere **Collega**. Per Cloudflare inserire il nome della zona, per esempio `example.com`, e selezionare il secret con permessi di lettura **Zone Read** e **DNS Read**. Al salvataggio Pilot cerca il nome esatto e conserva l’ID in PostgreSQL. Le verifiche successive riutilizzano l’ID anche dopo un riavvio o una rotazione del token. Per Nginx Proxy Manager impostare prima `PILOT_NPM_URL` in `.env` con l’origine raggiungibile dal server, per esempio `https://npm.example.internal`, senza `/api`. Ricreare il server con `docker compose up -d --wait server` e scegliere il secret del token API. Preferire HTTPS. Su HTTP il token viaggia in chiaro. Compose monta il bundle CA dell’host Linux in sola lettura.
@@ -181,6 +181,42 @@ Il comando `node --env-file=deploy/lab/.env deploy/lab/check.mjs` collauda le re
 In [Deployment → Progetti](http://127.0.0.1:8190/#/deployment/projects) il lab mostra l’ultimo push distinto di Studio, lo SHA verificato, i permessi e l’esito del controllo sui file. Se entrambi i file mancano, il setup aggiunge insieme `.pilot/pilot.yml` e `.pilot/compose.yml` su `main`. Il riferimento `secret://studio/api-key` può risultare mancante. Il setup lascia a chi gestisce il lab la scelta del valore.
 
 Gitea conserva il repository di prova nei volumi del lab. Il primo avvio crea un commit su `main`. Il webhook firmato usa la chiave `LAB_HOOK`. Le API interne viaggiano in HTTP sulla rete Docker isolata. Usare esclusivamente dati di prova. Il runner dedicato a Studio pubblica un’immagine nel registro interno e un artefatto Gitea Actions. Un push da solo non autorizza un deployment.
+
+## Deployment → Progetti
+
+Il server standard legge da `PILOT_PROJECTS` un array JSON di repository autorizzati. Per esempio, nel file `.env` di Compose si può aggiungere questa riga e ricreare il servizio server.
+
+```dotenv
+PILOT_PROJECTS='[{"name":"studio","origin":"https://git.example.org","repo":"team/studio","repo_id":13,"branch":"main","workflow":"build","host":"harbor","stack":"studio","service":"studio","image":"registry.example.org/team/studio","secrets":{"API_KEY":"secret://studio/api-key"}}]'
+```
+
+1. In **Deployment → Secrets** creare `secret://git-studio/hook` con una chiave casuale di almeno 32 byte e `secret://git-studio/reader` con un token Gitea di sola lettura per il repository e Actions. Usare il nome del progetto al posto di `studio`. Per un registro con autenticazione Bearer impostare `"private_registry":true` e creare `secret://git-studio/registry`. Mantenere separati i secret applicativi.
+2. In Gitea configurare il webhook JSON verso `https://<pilot>/api/projects/studio/gitea` per `push` e `workflow_run`, con la stessa chiave del riferimento `hook`. Usare un ramo protetto e limitare le modifiche al workflow e al runner a utenti fidati. Il connettore è collaudato con Gitea 1.25.5.
+3. Nel repository aggiungere i due file seguenti. Il workflow `.gitea/workflows/build.yml` deve pubblicare l’immagine con l’etichetta OCI `org.opencontainers.image.revision` uguale allo SHA completo. Pubblicare l’artefatto v4 `pilot-release` con il solo file `release.json` secondo il [contratto B12.2](docs/ARCHITECTURE.md#b122--identità-della-release). Un esempio funzionante per il lab si trova in [publish.mjs](deploy/lab/runner/publish.mjs).
+4. In **Progetti** verificare l’esito della build e scegliere **Anteprima** per confrontare la release con l’inventario corrente. Pilot mostra le ultime 30 esecuzioni e la versione attuale di ogni secret. Dopo una modifica dei permessi serve una nuova build. L’esecuzione del deploy è prevista in B13.
+
+```yaml
+# .pilot/pilot.yml
+version: 1
+name: studio
+deploy:
+  host: harbor
+  stack: studio
+  compose: compose.yml
+  triggers:
+    - {event: build.success, workflow: build, branch: main}
+secrets:
+  API_KEY: secret://studio/api-key
+```
+
+```yaml
+# .pilot/compose.yml
+services:
+  studio:
+    image: registry.example.org/team/studio
+    environment:
+      API_KEY: ${API_KEY}
+```
 
 ## Monitoraggio
 

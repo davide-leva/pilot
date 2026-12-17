@@ -104,7 +104,7 @@ const groups = demo
       [
         'Deployment',
         [
-          ...(lab ? [['deployment/projects', 'Progetti', GitBranch]] : []),
+          ['deployment/projects', 'Progetti', GitBranch],
           ['deployment/secrets', 'Secrets', KeyRound],
         ],
       ],

@@ -1,0 +1,138 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"time"
+
+	"pilot/internal/projects"
+	"pilot/internal/secrets"
+)
+
+// The preview deliberately reads metadata only. In particular it cannot
+// decrypt any of the application's variables, even on a verified release.
+func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]any, error) {
+	builds, err := a.builds(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	blockers := []string{}
+	versions := map[string]int64{}
+	for variable, ref := range c.Secrets {
+		var version int64
+		err = a.db.QueryRowContext(ctx, "SELECT version FROM secrets WHERE ref=$1", ref).Scan(&version)
+		if err == sql.ErrNoRows {
+			blockers = append(blockers, "Manca il secret per "+variable+".")
+		} else if err != nil {
+			return nil, err
+		}
+		versions[variable] = version
+	}
+	var hosts, instances int
+	var fresh, conflict, listeners bool
+	var image string
+	err = a.db.QueryRowContext(ctx, `WITH target AS (
+ SELECT d.containers, d.available AND d.collected_at>now()-interval '30 seconds' AND a.last_seen>now()-interval '30 seconds' AS fresh,
+ (SELECT metrics->'network' FROM host_samples WHERE host_id=h.id AND collected_at>now()-interval '30 seconds' ORDER BY collected_at DESC LIMIT 1) net
+ FROM hosts h LEFT JOIN agents a ON a.host_id=h.id LEFT JOIN docker_environments d ON d.host_id=h.id AND d.local_id='local'
+ WHERE h.hostname=$1
+ ), items AS (
+ SELECT x, coalesce(x->'labels'->>'com.docker.compose.project'=$2 AND x->'labels'->>'com.docker.compose.service'=$3,false) AS owned
+ FROM target CROSS JOIN LATERAL jsonb_array_elements(nullif(containers,'null')) x
+ )
+ SELECT count(*),coalesce(bool_and(fresh),false),
+ (SELECT count(*) FROM items WHERE owned),
+ coalesce((SELECT x->>'image' FROM items WHERE owned LIMIT 1),''),
+ coalesce(bool_and((net->>'listeners_available')::boolean),false),
+ EXISTS(SELECT 1 FROM items CROSS JOIN LATERAL jsonb_array_elements(nullif(x->'ports','null')) p WHERE NOT owned AND p->>'type'='tcp' AND p->>'public_port'=$4)
+ OR (EXISTS(SELECT 1 FROM target CROSS JOIN LATERAL jsonb_array_elements(nullif(net->'listeners','null')) l WHERE l->>'port'=$4 AND l->>'protocol'='tcp')
+ AND NOT EXISTS(SELECT 1 FROM items CROSS JOIN LATERAL jsonb_array_elements(nullif(x->'ports','null')) p WHERE owned AND p->>'type'='tcp' AND p->>'public_port'=$4))
+ FROM target`, c.Host, c.Stack, c.Service, fmt.Sprint(c.Publish)).Scan(&hosts, &fresh, &instances, &image, &listeners, &conflict)
+	if err != nil {
+		return nil, err
+	}
+	if hosts != 1 || !fresh {
+		image = ""
+		blockers = append(blockers, "L’inventario Docker dell’host non è disponibile o non è aggiornato.")
+	} else {
+		if instances > 1 {
+			image = ""
+			blockers = append(blockers, "Più container corrispondono al servizio Compose.")
+		}
+		if c.Publish != 0 {
+			if !listeners {
+				blockers = append(blockers, "Pilot non può verificare le porte in ascolto.")
+			} else if conflict {
+				blockers = append(blockers, "La porta TCP richiesta è già occupata.")
+			}
+		}
+	}
+	if c.Domain != "" {
+		var healthy, occupied bool
+		err = a.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM providers WHERE kind=$1 AND healthy AND checked_at>now()-interval '15 minutes'),
+ EXISTS(SELECT 1 FROM providers CROSS JOIN LATERAL jsonb_array_elements(snapshot->'routes') r WHERE kind=$1 AND r->>'domain'=$2)`, c.Provider, c.Domain).Scan(&healthy, &occupied)
+		if err != nil {
+			return nil, err
+		}
+		if !healthy {
+			blockers = append(blockers, "Aggiorna l’inventario del proxy prima del deploy.")
+		}
+		if occupied {
+			blockers = append(blockers, "Il dominio è già associato a una regola proxy. Verifica la proprietà della risorsa.")
+		}
+	}
+	return map[string]any{"repo": c.Repository.Name, "repo_id": c.Repository.ID, "policy": c.Policy, "versions": versions, "builds": builds, "blockers": blockers, "observed_image": image, "inventory_known": hosts == 1 && fresh && instances <= 1}, nil
+}
+
+func (a api) projectList(v *secrets.Vault) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		configs, err := projects.Configurations(os.Getenv("PILOT_PROJECTS"))
+		if err != nil {
+			fail(w, 503, err.Error())
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		views := make([]map[string]any, 0, len(configs))
+		for _, p := range configs {
+			c, authErr := configuredProject(ctx, v, p)
+			view, err := a.projectView(ctx, c)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			var sha string
+			var received time.Time
+			err = a.db.QueryRowContext(ctx, `SELECT sha,received_at FROM project_pushes WHERE project=$1 AND origin=$2 AND repo_id=$3 AND branch=$4 ORDER BY received_at DESC LIMIT 1`, c.Name, c.Origin, c.Repository.ID, c.Branch).Scan(&sha, &received)
+			if err != nil && err != sql.ErrNoRows {
+				unavailable(w)
+				return
+			}
+			if sha != "" {
+				view["sha"] = sha
+				view["received_at"] = received
+			}
+			var hook bool
+			if err = a.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM secrets WHERE ref=$1)", "secret://git-"+p.Name+"/hook").Scan(&hook); err != nil {
+				unavailable(w)
+				return
+			}
+			switch {
+			case authErr != nil || !hook:
+				view["issue"] = "Completa le credenziali del connettore in Secrets."
+			case sha != "":
+				if !c.Commit(ctx, sha) {
+					view["issue"] = "Gitea non conferma il repository e il commit."
+				} else {
+					view["issue"] = c.Inspect(ctx, sha)
+				}
+			}
+			views = append(views, view)
+		}
+		json.NewEncoder(w).Encode(views)
+	}
+}

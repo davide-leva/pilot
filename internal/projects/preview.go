@@ -4,13 +4,19 @@ package projects
 import (
 	"bytes"
 	"io"
+	"maps"
+	"strconv"
 
 	"go.yaml.in/yaml/v3"
 )
 
 // Policy is supplied by Pilot, independently of the repository.
 type Policy struct {
-	Name, Host, Stack, Workflow, Branch, Image, Service, Variable, Ref string
+	Name, Host, Stack, Workflow, Branch, Image, Service string
+	Secrets                                             map[string]string
+	Domain, Provider                                    string
+	Port, Publish                                       int
+	Monitor, Healthcheck, Rollback                      bool
 }
 
 type manifest struct {
@@ -18,15 +24,25 @@ type manifest struct {
 	Name    string
 	Deploy  struct {
 		Host, Stack, Compose string
-		Triggers             []struct{ Event, Workflow, Branch string }
+		Healthcheck          *struct {
+			URL, Timeout string
+			Retries      int
+		}
+		Rollback *struct {
+			Enabled   bool
+			OnFailure bool `yaml:"on_failure"`
+		}
+		Triggers []struct{ Event, Workflow, Branch string }
 	}
-	Secrets map[string]string
+	Secrets   map[string]string
+	Resources struct{ Proxy, Monitoring string }
 }
 
 type compose struct {
 	Services map[string]struct {
 		Image       string
 		Environment map[string]string
+		Ports       []string
 	}
 }
 
@@ -43,6 +59,7 @@ func plain(n *yaml.Node, depth int) bool {
 	}
 	return true
 }
+
 func decode(raw []byte, out any) bool {
 	if len(raw) > 65536 {
 		return false
@@ -74,8 +91,17 @@ func (p Policy) Check(config, stack []byte) string {
 	if t.Event != "build.success" || t.Workflow != p.Workflow || t.Branch != p.Branch {
 		return "Il workflow o il ramo non corrispondono alla regola di Pilot."
 	}
-	if len(m.Secrets) != 1 || m.Secrets[p.Variable] != p.Ref {
+	if !maps.Equal(m.Secrets, p.Secrets) {
 		return "Il riferimento al secret non è autorizzato."
+	}
+	if p.Domain != "" && m.Resources.Proxy != "proxy.yml" || p.Domain == "" && m.Resources.Proxy != "" || p.Monitor && m.Resources.Monitoring != "monitoring.yml" || !p.Monitor && m.Resources.Monitoring != "" {
+		return "I file delle risorse non corrispondono ai permessi del progetto."
+	}
+	if (m.Deploy.Healthcheck != nil) != p.Healthcheck || (m.Deploy.Rollback != nil) != p.Rollback || p.Rollback && (!m.Deploy.Rollback.Enabled || !m.Deploy.Rollback.OnFailure) {
+		return "Le regole di verifica o ripristino non sono autorizzate."
+	}
+	if h := m.Deploy.Healthcheck; h != nil && (p.Domain == "" || h.URL != "https://"+p.Domain+"/api/health" || h.Timeout != "60s" || h.Retries != 5) {
+		return "Controllo di salute non autorizzato."
 	}
 	var c compose
 	if !decode(stack, &c) || len(c.Services) != 1 {
@@ -85,8 +111,76 @@ func (p Policy) Check(config, stack []byte) string {
 	if !ok || s.Image != p.Image {
 		return "Il servizio o l’immagine non sono autorizzati."
 	}
-	if len(s.Environment) != 1 || s.Environment[p.Variable] != "${"+p.Variable+"}" {
-		return "Le variabili del servizio non corrispondono ai riferimenti autorizzati."
+	if len(s.Environment) != len(p.Secrets) {
+		return "Il numero di variabili non corrisponde al manifest."
+	}
+	for name := range p.Secrets {
+		if s.Environment[name] != "${"+name+"}" {
+			return "Le variabili del servizio non corrispondono ai riferimenti autorizzati."
+		}
+	}
+	if p.Publish == 0 && len(s.Ports) != 0 || p.Publish > 0 && (len(s.Ports) != 1 || s.Ports[0] != strconv.Itoa(p.Publish)+":"+strconv.Itoa(p.Port)) {
+		return "Pubblicazione di porta non autorizzata."
 	}
 	return ""
+}
+
+func (p Policy) CheckResources(proxy, monitor []byte) string {
+	if p.Domain != "" {
+		var routes struct {
+			Hosts []struct {
+				Domain, Provider, SSL string
+				Routes                []struct {
+					Path, Service string
+					Port          int
+					Websocket     bool
+				}
+			}
+		}
+		if !decode(proxy, &routes) || len(routes.Hosts) != 1 {
+			return "Configurazione del proxy non valida."
+		}
+		h := routes.Hosts[0]
+		if h.Domain != p.Domain || h.Provider != p.Provider || h.SSL != "automatic" || len(h.Routes) != 1 {
+			return "Dominio, provider o TLS non autorizzati."
+		}
+		r := h.Routes[0]
+		if r.Path != "/" || r.Service != p.Service || r.Port != p.Port || r.Websocket {
+			return "Percorso o destinazione del proxy non autorizzati."
+		}
+	}
+	if p.Monitor {
+		var m struct {
+			URL      string
+			Interval string
+		}
+		if !decode(monitor, &m) || m.URL != "https://"+p.Domain+"/api/health" || m.Interval != "60s" {
+			return "Controllo di monitoraggio non autorizzato."
+		}
+	}
+	return ""
+}
+
+// ResolvedCompose is reconstructed from grants already matched to the files
+// at the workflow SHA. It never interpolates runtime secret values.
+func (p Policy) ResolvedCompose(digest string) string {
+	if !digestPattern.MatchString(digest) {
+		return ""
+	}
+	env := map[string]string{}
+	for name := range p.Secrets {
+		env[name] = "${" + name + "}"
+	}
+	service := map[string]any{"image": p.Image + "@" + digest}
+	if len(env) > 0 {
+		service["environment"] = env
+	}
+	if p.Publish > 0 {
+		service["ports"] = []string{strconv.Itoa(p.Publish) + ":" + strconv.Itoa(p.Port)}
+	}
+	data, err := yaml.Marshal(map[string]any{"services": map[string]any{p.Service: service}})
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }

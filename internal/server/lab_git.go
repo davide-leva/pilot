@@ -147,7 +147,7 @@ func (a api) labProjects(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	builds, err := a.builds(ctx, connector)
+	view, err := a.projectView(ctx, connector)
 	if err != nil {
 		unavailable(w)
 		return
@@ -158,12 +158,8 @@ func (a api) labProjects(w http.ResponseWriter, r *http.Request) {
 	if config != nil && stack != nil {
 		issue = policy.Check(config, stack)
 	}
-	var present bool
-	if a.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM secrets WHERE ref=$1)", policy.Ref).Scan(&present) != nil {
-		unavailable(w)
-		return
-	}
-	json.NewEncoder(w).Encode([]any{map[string]any{
-		"builds": builds, "repo": labRepo, "repo_id": id, "sha": sha, "received_at": received, "policy": policy, "issue": issue, "secret_present": present,
-	}})
+	view["sha"] = sha
+	view["received_at"] = received
+	view["issue"] = issue
+	json.NewEncoder(w).Encode([]any{view})
 }

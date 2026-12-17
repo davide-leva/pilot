@@ -18,6 +18,7 @@ var (
 	ErrBound        = errors.New("rimuovi prima tutte le associazioni")
 	ErrTarget       = errors.New("destinazione assente o inventario non recente")
 	ErrDenied       = errors.New("accesso ai secret non autorizzato")
+	projectPattern  = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,47}$")
 	refPattern      = regexp.MustCompile(`^secret://[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,62}/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,126}$`)
 	variablePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
 )
@@ -209,7 +210,18 @@ func (v *Vault) ProviderToken(ctx context.Context, user int64, kind, endpoint, r
 
 // TelegramToken is restricted to the notification worker's fixed vault reference.
 func (v *Vault) TelegramToken(ctx context.Context) ([]byte, error) {
-	const ref = "secret://monitor/telegram"
+	return v.readSystem(ctx, "secret://monitor/telegram")
+}
+
+// ProjectCredential cannot be used to resolve application secrets.
+func (v *Vault) ProjectCredential(ctx context.Context, project, kind string) ([]byte, error) {
+	if !projectPattern.MatchString(project) || (kind != "hook" && kind != "reader" && kind != "registry") {
+		return nil, ErrDenied
+	}
+	return v.readSystem(ctx, "secret://git-"+project+"/"+kind)
+}
+
+func (v *Vault) readSystem(ctx context.Context, ref string) ([]byte, error) {
 	var id string
 	var version int64
 	var ciphertext []byte
