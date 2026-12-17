@@ -1,0 +1,316 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"os"
+
+	"github.com/go-chi/chi/v5"
+	"pilot/internal/catalog"
+	"pilot/internal/projects"
+	"pilot/internal/secrets"
+)
+
+type projectSettings struct {
+	Revision  int64 `json:"revision"`
+	Allowed   bool  `json:"allowed"`
+	Resources bool  `json:"resources"`
+	Automatic bool  `json:"automatic"`
+}
+type projectQuery interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func scopeOf(c projects.Connector) string {
+	data, _ := json.Marshal([]any{c.Origin, c.Repository, c.Policy})
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+func (a api) configurations(ctx context.Context) ([]projects.Configuration, error) {
+	raw := os.Getenv("PILOT_PROJECTS")
+	if catalog.Lab {
+		raw = ""
+	}
+	configs, err := projects.Configurations(raw)
+	if err != nil {
+		return nil, err
+	}
+	var stored []byte
+	if err = a.db.QueryRowContext(ctx, "SELECT coalesce(json_agg(config ORDER BY name),'[]') FROM project_configs").Scan(&stored); err != nil {
+		return nil, err
+	}
+	extra, err := projects.Configurations(string(stored))
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range extra {
+		found := false
+		for _, c := range configs {
+			if c.Name == p.Name {
+				found = true
+			}
+		}
+		if !found {
+			configs = append(configs, p)
+		}
+	}
+	return configs, nil
+}
+func (a api) project(ctx context.Context, name string) (projects.Connector, error) {
+	if catalog.Lab && name == "studio" {
+		return a.studio(ctx)
+	}
+	configs, err := a.configurations(ctx)
+	if err != nil {
+		return projects.Connector{}, err
+	}
+	for _, p := range configs {
+		if p.Name == name {
+			return projects.Connector{Policy: p.Policy, Origin: p.Origin, Repository: projects.Repository{ID: p.RepoID, Name: p.Repo}}, nil
+		}
+	}
+	return projects.Connector{}, sql.ErrNoRows
+}
+func (a api) addProject(w http.ResponseWriter, r *http.Request) {
+	var p projects.Configuration
+	if !bodyJSON(w, r, &p) {
+		fail(w, 400, "Configurazione non valida.")
+		return
+	}
+	raw, _ := json.Marshal(p)
+	if _, err := projects.Configurations("[" + string(raw) + "]"); err != nil {
+		fail(w, 400, "Verifica il repository HTTPS, gli identificativi e i riferimenti ai secret.")
+		return
+	}
+	ctx := r.Context()
+	if _, err := a.project(ctx, p.Name); err != sql.ErrNoRows || catalog.Lab && p.Name == "studio" {
+		fail(w, 409, "Il nome del progetto è già in uso.")
+		return
+	}
+	// An existing vault token must not be sent to a different Gitea origin.
+	var used bool
+	if err := a.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM secrets WHERE split_part(ref,'/',3)=$1)", "git-"+p.Name).Scan(&used); err != nil || used {
+		fail(w, 409, "Scegli un nome senza credenziali preesistenti.")
+		return
+	}
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	defer tx.Rollback()
+	var count int
+	if _, err = tx.ExecContext(ctx, "LOCK TABLE project_configs IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		unavailable(w)
+		return
+	}
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM project_configs").Scan(&count); err != nil || count >= 100 {
+		fail(w, 409, "Limite dei progetti raggiunto.")
+		return
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO project_configs(name,config) VALUES($1,$2)", p.Name, raw); err != nil {
+		fail(w, 409, "Progetto già presente.")
+		return
+	}
+	finishCatalog(w, r, tx, "Creazione progetto · "+p.Name, "projects")
+}
+func settings(ctx context.Context, q projectQuery, c projects.Connector) (projectSettings, error) {
+	var s projectSettings
+	err := q.QueryRowContext(ctx, "SELECT revision,allowed,resources,automatic FROM project_settings WHERE scope=$1", scopeOf(c)).Scan(&s.Revision, &s.Allowed, &s.Resources, &s.Automatic)
+	if err == sql.ErrNoRows {
+		err = nil
+	}
+	return s, err
+}
+
+// Offer only secrets explicitly bound to this host and stack or service.
+func sources(ctx context.Context, q projectQuery, c projects.Connector) (map[string]secrets.Pin, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT s.id,s.ref,s.version FROM secret_bindings b
+ JOIN secrets s ON s.id=b.secret_id JOIN docker_environments d ON d.id=b.env_id JOIN hosts h ON h.id=d.host_id
+ WHERE h.hostname=$1 AND d.local_id='local' AND b.stack=$2 AND b.service IN ('',$3)
+ AND s.ref NOT LIKE 'secret://git-%' AND NOT EXISTS(SELECT 1 FROM providers WHERE secret_id=s.id)
+ AND (SELECT count(*) FROM hosts WHERE hostname=$1)=1`, c.Host, c.Stack, c.Service)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	choices := map[string]secrets.Pin{}
+	for rows.Next() {
+		var p secrets.Pin
+		if err = rows.Scan(&p.ID, &p.Ref, &p.Version); err != nil {
+			return nil, err
+		}
+		choices[p.ID] = p
+	}
+	return choices, rows.Err()
+}
+func projectPins(ctx context.Context, q projectQuery, c projects.Connector, choices map[string]secrets.Pin) (map[string]secrets.Pin, error) {
+	pins := map[string]secrets.Pin{}
+	for name, ref := range c.Secrets {
+		var link string
+		err := q.QueryRowContext(ctx, "SELECT secret_id FROM project_secrets WHERE scope=$1 AND variable=$2", scopeOf(c), name).Scan(&link)
+		if err == nil {
+			p := choices[link]
+			p.ID = link
+			pins[name] = p
+			continue
+		}
+		if err != sql.ErrNoRows {
+			return nil, err
+		}
+		p := secrets.Pin{Ref: ref}
+		err = q.QueryRowContext(ctx, "SELECT id,version FROM secrets WHERE ref=$1", ref).Scan(&p.ID, &p.Version)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, err
+		}
+		pins[name] = p
+	}
+	return pins, nil
+}
+
+func (a api) projectEdit(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		projectSettings
+		Variable string
+		SecretID string `json:"secret_id"`
+	}
+	if !bodyJSON(w, r, &in) {
+		fail(w, 400, "Richiesta non valida.")
+		return
+	}
+	ctx := r.Context()
+	c, err := a.project(ctx, chi.URLParam(r, "project"))
+	if err != nil {
+		fail(w, 404, "Progetto non disponibile.")
+		return
+	}
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	defer tx.Rollback()
+	scope := scopeOf(c)
+	var revision int64
+	if in.Revision == 0 {
+		err = tx.QueryRowContext(ctx, "INSERT INTO project_settings(scope) VALUES($1) ON CONFLICT DO NOTHING RETURNING revision", scope).Scan(&revision)
+	} else {
+		err = tx.QueryRowContext(ctx, "UPDATE project_settings SET revision=revision+1 WHERE scope=$1 AND revision=$2 RETURNING revision", scope, in.Revision).Scan(&revision)
+	}
+	if err != nil {
+		fail(w, 409, "Il progetto è cambiato. Aggiorna la pagina.")
+		return
+	}
+	if in.Variable != "" {
+		if _, ok := c.Secrets[in.Variable]; !ok {
+			fail(w, 400, "Variabile non autorizzata.")
+			return
+		}
+		choices, e := sources(ctx, tx, c)
+		if e != nil {
+			unavailable(w)
+			return
+		}
+		if in.SecretID == "" {
+			_, err = tx.ExecContext(ctx, "DELETE FROM project_secrets WHERE scope=$1 AND variable=$2", scope, in.Variable)
+		} else if _, ok := choices[in.SecretID]; ok {
+			_, err = tx.ExecContext(ctx, `INSERT INTO project_secrets VALUES($1,$2,$3) ON CONFLICT(scope,variable) DO UPDATE SET secret_id=excluded.secret_id`, scope, in.Variable, in.SecretID)
+		} else {
+			fail(w, 403, "Il secret non appartiene alla destinazione autorizzata.")
+			return
+		}
+	} else {
+		if in.Automatic && !in.Allowed || in.Resources && c.Domain == "" {
+			fail(w, 400, "Permessi non compatibili con il progetto.")
+			return
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE project_settings SET allowed=$2,resources=$3,automatic=$4 WHERE scope=$1", scope, in.Allowed, in.Resources, in.Automatic)
+	}
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	finishCatalog(w, r, tx, "Autorizzazioni progetto · "+c.Name+" "+in.Variable, "projects")
+}
+
+type injectionPlan struct {
+	Run      int64                  `json:"run_id"`
+	Attempt  int64                  `json:"attempt"`
+	SHA      string                 `json:"sha"`
+	Digest   string                 `json:"digest"`
+	Revision int64                  `json:"revision"`
+	Pins     map[string]secrets.Pin `json:"pins"`
+}
+
+// Re-read all grants and references in one snapshot. No client-supplied
+// reference, version or destination is ever passed to the vault.
+func (a api) withReleaseEnvironment(ctx context.Context, v *secrets.Vault, c projects.Connector, plan injectionPlan, consume func([][]byte) error) error {
+	tx, err := a.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	policy, _ := json.Marshal(c.Policy)
+	var ok bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_builds WHERE project=$1 AND origin=$2 AND repo_id=$3 AND run_id=$4 AND attempt=$5 AND sha=$6 AND digest=$7 AND status='verified' AND policy=$8::jsonb)`, c.Name, c.Origin, c.Repository.ID, plan.Run, plan.Attempt, plan.SHA, plan.Digest, policy).Scan(&ok)
+	if err != nil || !ok {
+		return secrets.ErrDenied
+	}
+	s, err := settings(ctx, tx, c)
+	if err != nil || s.Revision != plan.Revision {
+		return secrets.ErrStale
+	}
+	if !s.Allowed || c.Domain != "" && !s.Resources {
+		return secrets.ErrDenied
+	}
+	choices, err := sources(ctx, tx, c)
+	if err != nil {
+		return err
+	}
+	pins, err := projectPins(ctx, tx, c, choices)
+	if err != nil || !maps.Equal(pins, plan.Pins) {
+		return secrets.ErrStale
+	}
+	if err = v.WithEnvironment(ctx, tx, pins, consume); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (a api) verifyInjection(v *secrets.Vault) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var plan injectionPlan
+		if !bodyJSON(w, r, &plan) {
+			fail(w, 400, "Piano non valido.")
+			return
+		}
+		c, err := a.project(r.Context(), chi.URLParam(r, "project"))
+		if err != nil {
+			fail(w, 404, "Progetto non disponibile.")
+			return
+		}
+		err = a.withReleaseEnvironment(r.Context(), v, c, plan, func(env [][]byte) error {
+			if len(env) != len(c.Secrets) {
+				return secrets.ErrInvalid
+			}
+			for _, entry := range env {
+				key, _, ok := bytes.Cut(entry, []byte("="))
+				if !ok || c.Secrets[string(key)] == "" {
+					return secrets.ErrInvalid
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			secretError(w, err)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"verified": true, "count": len(c.Secrets)})
+	}
+}

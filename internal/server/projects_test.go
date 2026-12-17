@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -211,4 +212,102 @@ func TestConfiguredRepository(t *testing.T) {
 	if _, err = v.ProjectCredential(ctx, "web", "db"); err == nil {
 		t.Fatal("read application secret via connector")
 	}
+}
+
+func TestProjectInjection(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	a := api{db: db}
+	if err := Bootstrap(ctx, db, "test-password-3"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PILOT_PROJECTS", "[]")
+	router := Router(db, fstest.MapFS{}, nil, nil, v)
+	token := call(t, router, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
+	config := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: labRepo, RepoID: 13}
+	config.Name = "sample"
+	config.Image = "registry.example.test/team/studio"
+	raw, _ := json.Marshal(config)
+	call(t, router, "POST", "projects", string(raw), token, 200)
+	call(t, router, "POST", "projects", string(raw), token, 409)
+	call(t, router, "PUT", "projects/sample", `{"allowed":true}`, token, 200)
+	call(t, router, "PUT", "projects/sample", `{"allowed":true}`, token, 409)
+	c, err := a.project(ctx, "sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, _ := json.Marshal(c.Policy)
+	plan := injectionPlan{Run: 3, Revision: 1, SHA: strings.Repeat("a", 40), Digest: "sha256:" + strings.Repeat("b", 64)}
+	_, err = db.Exec(`INSERT INTO project_builds(project,origin,repo_id,run_id,attempt,sha,policy,status,digest)
+ VALUES('sample','https://git.example.test',13,3,0,$1,$2,'verified',$3)`, plan.SHA, policy, plan.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const value = "literal $HOME = 'spaces'\nsecond line"
+	id, err := v.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://studio/api-key", Value: value})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Pins, err = projectPins(ctx, db, c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(plan)
+	call(t, router, "POST", "projects/sample/injection", string(raw), "", 401)
+	result := call(t, router, "POST", "projects/sample/injection", string(raw), token, 200)
+	if len(result) != 2 || result["verified"] != true {
+		t.Fatal("unexpected response")
+	}
+	var retained []byte
+	err = a.withReleaseEnvironment(ctx, v, c, plan, func(env [][]byte) error {
+		retained = env[0]
+		cmd := exec.Command("/bin/sh", "-c", `test "$API_KEY" = "$EXPECTED"`)
+		cmd.Env = []string{string(env[0]), "EXPECTED=" + value}
+		return cmd.Run()
+	})
+	if err != nil || !bytes.Equal(retained, make([]byte, len(retained))) {
+		t.Fatal("injection or cleanup failed", err)
+	}
+	_, err = v.Apply(ctx, 1, id, "rotate", secrets.Change{Revision: 1, Value: "new"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, router, "POST", "projects/sample/injection", string(raw), token, 409)
+	plan.Pins["API_KEY"] = secrets.Pin{ID: id, Ref: "secret://other/key", Version: 2}
+	raw, _ = json.Marshal(plan)
+	call(t, router, "POST", "projects/sample/injection", string(raw), token, 409)
+	call(t, router, "PUT", "projects/sample", `{"revision":1,"variable":"API_KEY","secret_id":"other"}`, token, 403)
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent');
+ INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := v.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://shared/api", Value: "shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("INSERT INTO secret_bindings(secret_id,env_id,stack,service,variable) VALUES($1,1,'studio','studio','SOURCE')", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, router, "PUT", "projects/sample", `{"revision":1,"variable":"API_KEY","secret_id":"`+other+`"}`, token, 200)
+	choices, err := sources(ctx, db, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Pins, err = projectPins(ctx, db, c, choices)
+	if err != nil || plan.Pins["API_KEY"].ID != other {
+		t.Fatal("source not updated", err)
+	}
+	plan.Revision = 2
+	raw, _ = json.Marshal(plan)
+	call(t, router, "POST", "projects/sample/injection", string(raw), token, 200)
+	if _, err = db.Exec("DELETE FROM secret_bindings"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, router, "POST", "projects/sample/injection", string(raw), token, 409)
 }

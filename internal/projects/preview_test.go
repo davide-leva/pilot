@@ -78,3 +78,14 @@ interval: 60s`
 		t.Fatal("mutable image")
 	}
 }
+
+func TestCanonicalProjectFiles(t *testing.T) {
+	p := Policy{Name: "studio", Stack: "studio", Host: "lab", Service: "web", Domain: "studio.test", Provider: "npm", Healthcheck: true, Rollback: true, Monitor: true, Port: 8080, Publish: 18080, Branch: "main", Workflow: "build", Image: "registry.test/team/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
+	files := p.Files()
+	if issue := p.Check([]byte(files["pilot.yml"]), []byte(files["compose.yml"])); issue != "" {
+		t.Fatal(issue)
+	}
+	if issue := p.CheckResources([]byte(files["proxy.yml"]), []byte(files["monitoring.yml"])); issue != "" {
+		t.Fatal(issue)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"pilot/internal/catalog"
 	"pilot/internal/projects"
 	"pilot/internal/secrets"
 )
@@ -145,7 +146,11 @@ func configuredProject(ctx context.Context, v *secrets.Vault, p projects.Configu
 
 func (a api) projectHook(v *secrets.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		configs, err := projects.Configurations(os.Getenv("PILOT_PROJECTS"))
+		if catalog.Lab && chi.URLParam(r, "project") == "studio" {
+			a.labWorkflow(w, r)
+			return
+		}
+		configs, err := a.configurations(r.Context())
 		if err != nil {
 			unavailable(w)
 			return

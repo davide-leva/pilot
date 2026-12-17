@@ -167,11 +167,14 @@ func (p Policy) ResolvedCompose(digest string) string {
 	if !digestPattern.MatchString(digest) {
 		return ""
 	}
+	return p.compose(p.Image + "@" + digest)
+}
+func (p Policy) compose(image string) string {
 	env := map[string]string{}
 	for name := range p.Secrets {
 		env[name] = "${" + name + "}"
 	}
-	service := map[string]any{"image": p.Image + "@" + digest}
+	service := map[string]any{"image": image}
 	if len(env) > 0 {
 		service["environment"] = env
 	}
@@ -183,4 +186,40 @@ func (p Policy) ResolvedCompose(digest string) string {
 		return ""
 	}
 	return string(data)
+}
+
+// Files contains canonical declarations only. Never return untrusted YAML,
+// comments or environment values from the repository to the browser.
+func (p Policy) Files() map[string]string {
+	files := map[string]string{}
+	put := func(name string, v any) {
+		if data, err := yaml.Marshal(v); err == nil {
+			files[name] = string(data)
+		}
+	}
+	type object = map[string]any
+	deploy := object{"host": p.Host, "stack": p.Stack, "compose": "compose.yml", "triggers": []object{{"event": "build.success", "branch": p.Branch, "workflow": p.Workflow}}}
+	root := object{"version": 1, "name": p.Name, "deploy": deploy}
+	if len(p.Secrets) > 0 {
+		root["secrets"] = p.Secrets
+	}
+	if p.Domain != "" {
+		resources := object{"proxy": "proxy.yml"}
+		root["resources"] = resources
+		url := "https://" + p.Domain + "/api/health"
+		if p.Healthcheck {
+			deploy["healthcheck"] = object{"url": url, "timeout": "60s", "retries": 5}
+		}
+		if p.Rollback {
+			deploy["rollback"] = object{"enabled": true, "on_failure": true}
+		}
+		if p.Monitor {
+			resources["monitoring"] = "monitoring.yml"
+			put("monitoring.yml", object{"url": url, "interval": "60s"})
+		}
+		put("proxy.yml", object{"hosts": []object{{"domain": p.Domain, "provider": p.Provider, "ssl": "automatic", "routes": []object{{"path": "/", "service": p.Service, "port": p.Port}}}}})
+	}
+	put("pilot.yml", root)
+	files["compose.yml"] = p.compose(p.Image)
+	return files
 }

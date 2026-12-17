@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
+	"pilot/internal/catalog"
 	"time"
 
 	"pilot/internal/projects"
@@ -22,15 +22,23 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 	}
 	blockers := []string{}
 	versions := map[string]int64{}
-	for variable, ref := range c.Secrets {
-		var version int64
-		err = a.db.QueryRowContext(ctx, "SELECT version FROM secrets WHERE ref=$1", ref).Scan(&version)
-		if err == sql.ErrNoRows {
+	grants, err := settings(ctx, a.db, c)
+	if err != nil {
+		return nil, err
+	}
+	choices, err := sources(ctx, a.db, c)
+	if err != nil {
+		return nil, err
+	}
+	pins, err := projectPins(ctx, a.db, c, choices)
+	if err != nil {
+		return nil, err
+	}
+	for variable, pin := range pins {
+		if pin.Version == 0 {
 			blockers = append(blockers, "Manca il secret per "+variable+".")
-		} else if err != nil {
-			return nil, err
 		}
-		versions[variable] = version
+		versions[variable] = pin.Version
 	}
 	var hosts, instances int
 	var fresh, conflict, listeners bool
@@ -85,12 +93,12 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 			blockers = append(blockers, "Il dominio è già associato a una regola proxy. Verifica la proprietà della risorsa.")
 		}
 	}
-	return map[string]any{"repo": c.Repository.Name, "repo_id": c.Repository.ID, "policy": c.Policy, "versions": versions, "builds": builds, "blockers": blockers, "observed_image": image, "inventory_known": hosts == 1 && fresh && instances <= 1}, nil
+	return map[string]any{"files": c.Files(), "settings": grants, "choices": choices, "pins": pins, "origin": c.Origin, "repo": c.Repository.Name, "repo_id": c.Repository.ID, "policy": c.Policy, "versions": versions, "builds": builds, "blockers": blockers, "observed_image": image, "inventory_known": hosts == 1 && fresh && instances <= 1}, nil
 }
 
 func (a api) projectList(v *secrets.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		configs, err := projects.Configurations(os.Getenv("PILOT_PROJECTS"))
+		configs, err := a.configurations(r.Context())
 		if err != nil {
 			fail(w, 503, err.Error())
 			return
@@ -98,6 +106,32 @@ func (a api) projectList(v *secrets.Vault) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
 		views := make([]map[string]any, 0, len(configs))
+		if catalog.Lab {
+			c, e := a.studio(ctx)
+			if e == nil {
+				view, e := a.projectView(ctx, c)
+				if e != nil {
+					unavailable(w)
+					return
+				}
+				var sha string
+				var received time.Time
+				if a.db.QueryRowContext(ctx, "SELECT sha,received_at FROM lab_pushes WHERE repo_id=$1 ORDER BY received_at DESC LIMIT 1", c.Repository.ID).Scan(&sha, &received) == nil {
+					view["sha"] = sha
+					view["received_at"] = received
+					if c.Commit(ctx, sha) {
+						view["issue"] = c.Inspect(ctx, sha)
+					} else {
+						view["issue"] = "Gitea non conferma il commit."
+					}
+				}
+				view["origin"] = "http://127.0.0.1:8191"
+				views = append(views, view)
+			} else if e != sql.ErrNoRows {
+				unavailable(w)
+				return
+			}
+		}
 		for _, p := range configs {
 			c, authErr := configuredProject(ctx, v, p)
 			view, err := a.projectView(ctx, c)

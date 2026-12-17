@@ -82,17 +82,17 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
 	r.Get("/monitor", admin(a.monitoring))
 	r.Put("/monitor", admin(a.monitorChange))
 	r.Get("/reconcile", admin(a.reconcile))
+	r.Get("/projects", admin(a.projectList(v)))
+	r.Post("/projects", admin(a.addProject))
+	r.Put("/projects/{project}", admin(a.projectEdit))
+	r.Post("/projects/{project}/injection", admin(a.verifyInjection(v)))
+	r.Post("/projects/{project}/gitea", a.projectHook(v))
 	if catalog.Lab {
-		r.Post("/projects/{project}/gitea", a.labWorkflow)
 		r.Post("/lab/gitea/push", a.labPush)
 		r.Get("/lab/projects", admin(a.labProjects))
-		r.Get("/projects", admin(a.labProjects))
 		r.Get("/lab/gitea", admin(func(w http.ResponseWriter, r *http.Request) { a.labGitStatus(w, r, v) }))
 		r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
 		r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))
-	} else {
-		r.Get("/projects", admin(a.projectList(v)))
-		r.Post("/projects/{project}/gitea", a.projectHook(v))
 	}
 	r.Put("/reconcile/static", admin(a.editStatic))
 	r.Post("/services", admin(a.service))
