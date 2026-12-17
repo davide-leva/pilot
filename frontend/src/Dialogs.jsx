@@ -11,7 +11,7 @@ import {
   Alert,
 } from '@avel/ui'
 import { Pencil, Trash2 } from 'lucide-react'
-import { change, login, demo, createService } from './api'
+import { change, login, demo, lab, createService } from './api'
 import { editable } from './resources'
 export const labels = {
   managed: 'Gestita',
@@ -71,7 +71,9 @@ export function Login({ onLogin }) {
     <form className="panel login" onSubmit={submit}>
       <h1>Accedi a Pilot</h1>
       <p className="server-note">
-        Stai accedendo al server reale. I dati della demo restano nel browser.
+        {lab
+          ? 'Laboratorio isolato · Usa solo credenziali di prova.'
+          : 'Stai accedendo al server reale. I dati della demo restano nel browser.'}
       </p>
       <Field label="Nome utente" name="username" autoComplete="username" />
       <Field

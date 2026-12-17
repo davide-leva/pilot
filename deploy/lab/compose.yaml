@@ -1,0 +1,81 @@
+name: pilot-lab
+networks:
+  default:
+    internal: true
+  ingress: {}
+services:
+  gateway:
+    image: haproxy:3.2-alpine
+    depends_on: [server, npm, cloudflare]
+    networks: [default, ingress]
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "127.0.0.1:4100:4100"
+      - "127.0.0.1:8181:8181"
+      - "127.0.0.1:8190:8190"
+  cloudflare:
+    build: ./cloudflare
+    image: pilot-lab-lookalyke
+    environment:
+      LOOKALYKE_ADMIN_TOKEN: ${LAB_LOOKALYKE:?}
+      LOOKALYKE_APPS: cloudflare
+      LOOKALYKE_ALLOWED_HOSTS: cloudflare
+    volumes:
+      - cloudflare:/data
+  npm:
+    image: jc21/nginx-proxy-manager:2.17.1
+    environment:
+      INITIAL_ADMIN_EMAIL: admin@pilot.test
+      INITIAL_ADMIN_PASSWORD: ${LAB_NPM:?}
+      DISABLE_IPV6: "true"
+      IP_RANGES_FETCH_ENABLED: "false"
+    volumes:
+      - npm:/data
+      - certs:/etc/letsencrypt
+  db:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_PASSWORD: ${LAB_DB:?}
+      POSTGRES_USER: pilot
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pilot -d pilot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  server:
+    build:
+      context: ..
+      args:
+        PILOT_BINARY: lab/pilot-server
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PILOT_NPM_URL: http://npm:81
+      PGHOST: db
+      PGUSER: pilot
+      PGDATABASE: pilot
+      PGPASSWORD: ${LAB_DB:?}
+      PGSSLMODE: disable
+      PILOT_ADMIN_PASSWORD: ${LAB_ADMIN:?}
+    volumes:
+      - state:/state
+  setup:
+    profiles: [setup]
+    image: pilot-lab-lookalyke
+    entrypoint: ["node", "/setup.mjs"]
+    volumes:
+      - ./setup.mjs:/setup.mjs:ro
+    environment:
+      LAB_ADMIN: ${LAB_ADMIN:?}
+      LAB_NPM: ${LAB_NPM:?}
+      LAB_LOOKALYKE: ${LAB_LOOKALYKE:?}
+volumes:
+  db:
+  state:
+  npm:
+  certs:
+  cloudflare:

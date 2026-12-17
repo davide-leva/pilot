@@ -11,12 +11,14 @@ import {
 import { managementKey, bindingId, sharedNetworks } from './management.js'
 export const standalone =
   typeof location !== 'undefined' && location.protocol === 'file:'
+export const lab = import.meta.env?.VITE_PILOT_LAB === '1'
 export const demo =
-  standalone ||
-  (typeof window === 'undefined'
-    ? __DEMO__
-    : (sessionStorage.getItem('pilot.mode') || (__DEMO__ ? 'demo' : 'real')) ===
-      'demo')
+  !lab &&
+  (standalone ||
+    (typeof window === 'undefined'
+      ? __DEMO__
+      : (sessionStorage.getItem('pilot.mode') || (__DEMO__ ? 'demo' : 'real')) ===
+        'demo'))
 
 export async function endSession() {
   if (!sessionStorage.getItem('pilot.session')) return

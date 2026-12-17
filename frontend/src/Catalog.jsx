@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import {
+  lab,
   list,
   containers,
   secretList,
@@ -597,6 +598,13 @@ export function Catalog({ page, kind, id, query, Inventory }) {
               'Infrastruttura, servizi e attività di Pilot.'
             ) : resources ? (
               providers[source(kind)]
+            ) : lab && page === 'providers' ? (
+              <>
+                Cloudflare simulato con{' '}
+                <a className="host-link" href="http://127.0.0.1:4100" target="_blank" rel="noreferrer">Lookalyke</a>
+                {' · '}
+                <a className="host-link" href="http://127.0.0.1:8181" target="_blank" rel="noreferrer">Nginx Proxy Manager di prova</a>
+              </>
             ) : page === 'providers' ? (
               'Collega i token del vault e verifica gli inventari in sola lettura.'
             ) : id ? (

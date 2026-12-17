@@ -13,6 +13,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"pilot/internal/catalog"
 	"pilot/internal/secrets"
 	"pilot/internal/testdb"
 )
@@ -152,12 +153,12 @@ func TestCloudflareZoneCache(t *testing.T) {
 	old := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = old })
 	http.DefaultTransport = zoneTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "api.cloudflare.com" || r.Method != "GET" || r.Header.Get("Authorization") != "Bearer TEST_ONLY" {
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer TEST_ONLY" {
 			t.Fatal("unexpected provider request")
 		}
 		var body string
-		switch r.URL.Path {
-		case "/client/v4/zones":
+		switch r.URL.Scheme + "://" + r.URL.Host + r.URL.Path {
+		case catalog.Cloudflare + "/zones":
 			switch r.URL.Query().Get("name") {
 			case "missing.example":
 				body = `{"success":true,"result":[]}`
@@ -169,10 +170,10 @@ func TestCloudflareZoneCache(t *testing.T) {
 			default:
 				t.Fatal("wrong name")
 			}
-		case "/client/v4/zones/" + id + "/dns_records":
+		case catalog.Cloudflare + "/zones/" + id + "/dns_records":
 			reads++
 			body = `{"success":true,"result":[],"result_info":{"page":1,"total_count":0}}`
-		case "/client/v4/zones/" + id:
+		case catalog.Cloudflare + "/zones/" + id:
 			legacy++
 			body = fmt.Sprintf(`{"success":true,"result":{"name":"example.com","id":"%s"}}`, id)
 		default:

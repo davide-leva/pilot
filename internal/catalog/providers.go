@@ -17,8 +17,6 @@ import (
 	"time"
 )
 
-const Cloudflare = "https://api.cloudflare.com/client/v4"
-
 var ZoneID = regexp.MustCompile("^[a-fA-F0-9]{32}$")
 var ErrProvider = errors.New("inventario del provider non verificabile")
 

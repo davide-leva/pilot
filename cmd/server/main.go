@@ -50,7 +50,7 @@ func main() {
 	if err = engine.Start(context.Background()); err != nil {
 		log.Fatal(err)
 	}
-	web, err := fs.Sub(pilot.Assets, "frontend/dist")
+	web, err := fs.Sub(pilot.Assets, pilot.WebRoot)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -7,3 +7,6 @@ pilot-demo.html
 /.tools/
 /.pilot-agent/
 /deploy/pilot-agent
+
+/deploy/lab/pilot-server
+/frontend/dist-lab/

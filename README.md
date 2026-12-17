@@ -137,3 +137,17 @@ Da **Infrastruttura → Servizi** registrare un dominio, un upstream HTTP o HTTP
 4. In **Risorse** aprire un record DNS, un proxy o un certificato. Le risorse osservate nascono esterne. Per registrare una configurazione indipendente scegliere **Statica**. Per associarla a un servizio compatibile scegliere **Gestita**. La scelta modifica il catalogo locale. Le API remote vengono usate solo in lettura.
 
 Pilot supporta una zona Cloudflare e un’istanza Nginx Proxy Manager. Per cambiare zona o destinazione scollegare il provider e configurarlo nuovamente. Lo scollegamento elimina anche le associazioni locali di quel provider. La rotazione del secret le conserva.
+
+### Laboratorio locale dei provider
+
+Con Docker Compose, OpenSSL e le dipendenze di sviluppo installate, eseguire `make lab`. Il progetto Compose `pilot-lab` usa un database, un vault e volumi separati. Le password vengono generate in `deploy/lab/.env` al primo avvio. Conservare il file insieme ai volumi e usare solo dati di prova.
+
+| Interfaccia | Accesso |
+| --- | --- |
+| [Pilot · Provider](http://127.0.0.1:8190/#/providers) | `admin` e password `LAB_ADMIN` |
+| [Nginx Proxy Manager](http://127.0.0.1:8181) | `admin@pilot.test` e password `LAB_NPM` |
+| [Lookalyke](http://127.0.0.1:4100) | Al primo accesso creare un account locale. Usare il sandbox `main`. |
+
+Il server compilato con il tag `pilotlab` usa l’API Cloudflare simulata da [Lookalyke](https://lookalyke.dev/docs/services/cloudflare/). Nginx Proxy Manager gira nel container ufficiale. I servizi sono su una rete Docker interna. Solo il gateway pubblica le tre interfacce su loopback. Non vengono pubblicate le porte proxy 80 e 443. Il laboratorio non modifica il DNS pubblico e non può emettere certificati Let's Encrypt.
+
+Lo script di avvio configura i secret, la zona `pilot.test`, tre record DNS e il proxy `studio.pilot.test`. Dopo una modifica nei pannelli locali, premere **Verifica** in Pilot per aggiornare l’inventario. Ripetere `make lab` per rinnovare il token NPM scaduto e ripristinare gli esempi mancanti. `make lab-stop` arresta il laboratorio conservando i volumi.

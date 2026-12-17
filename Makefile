@@ -8,3 +8,11 @@ up: build
 test: build
 	sh deploy/test.sh
 	cd frontend && npm test
+
+.PHONY: lab lab-stop
+lab:
+	cd frontend && VITE_PILOT_LAB=1 PILOT_API=http://server:8090 npm run build -- --outDir dist-lab
+	CGO_ENABLED=0 GOOS=linux go build -tags pilotlab -o deploy/lab/pilot-server ./cmd/server
+	sh deploy/lab/run.sh
+lab-stop:
+	sh deploy/lab/run.sh stop

@@ -23,7 +23,7 @@ import {
   Waypoints,
   X,
 } from 'lucide-react'
-import { demo, standalone, switchMode } from './api'
+import { demo, lab, standalone, switchMode } from './api'
 import { Assistant } from './Assistant'
 import './header.css'
 
@@ -259,7 +259,9 @@ export function Header({
           </nav>
         )}
         <div className="account">
-          {standalone ? (
+          {lab ? (
+            <span className="demo">Laboratorio</span>
+          ) : standalone ? (
             <span className="demo">Demo locale</span>
           ) : (
             <button
