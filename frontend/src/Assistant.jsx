@@ -17,13 +17,46 @@ import {
   Server,
   TriangleAlert,
 } from 'lucide-react'
-import { list, demo, askAssistant } from './api'
+import { Picker } from './Picker'
+import {
+  list,
+  demo,
+  askAssistant,
+  session,
+  chatList,
+  chatHistory,
+  sendChat,
+} from './api'
 import { initial } from './demoConfig'
 import { managementKey } from './management'
 import { answer, modelContext, snapshot, sensitive, summary } from './assistant'
 import './assistant.css'
 
-const mode = __ASSISTANT__
+const mode = demo ? __ASSISTANT__ : 'server'
+const sourceName = {
+  host_status: 'Host',
+  network_status: 'Rete',
+  docker_status: 'Docker',
+  service_diagnose: 'Servizi',
+  certificate_status: 'Certificati',
+  project_status: 'Progetti',
+  operation_status: 'Operazioni',
+  dns_status: 'DNS',
+  proxy_status: 'Proxy',
+  logs_search: 'Log',
+}
+const date = (value) =>
+  new Date(value).toLocaleString('it-IT', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  })
+const realIdeas = [
+  [Server, 'Quali host sono online?'],
+  [Network, 'Come stanno i servizi?'],
+  [Shuffle, 'Qual è l’ultima release sana di Studio?'],
+  [ShieldCheck, 'Quando scadono i certificati?'],
+  [Server, 'Quali container hanno aggiornamenti disponibili?'],
+]
 const ideas = [
   [Network, 'Come sta la rete?'],
   [Server, 'Quali servizi sono offline?'],
@@ -82,6 +115,20 @@ function Reply({ item, view, close }) {
           ))}
         </div>
       )}
+      {item.sources?.map((s, i) => (
+        <a
+          key={i}
+          href={s.link}
+          className="ai-source host-link"
+          onClick={close}
+        >
+          {s.stale || s.missing ? <TriangleAlert /> : <ArrowRight />}
+          {sourceName[s.tool]} · {date(s.at)}
+          {s.stale && ' · Dati obsoleti'}
+          {s.missing && ' · Dati assenti'}
+          {s.partial && ' · Risultati parziali'}
+        </a>
+      ))}
       {item.note && <small>{item.note}</small>}
       {item.draft ? (
         <Button onClick={() => view(item.draft)}>
@@ -103,6 +150,64 @@ export function Assistant({ inspect }) {
     [input, type] = useState(''),
     [busy, wait] = useState(false),
     [stats, update] = useState([])
+  const [provider, configure] = useState(''),
+    [threads, remember] = useState([]),
+    [current, choose] = useState(''),
+    [problem, report] = useState('')
+  useEffect(() => {
+    if (demo) return
+    let mounted = true
+    session()
+      .then((s) => {
+        if (mounted) configure(s.assistant || '')
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [])
+  useEffect(() => {
+    if (!open || demo) return
+    let mounted = true
+    chatList()
+      .then((rows) => {
+        if (mounted) remember(rows)
+      })
+      .catch((e) => {
+        if (mounted) report(e.message)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [open])
+  async function restore(id) {
+    if (!id) return clear()
+    const seq = ++version.current
+    wait(true)
+    report('')
+    try {
+      const rows = await chatHistory(id)
+      if (seq !== version.current) return
+      choose(id)
+      set(
+        rows.flatMap((t) => [
+          { role: 'user', text: t.question },
+          {
+            role: 'assistant',
+            text: t.answer,
+            sources: t.sources,
+            time: date(t.created_at),
+            note: t.model === 'guided' ? 'Risposta guidata' : t.model,
+          },
+        ]),
+      )
+      type('')
+    } catch (e) {
+      if (seq === version.current) report(e.message)
+    } finally {
+      if (seq === version.current) wait(false)
+    }
+  }
   const field = useRef(null),
     log = useRef(null),
     version = useRef(0)
@@ -125,6 +230,8 @@ export function Assistant({ inspect }) {
   }, [messages, open, busy])
   function clear() {
     version.current++
+    choose('')
+    report('')
     set([])
     type('')
     wait(false)
@@ -171,10 +278,34 @@ export function Assistant({ inspect }) {
             reply.note = 'Modello non disponibile. Risposta della demo locale.'
           }
         }
-      } else reply = { text: await askAssistant(text, history) }
-    } catch {
+      } else {
+        const response = await sendChat(text, current)
+        if (id !== version.current) return
+        choose(response.conversation_id)
+        remember((prev) =>
+          [
+            {
+              id: response.conversation_id,
+              title:
+                prev.find((x) => x.id === response.conversation_id)?.title ||
+                text.slice(0, 80),
+            },
+            ...prev.filter((x) => x.id !== response.conversation_id),
+          ].slice(0, 50),
+        )
+        reply = {
+          text: response.answer,
+          sources: response.sources,
+          note:
+            response.model === 'guided' ? 'Risposta guidata' : response.model,
+        }
+      }
+    } catch (e) {
       reply = {
-        text: 'Non riesco a consultare i dati adesso. Riprova tra poco.',
+        text:
+          !demo && e.message
+            ? e.message
+            : 'Non riesco a consultare i dati adesso. Riprova tra poco.',
       }
     }
     if (id !== version.current) return
@@ -192,7 +323,7 @@ export function Assistant({ inspect }) {
     wait(false)
     field.current?.focus()
   }
-  if (mode === 'off') return null
+  if (mode === 'off' || (!demo && !provider)) return null
   return (
     <>
       <Button
@@ -207,7 +338,7 @@ export function Assistant({ inspect }) {
       </Button>
       <Dialog open={open} onOpenChange={toggle}>
         <DialogContent
-          className="ai-drawer"
+          className={demo ? 'ai-drawer' : 'ai-drawer ai-server'}
           onOpenAutoFocus={(e) => {
             e.preventDefault()
             field.current?.focus()
@@ -225,18 +356,34 @@ export function Assistant({ inspect }) {
                   ? 'Demo locale · Risposte guidate'
                   : mode === 'local'
                     ? 'Ollama locale · Dati di prova'
-                    : 'AI · Solo consultazione'}
+                    : provider + ' · Solo lettura'}
               </DialogDescription>
             </div>
             <Button
               variant="ghost"
               aria-label="Nuova chat"
               title="Nuova chat"
+              disabled={!demo && busy}
               onClick={clear}
             >
               <Plus />
             </Button>
           </div>
+          {!demo && (
+            <div className="ai-threads">
+              <Picker
+                aria-label="Conversazione salvata"
+                disabled={busy}
+                value={current}
+                onValueChange={restore}
+                options={[
+                  ['', 'Nuova conversazione'],
+                  ...threads.map((t) => [t.id, t.title]),
+                ]}
+              />
+              {problem && <small role="alert">{problem}</small>}
+            </div>
+          )}
           <div
             className="ai-log"
             role="log"
@@ -248,8 +395,9 @@ export function Assistant({ inspect }) {
               <div className="ai-intro">
                 <h3>Cosa vuoi controllare?</h3>
                 <p>
-                  Chiedimi come stanno host e servizi o descrivi una modifica
-                  alla rete.
+                  {demo
+                    ? 'Chiedimi come stanno host e servizi o descrivi una modifica alla rete.'
+                    : 'Posso verificare lo stato di host, servizi e release. Ogni risposta indica quali dati ho consultato.'}
                 </p>
                 {stats.length > 0 && (
                   <div className="ai-stats">
@@ -262,7 +410,7 @@ export function Assistant({ inspect }) {
                   </div>
                 )}
                 <h4>Prova a chiedere</h4>
-                {ideas.map(([Icon, q]) => (
+                {(demo ? ideas : realIdeas).map(([Icon, q]) => (
                   <button key={q} className="ai-idea" onClick={() => send(q)}>
                     <Icon />
                     <span>{q}</span>

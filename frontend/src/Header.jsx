@@ -297,7 +297,7 @@ export function Header({
               )}
             </button>
           )}
-          {auth && demo && <Assistant inspect={inspect} />}
+          {auth && <Assistant inspect={inspect} />}
           <Button
             variant="ghost"
             aria-label="Cambia tema"

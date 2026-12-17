@@ -236,3 +236,31 @@
     display: none;
   }
 }
+.avel-dialog.ai-server {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ai-threads {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.ai-threads .pilot-picker {
+  width: 100%;
+  min-width: 0;
+}
+.ai-threads .pilot-picker > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-server .ai-reply {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ai-server .ai-source {
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.ai-server .ai-top > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

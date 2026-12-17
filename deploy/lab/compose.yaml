@@ -97,6 +97,8 @@ services:
         condition: service_healthy
     environment:
       LAB_READER: ${LAB_READER:-}
+      PILOT_AI_ENABLED: "1"
+      PILOT_AI_PROVIDER: guided
       LAB_HOOK: ${LAB_HOOK:?}
       PILOT_NPM_URL: http://npm:81
       PILOT_MONITOR_URLS: http://gitea:3000

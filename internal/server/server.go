@@ -182,7 +182,18 @@ func (a api) session(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry})
+	provider := ""
+	if user == "admin" && os.Getenv("PILOT_AI_ENABLED") == "1" {
+		switch os.Getenv("PILOT_AI_PROVIDER") {
+		case "openai":
+			provider = "OpenAI"
+		case "ollama":
+			provider = "Ollama"
+		case "", "guided":
+			provider = "Risposte guidate"
+		}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry, "assistant": provider})
 }
 
 func (a api) authorized(next http.HandlerFunc) http.HandlerFunc {

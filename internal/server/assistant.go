@@ -176,19 +176,29 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 		var detail string
 		switch name {
 		case "host_status":
-			detail = "offline"
+			detail = "L’agent non ha inviato segnali recenti."
 			if item["online"] == true {
-				detail = "online"
+				detail = "L’agent è online."
 			}
 		case "network_status":
-			detail = fmt.Sprintf("%v · %v", item["address"], item["interfaces"])
+			detail = "Nessun indirizzo rilevato"
+			if addr, ok := item["address"].(string); ok {
+				detail = addr
+			}
+			if networks, ok := item["interfaces"].([]any); ok {
+				for _, n := range networks {
+					if network, ok := n.(map[string]any); ok && network["up"] == true {
+						detail += fmt.Sprintf(" · %v attiva", network["name"])
+					}
+				}
+			}
 		case "project_status":
 			detail = "Nessuna release sana registrata"
 			if last, ok := item["healthy"].(map[string]any); ok {
-				detail = fmt.Sprintf("ultima release sana #%v · %v", last["run"], last["at"])
+				detail = fmt.Sprintf("L’ultima release sana è la #%v, verificata il %s.", last["run"], chatDate(last["at"]))
 			}
 			if item["deployment"] != nil {
-				detail += fmt.Sprintf(" · ultimo deploy %v", item["deployment"])
+				detail += " Ultimo deploy " + stateLabel(item["deployment"]) + "."
 			}
 		case "docker_status":
 			detail = fmt.Sprintf("%v · %v", item["container"], item["state"])
@@ -196,11 +206,14 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 				detail += " · aggiornamento segnalato"
 			}
 		case "certificate_status":
-			detail = fmt.Sprintf("scadenza %v", item["expires_at"])
+			detail = "Il certificato scade il " + chatDate(item["expires_at"]) + "."
 		case "operation_status":
 			detail = fmt.Sprintf("%v · %v", item["action"], item["state"])
 		case "service_diagnose":
-			detail = fmt.Sprint(item["status"])
+			detail = stateLabel(item["status"])
+			if item["status"] == "down" || item["status"] == "error" {
+				detail += ". Controlla il container e la destinazione del proxy."
+			}
 		default:
 			detail = "confronto non disponibile"
 			if item["aligned"] == true {
@@ -219,6 +232,20 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 	}
 	r.Answer = strings.Join(lines, "\n")
 	return r, nil
+}
+func chatDate(v any) string {
+	t, err := time.Parse(time.RFC3339Nano, fmt.Sprint(v))
+	if err != nil {
+		return "giorno non disponibile"
+	}
+	return t.UTC().Format("02/01/2006 alle 15:04 UTC")
+}
+func stateLabel(value any) string {
+	label := fmt.Sprint(value)
+	if text, ok := map[string]string{"healthy": "verificato", "rolled_back": "ripristinato", "manual": "da verificare manualmente", "blocked": "bloccato", "running": "in corso", "queued": "in coda", "up": "raggiungibile", "down": "non raggiungibile", "maintenance": "in manutenzione", "error": "in errore", "unknown": "stato sconosciuto"}[label]; ok {
+		return text
+	}
+	return label
 }
 func (o observer) guidedRead(ctx context.Context, p principal, q string) (observation, error) {
 	text := strings.ToLower(q)

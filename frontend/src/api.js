@@ -603,3 +603,9 @@ export const verifyInjection = (name, plan) =>
   request('projects/' + encodeURIComponent(name) + '/injection', 'POST', plan)
 export const deployProject = (name, body) =>
   request('projects/' + encodeURIComponent(name) + '/deploy', 'POST', body)
+
+export const chatList = () => request('assistant/conversations')
+export const chatHistory = (id) =>
+  request('assistant/conversations/' + encodeURIComponent(id))
+export const sendChat = (message, conversation_id) =>
+  request('assistant/messages', 'POST', { message, conversation_id })
