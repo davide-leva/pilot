@@ -14,5 +14,10 @@ if [ "${1:-}" = stop ]; then
   compose down
   exit
 fi
-compose up -d --wait --build
+# Keep the UI private until both inventories have been verified, also on restart.
+compose build server cloudflare
+compose stop gateway
+compose up -d --wait --no-build server npm cloudflare
 compose run --rm --no-deps setup
+compose up -d --wait --no-deps gateway
+echo 'Pilot pronto · http://127.0.0.1:8190/#/providers · admin · LAB_ADMIN in deploy/lab/.env'

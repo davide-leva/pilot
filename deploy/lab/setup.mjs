@@ -96,13 +96,20 @@ try {
       await api(path, { secret_id: secret.id, zone: kind === 'cloudflare' ? zone : '' }, 'PUT')
     await api(path + '/sync', {})
   }
+  const verified = await api('/providers')
+  for (const kind of ['cloudflare', 'npm']) {
+    const provider = verified.find(p => p.kind === kind)
+    assert.equal(provider?.status, 'ready', kind + ' non verificato')
+    assert.equal(provider.ref, 'secret://lab/' + kind)
+    if (kind === 'cloudflare') assert.equal(provider.zone, zone)
+  }
   const dns = await api('/resources/records')
   const routes = await api('/resources/routes')
   const certs = await api('/resources/certs')
   assert(dns.some(r => r.name === 'studio.pilot.test'))
   assert(routes.some(r => r.domain === 'studio.pilot.test'))
   console.log(`Pilot lab · ${dns.length} record DNS, ${routes.length} proxy, ${certs.length} certificati`)
-  console.log('http://127.0.0.1:8190/#/providers · admin · LAB_ADMIN in deploy/lab/.env')
+  console.log('Cloudflare (pilot.test) e Nginx Proxy Manager configurati e verificati')
 } finally {
   await api('/logout', {})
 }
