@@ -69,19 +69,19 @@ func deliver(ctx context.Context, db *sql.DB, v *secrets.Vault) {
 			continue
 		}
 		var id int64
-		var msg, kind, severity string
+		var msg, kind, severity, channel, resource string
 		if e := db.QueryRowContext(ctx, `UPDATE monitor_events SET delivery='sending',attempted_at=now() WHERE id=(
  SELECT id FROM monitor_events WHERE delivery='queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
- RETURNING id,message,kind,severity`).Scan(&id, &msg, &kind, &severity); e != nil {
+ RETURNING id,message,kind,severity,channel,resource`).Scan(&id, &msg, &kind, &severity, &channel, &resource); e != nil {
 			continue
 		}
 		label := "Allarme"
 		if kind == "recovery" {
 			label = "Rientro"
 		}
-		status := notify(ctx, v, label+" · "+severity+" · "+msg)
+		status := dispatch(ctx, v, id, channel, label, severity, msg, kind, resource)
 		if _, e := db.ExecContext(ctx, "UPDATE monitor_events SET delivery=$1 WHERE id=$2", status, id); e != nil {
-			log.Print("Esito Telegram non registrato")
+			log.Print("Esito notifica non registrato")
 		}
 	}
 }
@@ -121,4 +121,60 @@ func exportMetrics(ctx context.Context, resources Resources) {
 	if res.StatusCode/100 != 2 {
 		log.Print("VictoriaMetrics: campione rifiutato")
 	}
+}
+
+func destination(channel string) string {
+	if channel != "Webhook" && channel != "Gotify" {
+		return ""
+	}
+	raw := os.Getenv("PILOT_" + strings.ToUpper(channel) + "_URL")
+	u, e := url.Parse(raw)
+	if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
+		return ""
+	}
+	if channel == "Gotify" {
+		return strings.TrimRight(raw, "/") + "/message"
+	}
+	return raw
+}
+func Enabled(channel string) bool { return destination(channel) != "" }
+func dispatch(ctx context.Context, v *secrets.Vault, id int64, channel, label, severity, msg, kind, resource string) string {
+	if channel == "Telegram" {
+		return notify(ctx, v, label+" · "+severity+" · "+msg)
+	}
+	if !Enabled(channel) {
+		return "failed"
+	}
+	token, e := v.NotificationToken(ctx, channel)
+	defer clear(token)
+	if e != nil || len(token) == 0 {
+		return "failed"
+	}
+	return sendJSON(ctx, id, channel, label, severity, msg, kind, resource, string(token))
+}
+func sendJSON(ctx context.Context, id int64, channel, label, severity, msg, kind, resource, token string) string {
+	payload := map[string]any{"title": label + " · " + severity, "message": msg, "id": id, "kind": kind, "severity": severity, "resource": resource}
+	if channel == "Gotify" {
+		payload = map[string]any{"title": label + " · " + severity, "message": msg, "priority": map[string]int{"Bassa": 2, "Media": 4, "Alta": 7, "Critica": 10}[severity]}
+	}
+	data, _ := json.Marshal(payload)
+	req, e := http.NewRequestWithContext(ctx, "POST", destination(channel), strings.NewReader(string(data)))
+	if e != nil {
+		return "failed"
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if channel == "Gotify" {
+		req.Header.Set("X-Gotify-Key", token)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, e := client().Do(req)
+	if e != nil {
+		return "uncertain"
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		return "sent"
+	}
+	return "failed"
 }

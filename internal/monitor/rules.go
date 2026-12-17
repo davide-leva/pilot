@@ -40,7 +40,7 @@ func Valid(rules []Rule) bool {
 		return false
 	}
 	for _, r := range rules {
-		if !ident.MatchString(r.ID) || seen[r.ID] || strings.TrimSpace(r.Name) == "" || len([]rune(r.Name)) > 90 || len(r.Target) > 512 || r.Duration < 0 || r.Duration > 86400 || len(r.Conditions) < 1 || len(r.Conditions) > 12 || r.Join != "all" && r.Join != "any" || !slices.Contains([]string{"Bassa", "Media", "Alta", "Critica"}, r.Severity) || r.Channel != "Pannello" && r.Channel != "Telegram" {
+		if !ident.MatchString(r.ID) || seen[r.ID] || strings.TrimSpace(r.Name) == "" || len([]rune(r.Name)) > 90 || len(r.Target) > 512 || r.Duration < 0 || r.Duration > 86400 || len(r.Conditions) < 1 || len(r.Conditions) > 12 || r.Join != "all" && r.Join != "any" || !slices.Contains([]string{"Bassa", "Media", "Alta", "Critica"}, r.Severity) || r.Channel != "Pannello" && r.Channel != "Telegram" && r.Channel != "Gotify" && r.Channel != "Webhook" {
 			return false
 		}
 		seen[r.ID] = true

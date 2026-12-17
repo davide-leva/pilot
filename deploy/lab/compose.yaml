@@ -102,6 +102,8 @@ services:
       PILOT_AI_PROVIDER: ${PILOT_AI_PROVIDER:-guided}
       PILOT_AI_MODEL: ${PILOT_AI_MODEL:-}
       LAB_HOOK: ${LAB_HOOK:?}
+      PILOT_GOTIFY_URL: ${PILOT_GOTIFY_URL:-}
+      PILOT_WEBHOOK_URL: ${PILOT_WEBHOOK_URL:-}
       PILOT_NPM_URL: http://npm:81
       PILOT_MONITOR_URLS: http://gitea:3000
       PGHOST: db

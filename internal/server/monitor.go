@@ -13,6 +13,8 @@ import (
 const monitorSQL = `SELECT json_build_object(
  'revision',revision,'rules',rules,'states',states,'sampled_at',sampled_at,
  'resources',CASE WHEN sampled_at>now()-interval '16 seconds' THEN resources ELSE '{}'::jsonb END,
+ 'gotify',$2::boolean AND EXISTS(SELECT FROM secrets WHERE ref='secret://monitor/gotify'),
+ 'webhook',$3::boolean AND EXISTS(SELECT FROM secrets WHERE ref='secret://monitor/webhook'),
  'telegram',$1::boolean AND EXISTS(SELECT 1 FROM secrets WHERE ref='secret://monitor/telegram'),
  'services',coalesce((SELECT json_agg(json_build_object(
  'id',s.id,'name',s.name,'domain',s.domain,'tls',s.tls,'maintenance',coalesce(s.maintenance_until>now(),false),
@@ -29,7 +31,7 @@ const monitorSQL = `SELECT json_build_object(
 
 func (a api) monitoring(w http.ResponseWriter, r *http.Request) {
 	var raw []byte
-	if err := a.db.QueryRowContext(r.Context(), monitorSQL, monitor.TelegramEnabled()).Scan(&raw); err != nil {
+	if err := a.db.QueryRowContext(r.Context(), monitorSQL, monitor.TelegramEnabled(), monitor.Enabled("Gotify"), monitor.Enabled("Webhook")).Scan(&raw); err != nil {
 		unavailable(w)
 		return
 	}
@@ -113,6 +115,13 @@ func (a api) monitorChange(w http.ResponseWriter, r *http.Request) {
 						keep[rule.ID] = states[rule.ID]
 					}
 					break
+				}
+			}
+			if !unchanged && rule.Enabled && (rule.Channel == "Gotify" || rule.Channel == "Webhook") {
+				var ok bool
+				if !monitor.Enabled(rule.Channel) || tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM secrets WHERE ref='secret://monitor/'||lower($1))", rule.Channel).Scan(&ok) != nil || !ok {
+					fail(w, 409, "Configura "+rule.Channel+" prima di attivare la regola")
+					return
 				}
 			}
 			if !unchanged && rule.Enabled && rule.Channel == "Telegram" && (!telegram || !monitor.TelegramEnabled()) {

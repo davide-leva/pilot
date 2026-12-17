@@ -148,11 +148,11 @@ func evaluate(ctx context.Context, tx *sql.Tx, rules []Rule, states States, reso
 				continue
 			}
 			delivery := "panel"
-			if r.Channel == "Telegram" {
+			if r.Channel != "Pannello" {
 				delivery = "queued"
 			}
 			msg := r.message(x["name"].(string), transition)
-			if _, e := tx.ExecContext(ctx, `INSERT INTO monitor_events(occurred_at,rule_id,resource,message,severity,kind,delivery) VALUES($1,$2,$3,$4,$5,$6,$7)`, now, r.ID, r.Group+"/"+id, msg, r.Severity, transition, delivery); e != nil {
+			if _, e := tx.ExecContext(ctx, `INSERT INTO monitor_events(occurred_at,rule_id,resource,message,severity,kind,delivery,channel) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, now, r.ID, r.Group+"/"+id, msg, r.Severity, transition, delivery, r.Channel); e != nil {
 				return e
 			}
 		}

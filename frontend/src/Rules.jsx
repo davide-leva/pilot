@@ -62,6 +62,8 @@ export function Rules({
   resources,
   server = false,
   telegram = false,
+  gotify = false,
+  webhook = false,
   states = {},
 }) {
   const [draft, set] = useState(() => rules[0] || blank()),
@@ -405,6 +407,12 @@ export function Rules({
                   server
                     ? {
                         Pannello: 'Pannello',
+                        ...(gotify || draft.channel === 'Gotify'
+                          ? { Gotify: 'Gotify' }
+                          : {}),
+                        ...(webhook || draft.channel === 'Webhook'
+                          ? { Webhook: 'Webhook' }
+                          : {}),
                         ...(telegram || draft.channel === 'Telegram'
                           ? { Telegram: 'Telegram' }
                           : {}),
@@ -412,8 +420,7 @@ export function Rules({
                     : {
                         Pannello: 'Pannello',
                         Telegram: 'Telegram · demo',
-                        Discord: 'Discord · demo',
-                        Email: 'Email · demo',
+                        Gotify: 'Gotify · demo',
                         Webhook: 'Webhook · demo',
                       }
                 }
@@ -435,9 +442,10 @@ export function Rules({
                     index % 2 ? <code key={index}>{text}</code> : text,
                   )}
               </p>
-              {server && !telegram && (
+              {server && !telegram && !webhook && !gotify && (
                 <small>
-                  Telegram non configurato. Gli avvisi restano nel pannello.
+                  Nessun canale esterno configurato. Gli avvisi restano nel
+                  pannello.
                 </small>
               )}
               {!server && draft.channel !== 'Pannello' && (

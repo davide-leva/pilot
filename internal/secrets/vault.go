@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -234,4 +235,13 @@ func (v *Vault) readSystem(ctx context.Context, ref string) ([]byte, error) {
 // AssistantKey is reserved for the fixed OpenAI endpoint.
 func (v *Vault) AssistantKey(ctx context.Context) ([]byte, error) {
 	return v.readSystem(ctx, "secret://assistant/openai")
+}
+
+func (v *Vault) NotificationToken(ctx context.Context, channel string) ([]byte, error) {
+	switch channel {
+	case "Webhook", "Gotify":
+		return v.readSystem(ctx, "secret://monitor/"+strings.ToLower(channel))
+	default:
+		return nil, errors.New("canale non valido")
+	}
 }

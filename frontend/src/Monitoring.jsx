@@ -261,9 +261,9 @@ function DemoMonitoring() {
 
 const delivery = {
   panel: 'Pannello',
-  queued: 'Telegram in coda',
+  queued: 'Notifica in coda',
   sending: 'Invio in corso',
-  sent: 'Telegram inviato',
+  sent: 'Notifica inviata',
   failed: 'Invio fallito',
   uncertain: 'Esito incerto',
 }
@@ -521,6 +521,8 @@ function ServerMonitoring() {
             <Rules
               server
               telegram={snapshot.telegram}
+              gotify={snapshot.gotify}
+              webhook={snapshot.webhook}
               states={snapshot.states}
               resources={resources}
               rules={snapshot.rules}
