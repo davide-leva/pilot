@@ -50,7 +50,7 @@ func Configurations(raw string) ([]Configuration, error) {
 		}
 		names[c.Name] = true
 		for variable, ref := range c.Secrets {
-			if !variableName.MatchString(variable) || !secretName.MatchString(ref) || strings.HasPrefix(ref, "secret://git-") {
+			if !variableName.MatchString(variable) || !secretName.MatchString(ref) || ref == "secret://assistant/openai" || strings.HasPrefix(ref, "secret://git-") {
 				return nil, invalidConfig
 			}
 		}

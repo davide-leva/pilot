@@ -12,6 +12,7 @@ import (
 
 	"pilot/internal/catalog"
 	"pilot/internal/logs"
+	"pilot/internal/secrets"
 )
 
 // Grants are constructed by the authenticated transport. A missing scope
@@ -25,6 +26,7 @@ type principal struct {
 type observer struct {
 	api
 	archive *logs.Broker
+	vault   *secrets.Vault
 }
 type readTool struct{ name, scope, description, link, query string }
 type observation struct {

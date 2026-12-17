@@ -230,3 +230,8 @@ func (v *Vault) readSystem(ctx context.Context, ref string) ([]byte, error) {
 	}
 	return v.aead.Open(nil, nil, ciphertext, aad(id, ref, version))
 }
+
+// AssistantKey is reserved for the fixed OpenAI endpoint.
+func (v *Vault) AssistantKey(ctx context.Context) ([]byte, error) {
+	return v.readSystem(ctx, "secret://assistant/openai")
+}

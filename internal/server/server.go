@@ -45,7 +45,7 @@ type api struct {
 
 func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, vault *secrets.Vault) http.Handler {
 	a := api{db, make(chan struct{}, 2)}
-	o := observer{api: a}
+	o := observer{api: a, vault: vault}
 	if hub != nil {
 		o.archive = hub.LogsBroker
 	}

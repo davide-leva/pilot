@@ -158,26 +158,15 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 }
 func (o observer) respond(ctx context.Context, p principal, q string, history []chatTurn) (chatReply, error) {
 	r := chatReply{Model: "guided", Sources: []source{}}
-	text := strings.ToLower(q)
-	name := "host_status"
-	for _, rule := range [][]string{{"project_status", "deploy", "release", "build", "progett", "studio"}, {"certificate_status", "certificat", "tls"}, {"docker_status", "docker", "container", "aggiornament"}, {"network_status", "rete", "interfac", "porte"}, {"dns_status", "dns"}, {"proxy_status", "proxy"}, {"service_diagnose", "servizi", "offline", "raggiungib"}, {"operation_status", "job", "operazion"}} {
-		found := false
-		for _, word := range rule[1:] {
-			if strings.Contains(text, word) {
-				name = rule[0]
-				found = true
-				break
-			}
-		}
-		if found {
-			break
-		}
+	if provider := os.Getenv("PILOT_AI_PROVIDER"); provider != "" && provider != "guided" {
+		return o.modelReply(ctx, p, q, history, provider)
 	}
-	obs, err := o.read(ctx, p, name, json.RawMessage(`{"resource":""}`))
+	obs, err := o.guidedRead(ctx, p, q)
 	if err != nil {
 		return r, err
 	}
 	r.cite(obs)
+	name := obs.Tool
 	var lines []string
 	for _, item := range obs.Items {
 		label := fmt.Sprint(item["resource"])
@@ -230,6 +219,24 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 	}
 	r.Answer = strings.Join(lines, "\n")
 	return r, nil
+}
+func (o observer) guidedRead(ctx context.Context, p principal, q string) (observation, error) {
+	text := strings.ToLower(q)
+	name := "host_status"
+	for _, rule := range [][]string{{"project_status", "deploy", "release", "build", "progett", "studio"}, {"certificate_status", "certificat", "tls"}, {"docker_status", "docker", "container", "aggiornament"}, {"network_status", "rete", "interfac", "porte"}, {"dns_status", "dns"}, {"proxy_status", "proxy"}, {"service_diagnose", "servizi", "offline", "raggiungib"}, {"operation_status", "job", "operazion"}} {
+		found := false
+		for _, word := range rule[1:] {
+			if strings.Contains(text, word) {
+				name = rule[0]
+				found = true
+				break
+			}
+		}
+		if found {
+			break
+		}
+	}
+	return o.read(ctx, p, name, json.RawMessage(`{"resource":""}`))
 }
 func PurgeChats(ctx context.Context, db *sql.DB) {
 	tick := time.NewTicker(time.Hour)
