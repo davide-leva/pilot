@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react'
-import { Button, Badge, Alert } from '@avel/ui'
+import {
+  Button,
+  Badge,
+  Alert,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  FormField,
+  Input,
+} from '@avel/ui'
 import { RefreshCw } from 'lucide-react'
 import { list, demo, containers, monitorSnapshot, monitorChange } from './api'
 import { serviceState } from './operations'
@@ -257,6 +267,124 @@ const delivery = {
   failed: 'Invio fallito',
   uncertain: 'Esito incerto',
 }
+function MaintenanceDialog({ service, apply, close }) {
+  const [minutes, setMinutes] = useState('30')
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState('')
+  const ending = service.maintenance
+  async function submit(event) {
+    event.preventDefault()
+    if (busy) return
+    if (
+      !ending &&
+      (!/^\d+$/.test(minutes) || +minutes < 1 || +minutes > 10080)
+    ) {
+      fail('Inserisci un numero intero da 1 a 10080 minuti.')
+      return
+    }
+    wait(true)
+    try {
+      await apply({
+        service_id: service.id,
+        minutes: ending ? 0 : Number(minutes),
+      })
+      close()
+    } catch (e) {
+      fail(e.message)
+      wait(false)
+    }
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) close()
+      }}
+    >
+      <DialogContent>
+        <DialogTitle>
+          {ending ? 'Termina manutenzione' : 'Avvia manutenzione'}
+        </DialogTitle>
+        <DialogDescription>
+          {ending
+            ? 'Pilot riprenderà subito i controlli su ' +
+              service.name +
+              '. La durata delle soglie ripartirà dal primo campione valido.'
+            : 'Pilot sospenderà i controlli e gli avvisi per ' +
+              service.name +
+              '. Questo intervallo sarà escluso dal calcolo della disponibilità.'}
+        </DialogDescription>
+        <form noValidate onSubmit={submit}>
+          {!ending && (
+            <>
+              <FormField label="Durata in minuti">
+                <Input
+                  autoFocus
+                  required
+                  inputMode="numeric"
+                  name="minutes"
+                  value={minutes}
+                  onValueChange={(value) => {
+                    setMinutes(value)
+                    fail('')
+                  }}
+                  aria-invalid={!!error}
+                />
+              </FormField>
+              <div
+                className="maintenance-times"
+                role="group"
+                aria-label="Durate rapide"
+              >
+                {[
+                  [15, '15 min'],
+                  [30, '30 min'],
+                  [60, '1 ora'],
+                  [240, '4 ore'],
+                  [1440, '1 giorno'],
+                ].map(([value, label]) => (
+                  <button
+                    type="button"
+                    key={value}
+                    aria-pressed={minutes === String(value)}
+                    onClick={() => {
+                      setMinutes(String(value))
+                      fail('')
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <small>
+                Da 1 minuto a 7 giorni. Puoi terminare la manutenzione in
+                anticipo.
+              </small>
+            </>
+          )}
+          {error && <Alert tone="danger">{error}</Alert>}
+          <footer>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={close}
+            >
+              Annulla
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy
+                ? 'Salvataggio…'
+                : ending
+                  ? 'Riprendi controlli'
+                  : 'Avvia manutenzione'}
+            </Button>
+          </footer>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
 function ServerMonitoring() {
   const [snapshot, set] = useState(null),
     [error, fail] = useState(''),
@@ -291,7 +419,7 @@ function ServerMonitoring() {
     if (busy) throw Error('Salvataggio in corso')
     wait(true)
     try {
-      const res = await monitorChange({ ...data, revision: snapshot.revision })
+      const res = await monitorChange({ revision: snapshot.revision, ...data })
       set((s) => ({
         ...s,
         revision: res.revision,
@@ -302,26 +430,7 @@ function ServerMonitoring() {
       wait(false)
     }
   }
-  async function maintain(s) {
-    const value = s.maintenance
-      ? '0'
-      : window.prompt(
-          'Minuti di manutenzione per ' + s.name + ' (da 1 a 10080)',
-          '30',
-        )
-    if (value == null) return
-    if (
-      !/^\d+$/.test(value) ||
-      +value > 10080 ||
-      (!s.maintenance && +value < 1)
-    )
-      return fail('Durata non valida')
-    try {
-      await apply({ service_id: s.id, minutes: +value })
-    } catch (e) {
-      fail(e.message)
-    }
-  }
+  const [maintenance, maintain] = useState(null)
   const resources = {
     host: [],
     container: [],
@@ -373,7 +482,18 @@ function ServerMonitoring() {
               services={snapshot.services}
               history={snapshot.history}
               now={Date.now()}
-              maintain={maintain}
+              maintain={(service) =>
+                maintain({ service, revision: snapshot.revision })
+              }
+            />
+          )}
+          {maintenance && (
+            <MaintenanceDialog
+              service={maintenance.service}
+              apply={(data) =>
+                apply({ ...data, revision: maintenance.revision })
+              }
+              close={() => maintain(null)}
             />
           )}
           {tab === 'hosts' && (

@@ -1,3 +1,4 @@
+import { Confirm } from './Overview'
 import { Picker } from './Picker'
 import React, { useState } from 'react'
 import {
@@ -12,6 +13,7 @@ import { Plus, Pencil, Network, Layers } from 'lucide-react'
 import { configure, manualNetwork } from './subnets'
 
 function NetworkDialog({ view, nodes, close, save }) {
+  const [removing, ask] = useState(false)
   const [error, setError] = useState('')
   function submit(event) {
     event.preventDefault()
@@ -125,18 +127,7 @@ function NetworkDialog({ view, nodes, close, save }) {
           {error && <Alert tone="danger">{error}</Alert>}
           <footer>
             {view?.manual ? (
-              <Button
-                variant="ghost"
-                type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      'Rimuovere la configurazione locale della rete?',
-                    )
-                  )
-                    save(null)
-                }}
-              >
+              <Button variant="ghost" type="button" onClick={() => ask(true)}>
                 Rimuovi configurazione locale
               </Button>
             ) : (
@@ -147,6 +138,19 @@ function NetworkDialog({ view, nodes, close, save }) {
             <Button type="submit">Salva</Button>
           </footer>
         </form>
+        {removing && (
+          <Confirm
+            title="Rimuovi configurazione locale"
+            description={
+              'La mappa perderà le personalizzazioni di ' +
+              view.name +
+              '. La configurazione della rete sull’host resterà invariata.'
+            }
+            action="Rimuovi"
+            close={() => ask(false)}
+            run={() => save(null)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )

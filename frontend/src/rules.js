@@ -176,3 +176,53 @@ export function matches(rule, resources) {
     )
   })
 }
+
+// Keep the unbound resource visible even when the editor has a specific
+// target. The server resolves it only for the resource that raised the alert.
+export function notificationPreview(rule) {
+  const subject = {
+    service: 'Servizio {service}',
+    host: 'Host {host}',
+    container: 'Container {container}',
+    cert: 'Certificato TLS {domain}',
+  }[rule.group]
+  const singleState =
+    rule.conditions.length === 1 &&
+    ['status', 'online', 'state'].includes(rule.conditions[0].key)
+  const conditions = rule.conditions.map(({ key, op, value }) => {
+    const [label, unit] = fields[rule.group][key]
+    const formatted =
+      typeof unit === 'string'
+        ? (value === '' ? '…' : String(value).replace('.', ',')) +
+          (unit === '%' ? '' : ' ') +
+          unit
+        : unit[value].toLowerCase()
+    if (singleState) {
+      const state = ['errore', 'conflitto'].includes(formatted)
+        ? 'in ' + formatted
+        : formatted
+      return operators[op] + ' ' + state
+    }
+    return label + ' ' + operators[op] + ' ' + formatted
+  })
+  const seconds = rule.duration || 0
+  const duration = seconds
+    ? ' da almeno ' +
+      (seconds % 60 === 0 ? seconds / 60 + ' min' : seconds + ' s')
+    : ''
+  const start = singleState
+    ? {
+        service: 'Il servizio {service} ',
+        host: 'L’host {host} ',
+        container: 'Il container {container} ',
+      }[rule.group]
+    : subject + ' · '
+  return (
+    (rule.name.trim() || '{rule}') +
+    ' · ' +
+    start +
+    conditions.join(rule.join === 'all' ? ' e ' : ' oppure ') +
+    duration +
+    '.'
+  )
+}

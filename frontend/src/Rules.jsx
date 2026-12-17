@@ -1,3 +1,4 @@
+import { Confirm } from './Overview'
 import { Picker } from './Picker'
 import React, { useState } from 'react'
 import { Button, Badge, Alert } from '@avel/ui'
@@ -16,7 +17,15 @@ import {
   Radio,
   ChevronRight,
 } from 'lucide-react'
-import { groups, fields, operators, blank, condition, matches } from './rules'
+import {
+  groups,
+  fields,
+  operators,
+  blank,
+  condition,
+  notificationPreview,
+  matches,
+} from './rules'
 const icons = {
   service: Globe,
   host: Server,
@@ -58,9 +67,9 @@ export function Rules({
   const [draft, set] = useState(() => rules[0] || blank()),
     [message, tell] = useState(''),
     [remove, ask] = useState(false)
+  const [pending, discard] = useState(null)
   const original = rules.find((r) => r.id === draft.id)
-  const hits = matches(draft, resources),
-    targets = resources[draft.group]
+  const targets = resources[draft.group]
   const patch = (next) => {
     set({ ...draft, ...next })
     tell('')
@@ -73,17 +82,28 @@ export function Rules({
       ),
     })
   function select(rule) {
-    if (
-      JSON.stringify(draft) !== JSON.stringify(original ?? blank()) &&
-      !window.confirm('Scartare le modifiche non salvate?')
-    )
-      return
+    // PostgreSQL jsonb can reorder properties after a refresh.
+    const normalize = (value) =>
+      JSON.stringify(value, (_, v) =>
+        v && typeof v === 'object' && !Array.isArray(v)
+          ? Object.fromEntries(
+              Object.entries(v).sort(([a], [b]) => a.localeCompare(b)),
+            )
+          : v,
+      )
+    if (normalize(draft) !== normalize(original ?? blank()))
+      return discard(rule)
+    openRule(rule)
+  }
+  function openRule(rule) {
     set(rule)
     tell('')
     ask(false)
   }
   async function submit(e) {
     e.preventDefault()
+    if (!e.currentTarget.checkValidity())
+      return tell('Verifica il nome, le soglie e la durata della regola.')
     if (!draft.name.trim()) return tell('Inserisci il nome della regola.')
     const rule = {
       ...(server ? { duration: 0 } : {}),
@@ -107,6 +127,15 @@ export function Rules({
   }
   return (
     <div className="rules-layout">
+      {pending && (
+        <Confirm
+          title="Scartare le modifiche?"
+          description="Le modifiche non salvate alla regola andranno perse."
+          action="Scarta modifiche"
+          close={() => discard(null)}
+          run={() => openRule(pending)}
+        />
+      )}
       <aside className="panel rule-list">
         <div className="rule-heading">
           <h2>
@@ -158,7 +187,7 @@ export function Rules({
             : 'I numeri indicano quante risorse soddisfano ogni regola attiva. Le verifiche avvengono con Monitoraggio aperto.'}
         </p>
       </aside>
-      <form className="panel rule-form" onSubmit={submit}>
+      <form noValidate className="panel rule-form" onSubmit={submit}>
         <div className="rule-heading">
           <h2>{original ? 'Modifica regola' : 'Nuova regola'}</h2>
           <div className="line">
@@ -238,7 +267,7 @@ export function Rules({
           {draft.conditions.map((c, i) => {
             const [, options, initial] = fields[draft.group][c.key]
             return (
-              <div key={i} className="clause">
+              <div key={`${draft.group}-${c.key}-${i}`} className="clause">
                 <Select
                   label={'Metrica ' + (i + 1)}
                   options={Object.fromEntries(
@@ -398,13 +427,13 @@ export function Rules({
               <Bell />
             </span>
             <div>
-              <b>
-                Anteprima · {hits.length}{' '}
-                {hits.length === 1 ? 'corrispondenza' : 'corrispondenze'}
-              </b>
+              <b>Anteprima della notifica</b>
               <p>
-                {hits.map((r) => r.name).join(', ') ||
-                  'Nessuna risorsa corrispondente nei dati disponibili.'}
+                {notificationPreview(draft)
+                  .split(/(\{(?:service|host|container|domain|rule)\})/)
+                  .map((text, index) =>
+                    index % 2 ? <code key={index}>{text}</code> : text,
+                  )}
               </p>
               {server && !telegram && (
                 <small>

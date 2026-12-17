@@ -1,0 +1,18 @@
+[
+  {
+    "rule": {"name":"Disponibilità","group":"service","conditions":[{"key":"status","op":"eq","value":"down"}],"duration":300},
+    "preview":"Disponibilità · Il servizio {service} è offline da almeno 5 min."
+  },
+  {
+    "rule":{"name":"Carico","group":"host","join":"any","conditions":[{"key":"cpu","op":"gt","value":90.5},{"key":"memory","op":"gte","value":80}],"duration":45},
+    "preview":"Carico · Host {host} · CPU > 90,5% oppure Memoria ≥ 80% da almeno 45 s."
+  },
+  {
+    "rule":{"name":"Stato","group":"container","conditions":[{"key":"state","op":"ne","value":"running"}]},
+    "preview":"Stato · Il container {container} non è attivo."
+  },
+  {
+    "rule":{"name":"Rinnovo","group":"cert","conditions":[{"key":"expiry","op":"lte","value":15}]},
+    "preview":"Rinnovo · Certificato TLS {domain} · Scadenza ≤ 15 giorni."
+  }
+]
