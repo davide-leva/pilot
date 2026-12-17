@@ -275,6 +275,12 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 				return r, err
 			}
 			r.cite(obs)
+			// Once a proposal exists, return its durable review link even if a
+			// further model round would exceed the request budget.
+			if id := r.Sources[len(r.Sources)-1].Plan; id != "" {
+				r.Answer = "Ho preparato il piano `" + id + "`. Aprilo in **Operations** per verificare destinazione, impatto e scadenza. Nessuna modifica è stata applicata."
+				return r, nil
+			}
 			data, _ := json.Marshal(obs)
 			if open {
 				input = append(input, object{"type": "function_call_output", "call_id": call.id, "output": string(data)})

@@ -20,6 +20,7 @@ type chatTurn struct {
 	Answer   string `json:"answer"`
 }
 type source struct {
+	Plan    string    `json:"plan_id,omitempty"`
 	Tool    string    `json:"tool"`
 	Link    string    `json:"link"`
 	At      time.Time `json:"at"`
@@ -36,6 +37,9 @@ type chatReply struct {
 
 func (r *chatReply) cite(obs observation) {
 	s := source{Tool: obs.Tool, Link: obs.Link, At: obs.Read, Partial: obs.Partial, Missing: len(obs.Items) == 0}
+	if strings.HasSuffix(obs.Tool, "_plan") && len(obs.Items) == 1 && obs.Items[0]["state"] == "planned" {
+		s.Plan, _ = obs.Items[0]["resource"].(string)
+	}
 	for _, item := range obs.Items {
 		if item["stale"] == true {
 			s.Stale = true
@@ -77,6 +81,7 @@ func (o observer) chatRoutes(r chi.Router) {
 			fn(w, r, principal{user: user, session: sessionDigest(r), client: "chat", allow: g, model: "guided"})
 		})
 	}
+	r.Get("/assistant/conversations/{id}/plans", protect(o.planStream))
 	r.Get("/assistant/conversations/{id}/console", protect(o.consoleAccess))
 	r.Post("/assistant/conversations/{id}/console", protect(o.consoleAccess))
 	r.Get("/assistant/conversations", protect(func(w http.ResponseWriter, r *http.Request, p principal) {

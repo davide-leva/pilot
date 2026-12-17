@@ -1,0 +1,88 @@
+import React, { useEffect, useState } from 'react'
+import { Badge } from '@avel/ui'
+import { planStream } from './api'
+
+export function usePlanStream(id) {
+  const [plans, setPlans] = useState([])
+  useEffect(() => {
+    setPlans([])
+    if (!id) return
+    const controller = new AbortController()
+    const { signal } = controller
+    let retry
+    async function connect() {
+      try {
+        const stream = await planStream(id, signal)
+        let pending = ''
+        for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+          if (signal.aborted) return
+          const frames = (pending + chunk).split(/\r?\n\r?\n/)
+          pending = frames.pop()
+          for (const frame of frames) {
+            if (frame.startsWith('data: ')) setPlans(JSON.parse(frame.slice(6)))
+          }
+        }
+      } catch {
+        // Reconnecting fetches a complete snapshot.
+      }
+      if (!signal.aborted) {
+        setPlans(null)
+        retry = setTimeout(connect, 3000)
+      }
+    }
+    connect()
+    return () => {
+      controller.abort()
+      clearTimeout(retry)
+    }
+  }, [id])
+  return plans
+}
+
+const labels = {
+  planned: 'Da confermare',
+  queued: 'In coda',
+  running: 'In corso',
+  retrying: 'Nuovo tentativo',
+  verified: 'Verificato',
+  completed: 'Job completato',
+  healthy: 'Release sana',
+  cancelled: 'Annullato',
+  stale: 'Non più valido',
+  obsolete: 'Da ripianificare',
+  expired: 'Scaduto',
+  failed: 'Fallito',
+}
+export function PlanStatus({ plan, offline }) {
+  if (offline)
+    return <small>Connessione interrotta. Recupero lo stato del piano…</small>
+  if (!plan) return null
+  return (
+    <div className="ai-plan" role="status">
+      <Badge
+        tone={['failed', 'blocked'].includes(plan.state) ? 'danger' : 'info'}
+      >
+        {labels[plan.state] || plan.state}
+      </Badge>
+      {plan.job_id && <strong>Job #{plan.job_id}</strong>}
+      {plan.state === 'completed' &&
+        ['docker.start', 'docker.restart'].includes(plan.action) &&
+        (plan.checks?.length ? (
+          plan.checks.map((c) => (
+            <p key={c.service_id}>
+              <strong>{c.name}</strong> ·{' '}
+              {c.status === 'up'
+                ? 'Servizio raggiungibile.'
+                : ['down', 'error'].includes(c.status)
+                  ? 'Servizio irraggiungibile. Controlla log e proxy.'
+                  : 'Verifica HTTP in attesa di dati aggiornati.'}
+            </p>
+          ))
+        ) : (
+          <p>
+            Nessun servizio associato. La raggiungibilità resta da verificare.
+          </p>
+        ))}
+    </div>
+  )
+}

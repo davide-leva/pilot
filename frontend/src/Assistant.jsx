@@ -18,6 +18,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { Picker } from './Picker'
+import { PlanStatus, usePlanStream } from './PlanStatus'
 import { ConsoleGrant } from './ConsoleGrant'
 import { AssistantMessage } from './AssistantMessage'
 import {
@@ -98,7 +99,7 @@ async function read() {
     resources: { records, routes, certs, ingress },
   })
 }
-function Reply({ item, view, close }) {
+function Reply({ item, view, close, plans }) {
   return (
     <div className="ai-reply">
       <div className="ai-byline">
@@ -122,6 +123,15 @@ function Reply({ item, view, close }) {
           ))}
         </div>
       )}
+      {item.sources
+        ?.filter((s) => s.plan_id)
+        .map((s) => (
+          <PlanStatus
+            key={s.plan_id}
+            plan={plans?.find((p) => p.id === s.plan_id)}
+            offline={!plans}
+          />
+        ))}
       {item.sources?.map((s, i) => (
         <a
           key={i}
@@ -334,6 +344,11 @@ export function Assistant({ inspect }) {
     wait(false)
     field.current?.focus()
   }
+  const plans = usePlanStream(
+    open && messages.some((m) => m.sources?.some((s) => s.plan_id))
+      ? current
+      : '',
+  )
   if (mode === 'off' || (!demo && !provider)) return null
   return (
     <>
@@ -447,6 +462,7 @@ export function Assistant({ inspect }) {
                   <Reply
                     key={i}
                     item={m}
+                    plans={plans}
                     close={() => toggle(false)}
                     view={(draft) => {
                       toggle(false)

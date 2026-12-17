@@ -3,6 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	pb "pilot/api/proto"
 	"pilot/internal/inventory"
 	"pilot/internal/operations"
@@ -71,6 +74,29 @@ func TestAssistantCopilot(t *testing.T) {
 	check(err)
 	_, err = db.Exec("INSERT INTO monitor_samples VALUES(1,now()-interval '1 minute','up',10),(1,clock_timestamp(),'down',NULL)")
 	check(err)
+	var conversation string
+	check(db.QueryRow("SELECT conversation_id FROM operations WHERE id=$1", id).Scan(&conversation))
+	o := observer{api: api{db: db}, engine: e}
+	for _, user := range []int64{1, 2} {
+		snapshot, err := o.planSnapshot(ctx, principal{user: user, conversation: conversation})
+		check(err)
+		if !json.Valid(snapshot) || strings.Contains(string(snapshot), "down") != (user == 1) {
+			t.Fatal(string(snapshot))
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), "stack_plan") || strings.Contains(string(body), "host_console") {
+			t.Error("wrong Copilot tools")
+		}
+		io.WriteString(w, `{"status":"completed","output":[{"type":"function_call","name":"stack_plan","call_id":"c","arguments":"{\"resource\":\"1\",\"action\":\"docker.restart\",\"container\":\"\",\"stack\":\"web\"}"}]}`)
+	}))
+	defer srv.Close()
+	reply, err := o.complete(ctx, principal{client: "chat", conversation: conversation, user: 1, allow: grants{"docker:plan": {"1"}, "docker:read": {"1"}}}, "Riavvia web", nil, modelClient{provider: "openai", model: "test", client: srv.Client(), endpoint: srv.URL, remaining: 100000})
+	check(err)
+	if len(reply.Sources) != 1 || reply.Sources[0].Plan == "" || !strings.Contains(reply.Sources[0].Link, reply.Sources[0].Plan) {
+		t.Fatal(reply)
+	}
 	rows, err := e.List(ctx, 1)
 	check(err)
 	if !strings.Contains(string(rows), "down") {

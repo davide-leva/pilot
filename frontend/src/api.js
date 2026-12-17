@@ -622,3 +622,23 @@ export const consoleAccess = (id, body) =>
     body ? 'POST' : 'GET',
     body,
   )
+
+export async function planStream(id, signal) {
+  const response = await fetch(
+    '/api/assistant/conversations/' + encodeURIComponent(id) + '/plans',
+    {
+      headers: {
+        Accept: 'text/event-stream',
+        Authorization: 'Bearer ' + sessionStorage.getItem('pilot.session'),
+      },
+      signal,
+    },
+  )
+  if (response.status === 401) window.dispatchEvent(new Event('expired'))
+  if (
+    !response.ok ||
+    !response.headers.get('content-type')?.includes('text/event-stream')
+  )
+    throw Error('Stato del piano non disponibile')
+  return response.body
+}

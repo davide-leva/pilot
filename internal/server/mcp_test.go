@@ -49,7 +49,7 @@ func TestMCP(t *testing.T) {
 	t.Setenv("PILOT_MCP_ENABLED", "1")
 	t.Setenv("PILOT_MCP_ORIGIN", origin)
 	t.Setenv("PILOT_MCP_ISSUER", issuer)
-	t.Setenv("PILOT_MCP_CLIENTS", `[{"client_id":"test","sub":"one","username":"admin","resources":{"hosts:read":["1"],"docker:read":["1"]}}]`)
+	t.Setenv("PILOT_MCP_CLIENTS", `[{"client_id":"test","sub":"one","username":"admin","resources":{"hosts:read":["1"],"docker:read":["1"],"docker:plan":["1"]}}]`)
 	h := Router(db, fstest.MapFS{}, nil, nil, nil)
 	issue := func(changes object) string {
 		now := time.Now().Unix()
@@ -97,6 +97,18 @@ func TestMCP(t *testing.T) {
 	list := invoke(token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, origin, 200)
 	if !strings.Contains(list, "host_status") || strings.Contains(list, "docker_status") || strings.Contains(list, "service_diagnose") {
 		t.Fatal(list)
+	}
+	if strings.Contains(list, "stack_plan") {
+		t.Fatal("planner exposed to Observer")
+	}
+	planner := issue(object{"scope": "docker:read docker:plan"})
+	tools := invoke(planner, `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`, origin, 200)
+	if !strings.Contains(tools, "stack_plan") || !strings.Contains(tools, `"readOnlyHint":false`) || strings.Contains(tools, "confirm") || strings.Contains(tools, "host_console") {
+		t.Fatal(tools)
+	}
+	blocked := invoke(planner, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"stack_plan","arguments":{"resource":"2","action":"docker.restart","container":"","stack":"app"}}}`, origin, 200)
+	if !strings.Contains(blocked, "-32602") {
+		t.Fatal(blocked)
 	}
 	run := func(name, id string) string {
 		return invoke(token, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":%q,"arguments":{"resource":%q}}}`, name, id), origin, 200)
