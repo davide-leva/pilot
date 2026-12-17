@@ -31,6 +31,8 @@ import {
   catalogResources,
   comparison,
   editExpected,
+  planProvider,
+  confirmProvider,
   saveService,
 } from './api'
 import { Picker } from './Picker'
@@ -73,6 +75,7 @@ function Editor({
   save,
   children,
   disabled = false,
+  submitLabel = 'Salva',
 }) {
   const [error, fail] = useState(''),
     [busy, setBusy] = useState(false)
@@ -110,7 +113,7 @@ function Editor({
               Annulla
             </Button>
             <Button type="submit" disabled={busy || disabled}>
-              {busy ? 'Salvataggio…' : 'Salva'}
+              {busy ? 'Salvataggio…' : submitLabel}
             </Button>
           </footer>
         </form>
@@ -870,9 +873,28 @@ export function Reconciliation() {
     [busy, loading] = useState(true),
     [error, fail] = useState(''),
     [editing, edit] = useState(null)
+  const [plan, preview] = useState(null),
+    [notice, inform] = useState('')
+  async function prepare(row, revision) {
+    loading(true)
+    fail('')
+    inform('')
+    try {
+      const data = await planProvider(row.kind, row.desired.key, revision)
+      if (data.writes === 0) {
+        await refresh(true)
+        inform('Risorsa già allineata. Nessuna scrittura.')
+      } else preview(data)
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      loading(false)
+    }
+  }
   async function refresh(sync = false) {
     loading(true)
     fail('')
+    inform('')
     try {
       if (sync) {
         const checks = await Promise.allSettled(
@@ -898,8 +920,10 @@ export function Reconciliation() {
         <div>
           <h1>Riconciliazione</h1>
           <p>
-            Confronta l’inventario con le regole statiche e i servizi. Le
-            modifiche restano in Pilot.
+            Confronta l’inventario con le regole statiche e i servizi.{' '}
+            {lab
+              ? 'Ogni scrittura nel laboratorio richiede conferma.'
+              : 'Le modifiche restano in Pilot.'}
           </p>
         </div>
         <div className="actions">
@@ -918,6 +942,7 @@ export function Reconciliation() {
       </div>
       <div className="catalog-stack catalog comparison-list">
         {error && <Alert tone="danger">{error}</Alert>}
+        {notice && <Alert tone="success">{notice}</Alert>}
         {!busy && !error && !reports.length && (
           <section className="panel plan">
             <a className="host-link" href="#/providers">
@@ -973,6 +998,15 @@ export function Reconciliation() {
                     </div>
                     <div className="actions">
                       <Badge tone={tone}>{label}</Badge>
+                      {lab && row.status === 'changed' && (
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => prepare(row, p.revision)}
+                        >
+                          Anteprima
+                        </Button>
+                      )}
                       {editable && (
                         <Button
                           size="sm"
@@ -1007,6 +1041,37 @@ export function Reconciliation() {
           </section>
         ))}
       </div>
+      {plan && (
+        <Editor
+          title="Conferma modifica nel laboratorio"
+          submitLabel="Conferma e applica"
+          description={
+            providers[source(plan.comparison.kind)] +
+            ' · ' +
+            (plan.comparison.desired.domain || plan.comparison.desired.name) +
+            ' · 1 scrittura'
+          }
+          close={() => preview(null)}
+          save={async () => {
+            try {
+              await confirmProvider(plan.id)
+              await refresh()
+              inform('Modifica applicata e verificata.')
+            } catch (e) {
+              await refresh()
+              fail(e.message)
+            }
+          }}
+        >
+          {plan.comparison.changes.map((c) => (
+            <p className="catalog-url" key={c.field}>
+              <strong>{c.field}</strong> · {c.actual} → {c.expected}
+            </p>
+          ))}
+          {!!plan.certificate && <p>Certificato NPM #{plan.certificate}</p>}
+          <p>Scadenza del piano · {date(plan.expires_at)}</p>
+        </Editor>
+      )}
       {editing && (
         <Editor
           title="Modifica configurazione statica"
@@ -1022,6 +1087,7 @@ export function Reconciliation() {
               editing.desired,
               editing.revision,
               form.get('value'),
+              lab && editing.kind === 'routes' ? form.has('tls') : undefined,
             )
             await refresh()
           }}
@@ -1039,6 +1105,16 @@ export function Reconciliation() {
               defaultValue={editing.desired.upstream || editing.desired.value}
             />
           </FormField>
+          {lab && editing.kind === 'routes' && (
+            <label>
+              <input
+                name="tls"
+                type="checkbox"
+                defaultChecked={editing.desired.tls}
+              />{' '}
+              TLS con certificato locale
+            </label>
+          )}
         </Editor>
       )}
     </main>

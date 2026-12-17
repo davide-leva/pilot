@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. B09 collega il catalogo servizi e gli inventari dei provider. B10 è in corso. Il confronto degli inventari è disponibile e le modifiche restano locali.
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. B09 collega il catalogo servizi e gli inventari dei provider. B10 è in corso. Il confronto è disponibile e le scritture confermate sono abilitate nel solo laboratorio.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -148,6 +148,6 @@ Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali d
 ## B10 · Riconciliazione ed esposizione
 
 - [x] **B10.1** Confrontare gli inventari con le associazioni locali. Mostrare differenze, conflitti, oggetti mancanti e dati sconosciuti. Modificare localmente i valori statici A, AAAA, CNAME e le destinazioni proxy.
-- [ ] **B10.2** Pianificare e confermare la prima regola HTTPS con TLS, verificare nuovamente lo stato prima della scrittura e collaudare la convergenza senza scritture ripetute. Integrare le modifiche DNS e le verifiche di esito.
+- [x] **B10.2** Nel laboratorio, pianificare e confermare la prima regola HTTPS con TLS, verificare nuovamente lo stato prima della scrittura e collaudare la convergenza senza scritture ripetute. Integrare le modifiche DNS e le verifiche di esito.
 - [ ] **B10.3** Gestire percorsi e redirect di Studio preservando le altre regole, le direttive personalizzate e la query.
 - [ ] **B10.4** Verificare le capacità di binding, gli ascolti effettivi e le pubblicazioni Docker. Gestire stream TCP/UDP e collaudare Gitea senza alterare SSH amministrativo.

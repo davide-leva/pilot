@@ -52,6 +52,7 @@ func (a api) editStatic(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Kind, Key, Revision, Value string
 		Previous                   json.RawMessage
+		TLS                        *bool
 	}
 	if !bodyJSON(w, r, &in) || len(in.Previous) == 0 || in.Key == "" || (in.Kind != "routes" && in.Kind != "records") {
 		fail(w, 400, "Risorsa non valida")
@@ -90,6 +91,9 @@ func (a api) editStatic(w http.ResponseWriter, r *http.Request) {
 	value := strings.TrimSpace(in.Value)
 	switch {
 	case in.Kind == "routes":
+		if in.TLS != nil && catalog.Lab {
+			desired.TLS = *in.TLS
+		}
 		desired.Upstream = catalog.ProxyOrigin(value)
 		value = desired.Upstream
 	case desired.RecordType == "CNAME":

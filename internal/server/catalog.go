@@ -80,6 +80,10 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault) {
 		}))
 	}
 	r.Get("/reconcile", admin(a.reconcile))
+	if catalog.Lab {
+		r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
+		r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))
+	}
 	r.Put("/reconcile/static", admin(a.editStatic))
 	r.Post("/services", admin(a.service))
 	r.Put("/services/{id}", admin(a.service))

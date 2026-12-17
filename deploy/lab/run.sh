@@ -18,6 +18,9 @@ fi
 compose build server cloudflare
 compose stop gateway
 compose up -d --wait --no-build server npm cloudflare
-compose run --rm --no-deps setup
+# Only the disposable setup container receives this ephemeral self-signed pair.
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=studio.pilot.test \
+  -addext subjectAltName=DNS:studio.pilot.test -keyout /dev/stdout -out /dev/stdout 2>/dev/null |
+  compose run -T --rm --no-deps setup
 compose up -d --wait --no-deps gateway
 echo 'Pilot pronto · http://127.0.0.1:8190/#/providers · admin · LAB_ADMIN in deploy/lab/.env'

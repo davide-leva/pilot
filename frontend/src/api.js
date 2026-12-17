@@ -569,11 +569,17 @@ export const saveService = (id, values) =>
     : createService(values)
 
 export const comparison = () => request('reconcile')
-export const editExpected = (kind, previous, revision, value) =>
+export const editExpected = (kind, previous, revision, value, tls) =>
   request('reconcile/static', 'PUT', {
+    tls,
     kind,
     previous,
     key: previous.key,
     revision,
     value,
   })
+
+export const planProvider = (kind, key, revision) =>
+  request('reconcile/plan', 'POST', { kind, key, revision })
+export const confirmProvider = (id) =>
+  request('reconcile/confirm', 'POST', { id })

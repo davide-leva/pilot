@@ -3,6 +3,7 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,9 +44,23 @@ type Adapter struct {
 }
 
 func (a Adapter) get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, "GET", a.Endpoint+path, nil)
+	return a.request(ctx, "GET", path, nil, out)
+}
+func (a Adapter) request(ctx context.Context, method, path string, payload any, out any) error {
+	var body io.Reader
+	if payload != nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return ErrProvider
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.Endpoint+path, body)
 	if err != nil || a.Token == "" {
 		return ErrProvider
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+a.Token)
 	client := http.Client{Timeout: 10 * time.Second}

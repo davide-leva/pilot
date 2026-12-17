@@ -156,4 +156,12 @@ Il server compilato con il tag `pilotlab` usa l’API Cloudflare simulata da [Lo
 
 In **Risorse → Riconciliazione** premere **Verifica inventari** per rileggere i provider. Il confronto include solo risorse statiche o associate a un servizio. Per iniziare nel laboratorio, aprire **Record DNS**, scegliere `studio.pilot.test` e impostare la gestione **Statica**. Tornare in **Riconciliazione**, premere **Modifica** e salvare `192.0.2.33`. Il valore osservato rimane `192.0.2.10`. Per annullare la differenza, reinserire il valore osservato.
 
-I proxy gestiti ereditano dal servizio destinazione, TLS e WebSocket. Per i certificati viene verificata la presenza dell’associazione nell’inventario. I record DNS gestiti conservano come riferimento i dati della prima associazione. Le modifiche sono locali e non generano scritture sui provider.
+I proxy gestiti ereditano dal servizio destinazione, TLS e WebSocket. Per i certificati viene verificata la presenza dell’associazione nell’inventario. I record DNS gestiti conservano come riferimento i dati della prima associazione. Il salvataggio aggiorna solo il valore atteso in Pilot. La versione ordinaria mantiene i provider in sola lettura.
+
+### Applicare una modifica nel laboratorio
+
+Con `make lab` il setup genera un certificato autofirmato per `studio.pilot.test` e lo carica in NPM se manca o è scaduto. Il certificato resta nel laboratorio. Per provare HTTPS, impostare il proxy di Studio come **Statico**, aprire **Risorse → Riconciliazione**, premere **Modifica**, selezionare **TLS con certificato locale** e salvare. Per DNS si può usare l’esempio precedente.
+
+Premere **Anteprima** per rileggere il provider. Controllare le differenze e premere **Conferma e applica** entro cinque minuti. Ogni piano riguarda una sola risorsa esistente e può essere confermato una sola volta. Un’altra verifica dell’inventario invalida il piano. I proxy con più domini o direttive avanzate e i cambiamenti DNS diversi dal valore A, AAAA o CNAME sono esclusi da questo flusso.
+
+Pilot rilegge l’inventario dopo la scrittura. Per i proxy verifica anche Nginx e invia una richiesta HEAD interna alla radice del dominio, senza seguire redirect. Per HTTPS controlla il nome e il certificato. Una risposta 4xx indica che il proxy risponde, senza attestare la salute dell’applicazione. In caso di errore del controllo proxy Pilot tenta di ripristinare i campi modificati se conservano i valori appena scritti. Se l’esito rimane incerto, controllare il pannello del provider prima di riprovare.

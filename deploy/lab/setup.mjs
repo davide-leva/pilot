@@ -61,6 +61,25 @@ const { token } = await ready(() => client(npm)('/api/tokens', {
 }))
 assert(token)
 const proxy = client(npm, token)
+const certsPath = '/api/nginx/certificates'
+const certName = 'Pilot Lab · studio.pilot.test'
+const pem = await new Response(process.stdin).text()
+let cert = (await proxy(certsPath)).find(c => c.nice_name === certName && c.provider === 'other')
+if (!cert?.domain_names.includes('studio.pilot.test') || Date.parse(cert.expires_on) <= Date.now()) {
+  const form = new FormData()
+  for (const [field, label] of [['certificate_key', 'PRIVATE KEY'], ['certificate', 'CERTIFICATE']]) {
+    const part = pem.match(new RegExp('-----BEGIN ' + label + '-----[^-]+-----END ' + label + '-----'))
+    assert(part, 'Certificato di prova non disponibile')
+    form.append(field, new Blob([part[0] + '\n']), field + '.pem')
+  }
+  cert ??= await proxy(certsPath, {provider:'other', nice_name:certName})
+  const result = await fetch(npm + certsPath + '/' + cert.id + '/upload', {
+    method:'POST', headers:{ Authorization:'Bearer ' + token }, body:form,
+    redirect:'error', signal:AbortSignal.timeout(15000),
+  })
+  if (!result.ok) throw Error('Caricamento certificato NPM fallito HTTP ' + result.status)
+  await result.body.cancel()
+}
 const hosts = '/api/nginx/proxy-hosts'
 if (!(await proxy(hosts)).some(h => h.domain_names.includes('studio.pilot.test'))) {
   await proxy(hosts, {
