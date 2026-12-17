@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"pilot/internal/agents"
 	"pilot/internal/operations"
 	"pilot/internal/secrets"
@@ -44,6 +45,10 @@ type api struct {
 
 func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, vault *secrets.Vault) http.Handler {
 	a := api{db, make(chan struct{}, 2)}
+	o := observer{api: a}
+	if hub != nil {
+		o.archive = hub.LogsBroker
+	}
 	r := chi.NewRouter()
 	r.Route("/api", func(r chi.Router) {
 		r.Use(func(next http.Handler) http.Handler {
@@ -64,6 +69,9 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 		})
 		r.Post("/login", a.login)
 		a.inventory(r)
+		if os.Getenv("PILOT_AI_ENABLED") == "1" {
+			o.chatRoutes(r)
+		}
 		if vault != nil {
 			a.secretRoutes(r, vault)
 			a.catalogRoutes(r, vault, engine)

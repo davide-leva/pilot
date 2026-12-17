@@ -1,0 +1,245 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+)
+
+type chatTurn struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+type source struct {
+	Tool    string    `json:"tool"`
+	Link    string    `json:"link"`
+	At      time.Time `json:"at"`
+	Stale   bool      `json:"stale"`
+	Partial bool      `json:"partial"`
+	Missing bool      `json:"missing"`
+}
+type chatReply struct {
+	Conversation string   `json:"conversation_id"`
+	Answer       string   `json:"answer"`
+	Sources      []source `json:"sources"`
+	Model        string   `json:"model"`
+}
+
+func (r *chatReply) cite(obs observation) {
+	s := source{Tool: obs.Tool, Link: obs.Link, At: obs.Read, Partial: obs.Partial, Missing: len(obs.Items) == 0}
+	for _, item := range obs.Items {
+		if item["stale"] == true {
+			s.Stale = true
+		}
+		if stamp, ok := item["observed_at"].(string); ok {
+			if t, e := time.Parse(time.RFC3339Nano, stamp); e == nil && t.Before(s.At) {
+				s.At = t
+			}
+		}
+	}
+	r.Sources = append(r.Sources, s)
+}
+
+var sensitiveInput = regexp.MustCompile(`(?i)(password|passphrase|authorization|api[_ -]?key|token|secret|chiave privata)\s*[:=]\s*\S|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|://[^/\s]+:[^/\s]+@|\bsk-[a-zA-Z0-9_-]{16,}`)
+
+func numberEnv(name string, fallback, max int) int {
+	n, e := strconv.Atoi(os.Getenv(name))
+	if e != nil || n < 1 || n > max {
+		return fallback
+	}
+	return n
+}
+func (o observer) chatRoutes(r chi.Router) {
+	slots := make(chan struct{}, 4)
+	protect := func(fn func(http.ResponseWriter, *http.Request, principal)) http.HandlerFunc {
+		return o.authorized(func(w http.ResponseWriter, r *http.Request) {
+			user := r.Context().Value(userKey{}).(int64)
+			var admin bool
+			if o.db.QueryRowContext(r.Context(), "SELECT username='admin' FROM users WHERE id=$1", user).Scan(&admin) != nil || !admin {
+				fail(w, 403, "Accesso riservato all’amministratore.")
+				return
+			}
+			fn(w, r, principal{user: user, client: "chat", allow: adminGrants(), model: "guided"})
+		})
+	}
+	r.Get("/assistant/conversations", protect(func(w http.ResponseWriter, r *http.Request, p principal) {
+		var data []byte
+		err := o.db.QueryRowContext(r.Context(), `SELECT coalesce(json_agg(c),'[]') FROM (SELECT id,title,updated_at FROM conversations WHERE owner_id=$1 AND updated_at>now()-$2::int*interval '1 day' ORDER BY updated_at DESC LIMIT 50)c`, p.user, retention()).Scan(&data)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		w.Write(data)
+	}))
+	r.Get("/assistant/conversations/{id}", protect(func(w http.ResponseWriter, r *http.Request, p principal) {
+		var data []byte
+		err := o.db.QueryRowContext(r.Context(), `SELECT (SELECT coalesce(json_agg(t ORDER BY t.id),'[]') FROM (SELECT id,question,answer,model,sources,created_at FROM assistant_turns WHERE conversation_id=c.id ORDER BY id DESC LIMIT 40)t) FROM conversations c WHERE c.id::text=$1 AND c.owner_id=$2 AND c.updated_at>now()-$3::int*interval '1 day'`, chi.URLParam(r, "id"), p.user, retention()).Scan(&data)
+		if err != nil {
+			fail(w, 404, "Conversazione non disponibile.")
+			return
+		}
+		w.Write(data)
+	}))
+	r.Post("/assistant/messages", protect(func(w http.ResponseWriter, r *http.Request, p principal) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			fail(w, 429, "Assistente occupato. Riprova tra poco.")
+			return
+		}
+		o.message(w, r, p)
+	}))
+}
+func retention() int { return numberEnv("PILOT_AI_RETENTION_DAYS", 30, 3650) }
+func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
+	var in struct {
+		Message      string
+		Conversation string `json:"conversation_id"`
+		History      json.RawMessage
+	}
+	if !bodyJSON(w, r, &in) || strings.TrimSpace(in.Message) == "" || len(in.Message) > 4000 || sensitiveInput.MatchString(in.Message) {
+		fail(w, 400, "Scrivi una domanda breve senza credenziali.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(numberEnv("PILOT_AI_TIMEOUT_SECONDS", 40, 55))*time.Second)
+	defer cancel()
+	tx, err := o.db.BeginTx(ctx, nil)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	defer tx.Rollback()
+	if in.Conversation == "" {
+		title := []rune(strings.TrimSpace(in.Message))
+		err = tx.QueryRowContext(ctx, "INSERT INTO conversations(owner_id,title) VALUES($1,$2) RETURNING id", p.user, string(title[:min(len(title), 80)])).Scan(&p.conversation)
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT id FROM conversations WHERE id::text=$1 AND owner_id=$2 AND updated_at>now()-$3::int*interval '1 day' FOR UPDATE NOWAIT", in.Conversation, p.user, retention()).Scan(&p.conversation)
+	}
+	if err != nil {
+		fail(w, 409, "Conversazione inesistente o già in uso.")
+		return
+	}
+	var raw []byte
+	var history []chatTurn
+	if tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(t ORDER BY t.id),'[]') FROM (SELECT id,question,answer FROM assistant_turns WHERE conversation_id=$1 ORDER BY id DESC LIMIT 3)t`, p.conversation).Scan(&raw) != nil || json.Unmarshal(raw, &history) != nil {
+		unavailable(w)
+		return
+	}
+	reply, err := o.respond(ctx, p, in.Message, history)
+	if err != nil {
+		fail(w, 503, err.Error())
+		return
+	}
+	if reply.Answer == "" || sensitiveInput.MatchString(reply.Answer) {
+		fail(w, 422, "La risposta non può essere mostrata in sicurezza.")
+		return
+	}
+	reply.Conversation = p.conversation
+	refs, _ := json.Marshal(reply.Sources)
+	_, err = tx.ExecContext(ctx, "INSERT INTO assistant_turns(conversation_id,question,answer,model,sources) VALUES($1,$2,$3,$4,$5)", p.conversation, in.Message, reply.Answer, reply.Model, refs)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, "UPDATE conversations SET updated_at=clock_timestamp() WHERE id=$1", p.conversation)
+	}
+	if err != nil || tx.Commit() != nil {
+		unavailable(w)
+		return
+	}
+	json.NewEncoder(w).Encode(reply)
+}
+func (o observer) respond(ctx context.Context, p principal, q string, history []chatTurn) (chatReply, error) {
+	r := chatReply{Model: "guided", Sources: []source{}}
+	text := strings.ToLower(q)
+	name := "host_status"
+	for _, rule := range [][]string{{"project_status", "deploy", "release", "build", "progett", "studio"}, {"certificate_status", "certificat", "tls"}, {"docker_status", "docker", "container", "aggiornament"}, {"network_status", "rete", "interfac", "porte"}, {"dns_status", "dns"}, {"proxy_status", "proxy"}, {"service_diagnose", "servizi", "offline", "raggiungib"}, {"operation_status", "job", "operazion"}} {
+		found := false
+		for _, word := range rule[1:] {
+			if strings.Contains(text, word) {
+				name = rule[0]
+				found = true
+				break
+			}
+		}
+		if found {
+			break
+		}
+	}
+	obs, err := o.read(ctx, p, name, json.RawMessage(`{"resource":""}`))
+	if err != nil {
+		return r, err
+	}
+	r.cite(obs)
+	var lines []string
+	for _, item := range obs.Items {
+		label := fmt.Sprint(item["resource"])
+		if item["name"] != nil {
+			label = fmt.Sprint(item["name"])
+		}
+		var detail string
+		switch name {
+		case "host_status":
+			detail = "offline"
+			if item["online"] == true {
+				detail = "online"
+			}
+		case "network_status":
+			detail = fmt.Sprintf("%v · %v", item["address"], item["interfaces"])
+		case "project_status":
+			detail = "Nessuna release sana registrata"
+			if last, ok := item["healthy"].(map[string]any); ok {
+				detail = fmt.Sprintf("ultima release sana #%v · %v", last["run"], last["at"])
+			}
+			if item["deployment"] != nil {
+				detail += fmt.Sprintf(" · ultimo deploy %v", item["deployment"])
+			}
+		case "docker_status":
+			detail = fmt.Sprintf("%v · %v", item["container"], item["state"])
+			if item["update_available"] == true && item["update_stale"] != true {
+				detail += " · aggiornamento segnalato"
+			}
+		case "certificate_status":
+			detail = fmt.Sprintf("scadenza %v", item["expires_at"])
+		case "operation_status":
+			detail = fmt.Sprintf("%v · %v", item["action"], item["state"])
+		case "service_diagnose":
+			detail = fmt.Sprint(item["status"])
+		default:
+			detail = "confronto non disponibile"
+			if item["aligned"] == true {
+				detail = "configurazione allineata"
+			} else if item["aligned"] == false {
+				detail = "configurazione diversa da quella prevista"
+			}
+		}
+		if item["stale"] == true {
+			detail += " · dato non aggiornato"
+		}
+		lines = append(lines, label+" · "+detail)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "Non ho trovato dati disponibili per questa verifica.")
+	}
+	r.Answer = strings.Join(lines, "\n")
+	return r, nil
+}
+func PurgeChats(ctx context.Context, db *sql.DB) {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		db.ExecContext(ctx, "DELETE FROM conversations WHERE updated_at<now()-$1::int*interval '1 day'", retention())
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}

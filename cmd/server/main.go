@@ -49,6 +49,7 @@ func main() {
 		log.Fatal(err)
 	}
 	go monitor.Run(context.Background(), db, vault)
+	go server.PurgeChats(context.Background(), db)
 	web, err := fs.Sub(pilot.Assets, pilot.WebRoot)
 	if err != nil {
 		log.Fatal(err)
