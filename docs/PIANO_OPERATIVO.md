@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. B09 collega il catalogo servizi e gli inventari dei provider. B10 è collaudato sui provider del laboratorio. Le scritture confermate restano limitate a questo ambiente. B11 aggiunge monitoraggio e notifiche persistenti. B12 verifica i push, gli esiti di Gitea Actions e le release OCI. Il deploy resta in B13.
+Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. B09 collega il catalogo servizi e gli inventari dei provider. B10 è collaudato sui provider del laboratorio. Le scritture confermate restano limitate a questo ambiente. B11 aggiunge monitoraggio e notifiche persistenti. B12 verifica i push, gli esiti di Gitea Actions e le release OCI. B13 aggiunge il deploy tramite agent e il ripristino della release sana.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -101,7 +101,7 @@ Per ogni blocco successivo, eseguire le prove di accettazione, la suite di test 
 - [x] Verificare che la rotazione mantenga le associazioni e invalidi la versione precedente. Rifiutare modifiche concorrenti ed eliminazione di secret ancora associati.
 - [x] Collaudare dal browser creazione, associazione, rotazione, scollegamento ed eliminazione. Controllare risposte, audit, log e piani con valori di prova.
 
-Il prossimo deploy dovrà risolvere i riferimenti approvati solo durante l’esecuzione, nel rispetto delle autorizzazioni del progetto B12 e del piano B13.
+Il deploy risolve i riferimenti approvati solo durante l’esecuzione, nel rispetto delle autorizzazioni del progetto B12 e del piano B13.
 
 ## B06 · Docker e reti condivise
 
@@ -164,3 +164,12 @@ Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali d
 - [x] **B12.1** Nel lab mostrare Studio in Deployment → Progetti. Verificare identità, firma, deduplica e lettura dei due file allo SHA ricevuto. Confrontare le dichiarazioni con i permessi di Pilot e segnalare i riferimenti mancanti.
 - [x] **B12.2** Verificare la disponibilità di `workflow_run` completo sul connettore, gestire successo e fallimento e verificare la provenienza del digest per il commit. Deduplicare le release e collaudare un avanzamento di ramo durante la build.
 - [x] **B12.3** Estendere la configurazione dei repository e dei permessi fuori dal lab, validare le risorse e il Compose risolto e presentare l’anteprima della release verificata.
+
+
+## B13 · Deploy
+
+- [x] **B13.1** Piano con conferma a scadenza, controllo delle dipendenze e rilascio vincolato a SHA e digest.
+- [x] **B13.2** Compose eseguito dall’agent su Docker dedicato, con secret verificati e consegnati tramite mTLS.
+- [x] **B13.3** Verifica delle risorse gestite nel lab, controllo HTTPS e monitoraggio periodico.
+- [x] **B13.4** Storico, notifica sul pannello e ripristino verificato. Collaudati HTTP 503 e blocco per migrazione irreversibile.
+- [x] **B13.5** Avvio da workflow verificato, esclusione delle operazioni concorrenti sul nodo e scarto delle build automatiche superate.

@@ -69,3 +69,17 @@ test('Injection pins a verified release and changes after secret rotation', () =
   ])
     assert.equal(injectionPlan(p, { ...build, ...change }), null)
 })
+
+test('A published port requires a valid internal port', () => {
+  const values = {
+    name: 'studio',
+    repo: 'https://git.example.test/org/studio',
+    repo_id: '2',
+    variables: '',
+    port: '9000',
+    publish: '19000',
+  }
+  assert.equal(projectInput(values).publish, 19000)
+  for (const port of ['', 0, 65536, 'abc'])
+    assert.throws(() => projectInput({ ...values, port }))
+})

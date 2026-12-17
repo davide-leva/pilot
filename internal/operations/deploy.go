@@ -27,6 +27,20 @@ func (w *deploymentWorker) Work(ctx context.Context, j *river.Job[Deployment]) e
 	return w.engine.Deploy(ctx, j.Args.ID)
 }
 func (e *Engine) QueueDeployment(ctx context.Context, tx *sql.Tx, id string) error {
+	var host int64
+	if err := tx.QueryRowContext(ctx, "SELECT host_id FROM deployments WHERE id=$1 AND state='planned' FOR UPDATE", id).Scan(&host); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", host); err != nil {
+		return err
+	}
+	var busy bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM operations WHERE host_id=$1 AND state IN ('queued','running','retrying','verified')) OR EXISTS(SELECT FROM deployments WHERE host_id=$1 AND state IN ('queued','running'))`, host).Scan(&busy); err != nil {
+		return err
+	}
+	if busy {
+		return ErrBusy
+	}
 	result, err := e.client.InsertTx(ctx, tx, Deployment{id}, &river.InsertOpts{MaxAttempts: 3})
 	if err != nil {
 		return err

@@ -248,7 +248,7 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 		return p, err
 	}
 	var busy bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM operations WHERE host_id=$1 AND state IN ('queued','running','retrying','verified'))`, host).Scan(&busy); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM operations WHERE host_id=$1 AND state IN ('queued','running','retrying','verified')) OR EXISTS(SELECT 1 FROM deployments WHERE host_id=$1 AND state IN ('queued','running'))`, host).Scan(&busy); err != nil {
 		return p, err
 	}
 	if busy {

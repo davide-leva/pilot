@@ -122,6 +122,8 @@ func (e *Engine) finish(ctx context.Context, id string) error {
 }
 func (e *Engine) reconcile(ctx context.Context) {
 	for _, query := range []string{
+		`DELETE FROM deployments WHERE state='planned' AND created_at<now()-interval '5 minutes'`,
+		`UPDATE deployments d SET state='manual',finished_at=now(),message='Job interrotto. Verifica lo stato dello stack.' FROM river_job j WHERE j.id=d.job_id AND j.state IN ('discarded','cancelled','completed') AND d.state IN ('running','queued')`,
 		`UPDATE operations SET state='expired',message='Piano scaduto' WHERE state='planned' AND expires_at<=now()`,
 		`UPDATE operations SET state='completed',progress=100,message='Verifica recuperata' WHERE state='verified' AND verified_at IS NOT NULL`,
 		`UPDATE operations o SET state='failed',message='Tentativi esauriti o job interrotto' FROM river_job j WHERE j.id=o.job_id AND j.state IN ('discarded','cancelled','completed') AND o.state IN ('running','queued','retrying')`,

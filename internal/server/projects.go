@@ -98,8 +98,8 @@ func (a api) recordBuild(ctx context.Context, c projects.Connector, e projects.E
 	if err != nil {
 		return "", err
 	}
-	_, err = a.db.ExecContext(ctx, `INSERT INTO project_builds(project,origin,repo_id,run_id,attempt,sha,policy,status,digest,issue,irreversible)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`, append(args, e.Run.SHA, policy, result.Status, result.Digest, result.Issue, result.Irreversible)...)
+	_, err = a.db.ExecContext(ctx, `INSERT INTO project_builds(project,origin,repo_id,run_id,attempt,sha,policy,status,digest,issue,irreversible,auto_scope,auto_revision)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,(SELECT revision FROM project_settings WHERE scope=$12 AND allowed AND automatic AND $8='verified')) ON CONFLICT DO NOTHING`, append(args, e.Run.SHA, policy, result.Status, result.Digest, result.Issue, result.Irreversible, scopeOf(c))...)
 	if err != nil {
 		return "", err
 	}

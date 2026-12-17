@@ -126,7 +126,7 @@ Una pubblicazione da sola non identifica il processo in ascolto. Usare un’asso
 
 **Decisione P3.** Gitea Actions eseguirà i test, costruirà le immagini e le pubblicherà nel registry. Pilot gestirà il deploy tramite gli agent e la riconciliazione delle risorse tramite i provider. La configurazione seguirà il codice applicativo nella cartella `.pilot/` di ogni repository. La demo locale di **Deployment → Progetti** simula il completamento di Gitea Actions e genera commit e digest di prova. I file mostrati in **Manifest** sono anteprime generate dai dati locali. Le vecchie revisioni manuali rimangono nella cronologia del progetto e non autorizzano un deploy.
 
-Nella scheda **Secrets** del progetto, ogni variabile richiesta è associata a un riferimento e a una versione. Si può creare un valore del progetto o collegare esplicitamente un secret di stack o servizio. La rotazione modifica il piano anche a parità di commit. Se manca un riferimento richiesto, il deploy resta sospeso. La simulazione usa solo i metadati dei secret. Il server dovrà verificare le autorizzazioni e risolvere i valori al momento dell’esecuzione.
+Nella scheda **Secrets** del progetto, ogni variabile richiesta è associata a un riferimento e a una versione. Si può creare un valore del progetto o collegare esplicitamente un secret di stack o servizio. La rotazione modifica il piano anche a parità di commit. Se manca un riferimento richiesto, il deploy resta sospeso. La simulazione usa solo i metadati dei secret. Il server verifica le autorizzazioni e risolve i valori al momento dell’esecuzione.
 
 Il primo connettore sarà interno a Pilot e userà i [webhook di Gitea](https://docs.gitea.com/usage/repository/webhooks/) e le sue API. Non richiederà un plugin installato su Gitea. Prima di attivarlo verificheremo gli eventi disponibili sulla versione in uso. Il connettore tradurrà gli eventi del provider in eventi Pilot, così altri sistemi CI potranno usare lo stesso flusso di deploy.
 
@@ -467,7 +467,7 @@ Il laboratorio usa Gitea 1.25.5 con [workflow_run](https://github.com/go-gitea/g
 
 Pilot verifica HMAC sul corpo originale, ID e nome del repository, percorso del workflow, evento push, ramo, stato e conclusione. Confronta nuovamente questi dati con le API Gitea. Per una build riuscita legge i file allo SHA verificato e cerca l’unico artefatto v4 `pilot-release` associato a quella esecuzione. Lo ZIP contiene il solo file `release.json` con `run_id` numerico, `sha`, `image` senza tag e `digest` SHA-256. Pilot richiede il manifest per digest, calcola l’hash dei byte del manifest e della configurazione e verifica l’etichetta OCI `org.opencontainers.image.revision`. Il registro deve servire direttamente questi documenti. Gli indici multiarch restano esclusi.
 
-La chiave univoca comprende progetto, origine, ID repository, esecuzione e tentativo. Solo una riga verificata conserva un digest. Una consegna duplicata restituisce l’esito registrato. Una build fallita o una verifica bloccata resta nello storico e richiede una nuova esecuzione per produrre una release. La selezione del digest per il deploy spetta a B13.
+La chiave univoca comprende progetto, origine, ID repository, esecuzione e tentativo. Solo una riga verificata conserva un digest. Una consegna duplicata restituisce l’esito registrato. Una build fallita o una verifica bloccata resta nello storico e richiede una nuova esecuzione per produrre una release. Il piano di deploy usa il digest della build selezionata.
 
 ### B12.3 · Permessi e anteprima
 
@@ -482,7 +482,7 @@ Opzioni esplicite della policy v1, disattivate quando assenti:
 - `monitor: true` richiede `resources.monitoring: monitoring.yml`. Il file indica `url: https://<dominio>/api/health` e `interval: 60s`.
 - `healthcheck: true` richiede in `deploy.healthcheck` lo stesso URL, `timeout: 60s` e `retries: 5`. Con `rollback: true` occorre anche `deploy.rollback: {enabled: true, on_failure: true}`.
 
-Le verifiche di B12 sono di sola lettura. B13 dovrà ripetere i controlli al momento della conferma e prima dell’esecuzione sull’agent.
+Le verifiche di B12 sono di sola lettura. B13 ripete i controlli al momento della conferma e prima dell’esecuzione sull’agent.
 
 ### Gestione dei progetti e preparazione delle variabili
 
@@ -490,4 +490,13 @@ L’indice, la navigazione e le schede dei file sono condivisi con la demo. Il s
 
 Per un progetto creato nel pannello i riferimenti diretti sono limitati al suo ambito. Un collegamento esterno richiede un’associazione esplicita allo stack o servizio e un host univoco. Se l’associazione scompare il riferimento resta bloccato fino alla scelta di un nuovo collegamento. Il server verifica nuovamente tutti i riferimenti nel vault con una transazione a lettura ripetibile. L’identità, la versione e la revisione del piano devono corrispondere. Il controllo impedisce anche di riutilizzare un piano dopo aver eliminato e ricreato la stessa chiave.
 
-`POST /api/projects/{nome}/injection` è una verifica amministrativa. Il server controlla esecuzione, tentativo, SHA, digest e policy, ricostruisce le associazioni e prepara i valori soltanto durante la verifica. La risposta contiene esito e numero delle variabili. I buffer vengono azzerati al termine. Il deploy B13 dovrà ripetere questi controlli al momento dell’esecuzione prima di consegnare l’ambiente all’agent.
+`POST /api/projects/{nome}/injection` è una verifica amministrativa. Il server controlla esecuzione, tentativo, SHA, digest e policy, ricostruisce le associazioni e prepara i valori soltanto durante la verifica. La risposta contiene esito e numero delle variabili. I buffer vengono azzerati al termine. Il deploy B13 ripete questi controlli al momento dell’esecuzione prima di consegnare l’ambiente all’agent.
+
+
+### B13 · Esecuzione della release
+
+La conferma amministrativa di `POST /api/projects/{nome}/deploy` usa l’ID di un piano preparato con `release`. Una nuova verifica confronta agent, immagine osservata, policy, permessi, versioni e piano dei provider. Il server accoda in River il solo identificativo del deploy nella stessa transazione che lo rende eseguibile. L’autorizzazione automatica viene acquisita alla prima registrazione della build verificata. Una riconsegna del webhook conserva la decisione iniziale. Il pianificatore seleziona le build in attesa con `FOR UPDATE SKIP LOCKED` e confronta esecuzione e tentativo nello stesso repository e nella stessa policy.
+
+Il lock transazionale per host è condiviso con le operazioni Docker. Un indice univoco impedisce due deploy attivi sul nodo. L’agent annuncia `compose.deploy.v1`, riceve un comando tipizzato a scadenza e ricostruisce un documento Compose per un solo servizio. I valori passano nello standard input del client Docker. Il job, gli eventi e lo storico conservano solo metadati. Un esito incerto richiede verifica manuale.
+
+I provider seguono i limiti di B10. Nel lab Pilot rilegge DNS, certificato e proxy prima di applicare le differenze approvate, verifica HTTPS con il certificato del dominio e registra il monitoraggio. In caso di errore il ritorno alla release sana richiede la stessa destinazione, autorizzazioni valide e secret ancora disponibili. Il ripristino dei campi dei provider procede in ordine inverso e verifica che conservino ancora i valori scritti dal deploy. La dichiarazione `deploy.irreversible: true` esclude il ripristino automatico.

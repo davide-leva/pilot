@@ -228,7 +228,8 @@ function Add({ created, cancel }) {
             'URL di verifica facoltativo',
             'https://studio.example.org/api/health',
           ],
-          ['port', 'Porta interna del proxy', '8080'],
+          ['port', 'Porta interna del servizio', '8080'],
+          ['publish', 'Porta pubblicata sull’host', '18080'],
           [
             'variables',
             'Secret richiesti · solo nomi',
@@ -239,7 +240,9 @@ function Add({ created, cancel }) {
             {label}
             <input
               className="avel-input"
-              required={!['health', 'port', 'variables'].includes(name)}
+              required={
+                !['health', 'port', 'publish', 'variables'].includes(name)
+              }
               name={name}
               defaultValue={initial}
               placeholder={placeholder}
@@ -573,7 +576,13 @@ function Detail({ p, section, reload }) {
                       await reload()
                     }}
                   >
-                    <div style={{ overflowWrap: 'anywhere' }}>
+                    <div
+                      style={{
+                        maxHeight: '55vh',
+                        overflowY: 'auto',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
                       <p>
                         Build #{review.plan.run_id} · {review.plan.sha}
                       </p>
@@ -693,6 +702,11 @@ function Detail({ p, section, reload }) {
                 {d.automatic ? 'Automatico' : 'Manuale'} ·{' '}
                 {date(d.confirmed_at)}
               </summary>
+              {d.events?.map((event, i) => (
+                <p key={i}>
+                  {date(event.at)} · {event.message}
+                </p>
+              ))}
               <p>
                 {d.message}{' '}
                 {d.restored && 'Release ripristinata #' + d.restored}
@@ -883,7 +897,7 @@ function Settings({ p, save, busy }) {
         [
           'automatic',
           'Deploy automatico dopo una build verificata',
-          !s.allowed,
+          !s.allowed || (!!policy.Domain && !s.resources),
         ],
       ].map(([key, title, disabled]) => (
         <label key={key} className="mg-toggle">
@@ -895,7 +909,8 @@ function Settings({ p, save, busy }) {
               set({
                 ...s,
                 [key]: e.target.checked,
-                ...(key === 'allowed' && !e.target.checked
+                ...((key === 'allowed' || key === 'resources') &&
+                !e.target.checked
                   ? { automatic: false }
                   : {}),
               })
@@ -905,8 +920,9 @@ function Settings({ p, save, busy }) {
         </label>
       ))}
       <p>
-        Salvare queste autorizzazioni non avvia un deploy. L’esecuzione tramite
-        agent non è ancora attiva.
+        Il deploy automatico si applica alle prossime build verificate. Se
+        arrivano più release mentre l’host è occupato, Pilot distribuisce la più
+        recente.
       </p>
       <p>
         Immagine · <code>{policy.Image}</code>

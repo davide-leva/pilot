@@ -24,6 +24,7 @@ func ConfigureDeployments(db *sql.DB, e *operations.Engine, h *agents.Hub, v *se
 	x := executor{api{db: db}, h, v}
 	e.Deploy = x.execute
 	go x.checkServices(context.Background())
+	go x.automatic(context.Background(), e)
 }
 func (x executor) apply(ctx context.Context, id string, c projects.Connector, p releasePlan) error {
 	return x.withReleaseEnvironment(ctx, x.vault, c, p.injectionPlan, func(env [][]byte) error {
@@ -32,10 +33,15 @@ func (x executor) apply(ctx context.Context, id string, c projects.Connector, p 
 		return x.hub.Deploy(ctx, p.Agent, &pb.DeployCommand{Id: id, Stack: c.Stack, Service: c.Service, Image: p.Target, Port: int32(c.Port), Publish: int32(c.Publish), Environment: env, Expires: time.Now().Add(90 * time.Second).Unix()})
 	})
 }
+func (x executor) progress(ctx context.Context, id, message string) error {
+	_, err := x.db.ExecContext(ctx, `UPDATE deployments SET message=$2,events=events||jsonb_build_array(jsonb_build_object('at',now(),'message',$2::text)) WHERE id=$1 AND state='running'`, id, message)
+	return err
+}
 func (x executor) execute(ctx context.Context, id string) error {
 	var name string
+	var automatic bool
 	var data []byte
-	err := x.db.QueryRowContext(ctx, `UPDATE deployments SET state='running',message='Verifica della destinazione' WHERE id=$1 AND state='queued' RETURNING project,plan`, id).Scan(&name, &data)
+	err := x.db.QueryRowContext(ctx, `UPDATE deployments SET state='running',message='Verifica della destinazione' WHERE id=$1 AND state='queued' RETURNING project,plan,owner_id IS NULL`, id).Scan(&name, &data, &automatic)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err = x.db.ExecContext(ctx, "UPDATE deployments SET state='manual',finished_at=now(),message='Esecuzione interrotta. Verifica lo stack prima di riprovare.' WHERE id=$1 AND state='running'", id)
 		return err
@@ -46,9 +52,24 @@ func (x executor) execute(ctx context.Context, id string) error {
 	state, message := "blocked", stalePlan.Error()
 	var p releasePlan
 	if c, err := x.project(ctx, name); err == nil && json.Unmarshal(data, &p) == nil {
+		if automatic {
+			newer, err := x.newer(ctx, c, p.injectionPlan)
+			if err != nil {
+				return x.finish(ctx, id, name, "blocked", stalePlan.Error())
+			}
+			if newer {
+				return x.finish(ctx, id, name, "superseded", superseded)
+			}
+		}
 		if fresh, err := x.review(ctx, c, p.injectionPlan); err == nil && reflect.DeepEqual(fresh, p) {
 			state, message = "manual", "Compose non confermato. Controlla lo stato dello stack sull’host."
+			if err := x.progress(ctx, id, "Invio del Compose e delle variabili autorizzate all’agent."); err != nil {
+				return err
+			}
 			if x.apply(ctx, id, c, p) == nil {
+				if err := x.progress(ctx, id, "Compose avviato. Verifica delle risorse e della salute del servizio."); err != nil {
+					return err
+				}
 				if resources, ok := x.reconcileRelease(ctx, c, p); ok {
 					state, message = "healthy", "Compose ha confermato l’avvio del servizio."
 					if c.Healthcheck {
@@ -90,6 +111,9 @@ func (x executor) recoverRelease(ctx context.Context, id string, c projects.Conn
 	}
 	// Keep the original secret versions. A rotation must not silently change a
 	// known-good release. Recheck the current authorization in apply.
+	if x.progress(ctx, id, "Verifica fallita. Ripristino della release sana e nuovo controllo.") != nil {
+		return "manual", "Storico non disponibile. Controlla la destinazione."
+	}
 	old.Revision = p.Revision
 	view, err := x.projectView(ctx, c)
 	if err != nil || view["observed_image"] != p.Target || x.apply(ctx, id+"-restore", c, *old) != nil {

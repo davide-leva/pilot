@@ -48,7 +48,14 @@ export function projectInput(values) {
       ]),
     ),
   }
-  if (!values.health && (values.port || values.rollback))
+  if (values.publish) {
+    const ports = [values.port, values.publish].map(Number)
+    if (ports.some((n) => !Number.isInteger(n) || n < 1 || n > 65535))
+      throw Error('Indica porte comprese tra 1 e 65535.')
+    input.port = ports[0]
+    input.publish = ports[1]
+  }
+  if (!values.health && ((values.port && !values.publish) || values.rollback))
     throw Error(
       'Specifica l’URL di verifica per configurare il proxy o il ripristino.',
     )

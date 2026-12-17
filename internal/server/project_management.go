@@ -233,7 +233,7 @@ func (a api) projectEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		if in.Automatic && !in.Allowed || in.Resources && c.Domain == "" {
+		if in.Automatic && (!in.Allowed || c.Domain != "" && !in.Resources) || in.Resources && c.Domain == "" {
 			fail(w, 400, "Permessi non compatibili con il progetto.")
 			return
 		}

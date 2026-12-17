@@ -75,7 +75,7 @@ Sul server reale, accedere come amministratore e scegliere **Nuovo secret**. Amb
 
 Con **Associa** scegliere un ambiente Docker, uno stack Compose o un suo servizio e la variabile richiesta. Sono selezionabili le destinazioni dell’inventario recente. **Ruota** sostituisce il valore e incrementa la versione lasciando intatte le associazioni. La modifica di un’associazione incrementa la revisione usata per prevenire scritture concorrenti. Per eliminare un secret scollegarlo prima da ogni destinazione.
 
-B05 registra le associazioni in Pilot. I container in esecuzione restano invariati. L’applicazione delle variabili al deploy è prevista in B13. L’archivio della demo resta locale e separato.
+B05 registra le associazioni in Pilot. I container in esecuzione restano invariati. Pilot applica le variabili alla release confermata durante il deploy. L’archivio della demo resta locale e separato.
 
 ### Chiave dell’archivio
 
@@ -151,7 +151,7 @@ Su Linux, con Docker locale, Compose, OpenSSL, Python 3, iproute2 e le dipendenz
 
 Il server compilato con il tag `pilotlab` usa l’API Cloudflare simulata da [Lookalyke](https://lookalyke.dev/docs/services/cloudflare/). Nginx Proxy Manager gira nel container ufficiale. I servizi sono su una rete Docker interna. Solo il gateway pubblica le quattro interfacce su loopback. Non vengono pubblicate le porte proxy 80 e 443. Il laboratorio non modifica il DNS pubblico e non può emettere certificati Let's Encrypt.
 
-`make lab` rende accessibile Pilot solo dopo aver verificato entrambi i provider e sincronizzato gli inventari. Lo script di avvio configura i secret, la zona `pilot.test`, tre record DNS, i proxy Studio e Gitea, due percorsi, un redirect e due stream. Dopo una modifica nei pannelli locali, premere **Verifica** in Pilot per aggiornare l’inventario. Ripetere `make lab` per rinnovare il token NPM scaduto e ripristinare gli esempi mancanti. `make lab-stop` arresta il laboratorio conservando i volumi.
+`make lab` rende accessibile Pilot solo dopo aver verificato entrambi i provider e sincronizzato gli inventari. Lo script di avvio configura i secret, la zona `pilot.test`, quattro record DNS, i proxy Studio, Studio Release e Gitea, due percorsi, un redirect e due stream. Dopo una modifica nei pannelli locali, premere **Verifica** in Pilot per aggiornare l’inventario. Ripetere `make lab` per rinnovare il token NPM scaduto e ripristinare gli esempi mancanti. `make lab-stop` arresta il laboratorio conservando i volumi.
 
 ### Confrontare gli inventari
 
@@ -178,7 +178,7 @@ In **Risorse → Percorsi**, **Redirect** e **Stream TCP/UDP** si consultano le 
 
 Il comando `node --env-file=deploy/lab/.env deploy/lab/check.mjs` collauda le regole iniziali dopo `make lab`. Usa un laboratorio senza modifiche concorrenti. Il test modifica temporaneamente le fixture, le riporta ai valori iniziali e provoca un errore controllato per verificare il ripristino.
 
-In [Deployment → Progetti](http://127.0.0.1:8190/#/deployment/projects) il lab mostra l’ultimo push distinto di Studio, lo SHA verificato, i permessi e l’esito del controllo sui file. Se entrambi i file mancano, il setup aggiunge insieme `.pilot/pilot.yml` e `.pilot/compose.yml` su `main`. Il riferimento `secret://studio/api-key` può risultare mancante. Il setup lascia a chi gestisce il lab la scelta del valore.
+In [Deployment → Progetti](http://127.0.0.1:8190/#/deployment/projects) il lab mostra l’ultimo push distinto di Studio, lo SHA verificato, i permessi e l’esito del controllo sui file. Su un progetto nuovo il setup aggiunge i quattro file in `.pilot/` su `main`. Il riferimento `secret://studio/api-key` può risultare mancante. Il setup lascia a chi gestisce il lab la scelta del valore.
 
 Gitea conserva il repository di prova nei volumi del lab. Il primo avvio crea un commit su `main`. Il webhook firmato usa la chiave `LAB_HOOK`. Le API interne viaggiano in HTTP sulla rete Docker isolata. Usare esclusivamente dati di prova. Il runner dedicato a Studio pubblica un’immagine nel registro interno e un artefatto Gitea Actions. Un push da solo non autorizza un deployment.
 
@@ -197,7 +197,7 @@ PILOT_PROJECTS='[{"name":"studio","origin":"https://git.example.org","repo":"tea
 3. Nel repository aggiungere i due file seguenti. Il workflow `.gitea/workflows/build.yml` deve pubblicare l’immagine con l’etichetta OCI `org.opencontainers.image.revision` uguale allo SHA completo. Pubblicare l’artefatto v4 `pilot-release` con il solo file `release.json` secondo il [contratto B12.2](docs/ARCHITECTURE.md#b122--identità-della-release). Un esempio funzionante per il lab si trova in [publish.mjs](deploy/lab/runner/publish.mjs).
 4. In **Riepilogo** scegliere la release da esaminare oppure aprire **Cronologia** per consultare le ultime 30 esecuzioni. Una modifica della policy del repository richiede una nuova build.
 5. In **Secrets** creare o ruotare il valore del progetto. Per riusare un secret già associato allo stack o al servizio di destinazione, selezionarlo accanto alla variabile. In **Autorizzazioni** abilitare la destinazione e, se necessario, le risorse del progetto. Le autorizzazioni sono persistenti. Salvarle non avvia il deploy.
-6. **Verifica iniezione** ricontrolla la release, le autorizzazioni e le versioni nel vault. Il server prepara in memoria le variabili `NOME=valore`, senza interpolare né restituire i valori. La verifica non modifica container o file. La consegna all’agent durante il deploy rientra in B13.
+6. **Verifica iniezione** ricontrolla la release, le autorizzazioni e le versioni nel vault. Il server prepara in memoria le variabili `NOME=valore`, senza interpolare né restituire i valori. La verifica non modifica container o file. Durante il deploy Pilot ricontrolla le autorizzazioni e invia le variabili all’agent su mTLS.
 
 Per collaudare anche il passaggio a un container temporaneo senza rete, eseguire `PILOT_TEST_INJECTION_DOCKER=1 make test` con l’immagine locale `node:24-bookworm-slim`. Il test usa un vault temporaneo, un valore sintetico e il client Docker della macchina di sviluppo.
 
@@ -233,10 +233,24 @@ Aprire **Operazioni → Monitoraggio** sul server reale. Il campionamento contin
 - **Host e traffico** apre lo storico delle ultime due ore. Il selettore del traffico permette di passare dal totale delle interfacce fisiche a una singola interfaccia, incluse quelle virtuali.
 - **Regole** supporta servizi, host, container e certificati. L’anteprima mostra il testo dell’avviso. Pilot sostituisce `{service}`, `{host}`, `{container}` o `{domain}` con la risorsa interessata quando scatta la regola. Per esempio, scegliere un host, disco maggiore di 90%, durata 300 secondi e canale Pannello. Un episodio genera un solo allarme e un rientro. I campioni mancanti interrompono la durata e non producono un rientro. I certificati richiedono un inventario NPM verificato da meno di 15 minuti.
 
-Il laboratorio avvia un agent senza socket Docker né console e controlla `http://gitea:3000` dalla rete interna. L’agent osserva il proprio ambiente containerizzato. Dopo due campioni è possibile selezionare `eth0` nella scheda dell’host.
+Il laboratorio avvia un agent senza console, con il solo socket del daemon Docker dedicato, e controlla `http://gitea:3000` dalla rete interna. L’agent osserva il proprio ambiente containerizzato. Dopo due campioni è possibile selezionare `eth0` nella scheda dell’host.
 
 ### Canali opzionali
 
 Per Telegram creare il secret `secret://monitor/telegram` con il token del bot nel vault e impostare `PILOT_TELEGRAM_CHAT_ID` in `.env`. Dopo `make up` scegliere esplicitamente Telegram nella regola. Gli invii includono nome della regola, risorsa, gravità e tipo di evento. Una risposta persa lascia la consegna con esito incerto e non causa una seconda spedizione automatica.
 
 Per estendere la conservazione delle metriche impostare `PILOT_VICTORIAMETRICS_URL` con la base HTTP o HTTPS dell’istanza e rilanciare `make up`. Il server esporta le metriche numeriche disponibili e la disponibilità dei servizi tramite `/api/v1/import/prometheus`. L’interfaccia di Pilot consulta PostgreSQL. Lo storico esteso si consulta in VictoriaMetrics.
+
+
+### Deploy di Studio
+
+Con `make lab` il servizio `runtime` avvia Docker in un container **privilegiato** dedicato al laboratorio. Non monta il socket Docker dell’host. Solo l’agent condivide il volume del socket. Il runner rimane sulla rete CI. Usare esclusivamente codice e dati di prova fidati. Il setup aggiorna il manifest originale di B12 se corrisponde ancora esattamente alla fixture. In presenza di modifiche confrontare i quattro file con la scheda Manifest.
+
+1. In [Progetti → Studio](http://127.0.0.1:8190/#/deployment/projects/studio/overview) configurare il secret di prova `secret://studio/api-key`. Abilitare destinazione e risorse in **Autorizzazioni**.
+2. Scegliere una build verificata, premere **Verifica e distribuisci** e controllare il digest, le versioni dei secret e le differenze dei provider nel dialog. La conferma vale una volta e scade dopo cinque minuti.
+3. Seguire l’esito nello storico. Pilot controlla via NPM la risposta HTTPS di `release.pilot.test/api/health` sulla rete interna e ripete la verifica ogni minuto. Il DNS del lab è simulato da Lookalyke. Il servizio di prova originario `studio.pilot.test` rimane indipendente.
+4. Per distribuire le prossime build attivare il deploy automatico. Un nuovo push da solo lascia invariata la release. Le build in attesa vengono confrontate per numero di esecuzione e tentativo.
+
+Per un agent esterno servono Docker CLI, il plugin Compose v2 con supporto per `--wait` e l’accesso al socket locale. Per registri privati predisporre l’autenticazione di lettura sul nodo. Il token del connettore resta sul server. L’ambiente del container è accessibile agli amministratori Docker. Le scritture DNS e proxy restano riservate al lab e richiedono risorse gestite già associate, incluso un certificato locale valido. Fuori dal lab è disponibile il deploy Compose senza risorse di ingresso.
+
+Per una migrazione irreversibile impostare `deploy.irreversible: true` nel manifest della release. In caso di errore Pilot richiede un intervento manuale. Un ripristino automatico riguarda l’immagine, le versioni dei secret ancora disponibili e i campi gestiti modificati dalla singola esecuzione. Dati e volumi restano invariati.
