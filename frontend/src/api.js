@@ -59,11 +59,14 @@ async function request(
   body,
   expectList = true,
   revision,
+  chatView,
 ) {
   const token = demo ? null : sessionStorage.getItem('pilot.session')
   const response = await fetch('/api/' + path, {
     method,
+    keepalive: Boolean(chatView && body?.revoke),
     headers: {
+      ...(chatView && { 'X-Pilot-Chat': chatView }),
       ...(token && { Authorization: 'Bearer ' + token }),
       ...(revision && { 'If-Match': revision }),
       ...(body && { 'Content-Type': 'application/json' }),
@@ -615,8 +618,15 @@ export const deployProject = (name, body) =>
 export const chatList = () => request('assistant/conversations')
 export const chatHistory = (id) =>
   request('assistant/conversations/' + encodeURIComponent(id))
-export const sendChat = (message, conversation_id, mode) =>
-  request('assistant/messages', 'POST', { message, conversation_id, mode })
+export const sendChat = (message, conversation_id, mode, view) =>
+  request(
+    'assistant/messages',
+    'POST',
+    { message, conversation_id, mode },
+    true,
+    undefined,
+    view,
+  )
 export const reviews = () => request('operations/reviews')
 export const rejectReview = (id) =>
   request(
@@ -624,11 +634,14 @@ export const rejectReview = (id) =>
     'POST',
     {},
   )
-export const consoleAccess = (id, body) =>
+export const consoleAccess = (id, body, view) =>
   request(
     'assistant/conversations/' + encodeURIComponent(id) + '/console',
     body ? 'POST' : 'GET',
     body,
+    true,
+    undefined,
+    view,
   )
 
 export async function planStream(id, signal) {

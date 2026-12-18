@@ -398,3 +398,24 @@
   color: #d3f7ed;
   font: 13px/1.6 monospace;
 }
+.ai-console-slot:empty {
+  display: none;
+}
+.ai-console-request {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ai-console-request strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ai-console-request p {
+  margin: 0;
+  line-height: 1.5;
+}

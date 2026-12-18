@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
   Dialog,
@@ -183,6 +183,7 @@ function Reply({ item, view, close, plans, canReview, send, busy }) {
 }
 export function Assistant({ inspect }) {
   const [consoleReview, reviewConsole] = useState(null)
+  const [reviewSlot, setSlot] = useState(null)
   const [open, toggle] = useState(false),
     [messages, set] = useState([]),
     [input, type] = useState(''),
@@ -190,11 +191,24 @@ export function Assistant({ inspect }) {
     [stats, update] = useState([])
   const [observer, readOnly] = useState(false)
   const [delegated, setDelegated] = useState(false)
+  const [authorizing, setAuthorizing] = useState(false)
   const [copilot, setCopilot] = useState(false)
   const [provider, configure] = useState(''),
     [threads, remember] = useState([]),
     [current, choose] = useState(''),
     [problem, report] = useState('')
+  const view = useMemo(
+    () =>
+      open && !demo && copilot && !observer && current
+        ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+            n.toString(16).padStart(2, '0'),
+          ).join('')
+        : '',
+    [open, copilot, observer, current],
+  )
+  useEffect(() => {
+    if (!open || observer) reviewConsole(null)
+  }, [open, observer, consoleReview])
   useEffect(() => {
     if (demo) return
     let mounted = true
@@ -285,7 +299,8 @@ export function Assistant({ inspect }) {
   }
   async function send(raw) {
     const text = raw.trim()
-    if (!text || busy) return
+    if (!text || busy || authorizing) return
+    reviewConsole(null)
     const id = ++version.current
     const blocked = sensitive(text)
     const question = {
@@ -329,6 +344,7 @@ export function Assistant({ inspect }) {
           text,
           current,
           observer ? 'observer' : 'copilot',
+          view,
         )
         if (id !== version.current) return
         choose(response.conversation_id)
@@ -420,7 +436,7 @@ export function Assistant({ inspect }) {
               variant="ghost"
               aria-label="Nuova chat"
               title="Nuova chat"
-              disabled={!demo && busy}
+              disabled={!demo && (busy || authorizing)}
               onClick={clear}
             >
               <Plus />
@@ -430,7 +446,7 @@ export function Assistant({ inspect }) {
             <div className="ai-threads">
               <Picker
                 aria-label="Conversazione salvata"
-                disabled={busy}
+                disabled={busy || authorizing}
                 value={current}
                 onValueChange={restore}
                 options={[
@@ -442,17 +458,20 @@ export function Assistant({ inspect }) {
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={busy || delegated}
+                  disabled={busy || delegated || authorizing}
                   onClick={() => readOnly(!observer)}
                 >
                   {observer ? 'Passa a Copilot' : 'Passa a Observer'}
                 </Button>
               )}
-              {copilot && !observer && current && (
+              {view && (
                 <ConsoleGrant
                   send={send}
                   onActive={setDelegated}
-                  key={current}
+                  onWaiting={setAuthorizing}
+                  key={view}
+                  view={view}
+                  slot={reviewSlot}
                   conversation={current}
                   target={consoleReview}
                   consumeTarget={reviewConsole}
@@ -520,6 +539,7 @@ export function Assistant({ inspect }) {
                 ),
               )
             )}
+            <div ref={setSlot} className="ai-console-slot" />
             {busy && (
               <div role="status" className="ai-byline">
                 <Sparkles />
@@ -556,7 +576,7 @@ export function Assistant({ inspect }) {
               />
               <Button
                 type="submit"
-                disabled={busy || !input.trim()}
+                disabled={busy || authorizing || !input.trim()}
                 aria-label="Invia messaggio"
               >
                 <Send />
