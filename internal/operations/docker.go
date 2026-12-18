@@ -125,13 +125,13 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 		return nil, err
 	}
 	defer tx.Rollback()
-	var id, action string
+	var id, action, origin string
 	var user int64
 	var data []byte
 	var pos int
 	var sent sql.NullTime
-	err = tx.QueryRowContext(ctx, `SELECT id,action,owner_id,baseline->'docker',jsonb_array_length(results),dispatched_at
- FROM operations WHERE host_id=$1 AND baseline->>'agent'=$2 AND state='running' AND baseline ? 'docker' FOR UPDATE`, host, agent).Scan(&id, &action, &user, &data, &pos, &sent)
+	err = tx.QueryRowContext(ctx, `SELECT id,action,owner_id,baseline->'docker',jsonb_array_length(results),dispatched_at,proposed_by
+ FROM operations WHERE host_id=$1 AND baseline->>'agent'=$2 AND state='running' AND baseline ? 'docker' FOR UPDATE`, host, agent).Scan(&id, &action, &user, &data, &pos, &sent, &origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -160,6 +160,9 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 		return fail("Inventario Docker non disponibile")
 	} else if err != nil {
 		return nil, err
+	}
+	if !sent.Valid && origin == "autonomous" && (!recoveryValid(ctx, tx, id, host, plan.Container) || len(plan.Steps) != 1) {
+		return fail("Regola sospesa, guasto rientrato o destinazione cambiata")
 	}
 	if !sent.Valid && !plan.Target.serviceValid(ctx, tx, host, action) {
 		return fail("Servizio in manutenzione o destinazione cambiata")

@@ -88,6 +88,8 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 	r.Put("/projects/{project}", admin(a.projectEdit))
 	r.Post("/projects/{project}/injection", admin(a.verifyInjection(v)))
 	if engine != nil {
+		r.Get("/operations/recovery", admin(a.recovery))
+		r.Post("/operations/recovery", admin(a.recovery))
 		r.Post("/projects/{project}/deploy", admin(executor{api: a, vault: v}.deployPlan(engine)))
 	}
 	r.Post("/projects/{project}/gitea", a.projectHook(v))

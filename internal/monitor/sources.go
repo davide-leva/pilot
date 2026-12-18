@@ -44,6 +44,7 @@ type Service struct {
 	TLS, Maintenance, HTTPProbe bool
 	Status                      string
 	Latency                     *int64
+	HTTPCode                    *int
 	Sample                      sql.NullTime
 }
 
@@ -111,6 +112,7 @@ func probe(ctx context.Context, s *Service) {
 		res.Body.Close()
 		ms := time.Since(start).Milliseconds()
 		s.Latency = &ms
+		s.HTTPCode = &res.StatusCode
 		s.Status = "up"
 		if res.StatusCode >= 400 {
 			s.Status = "error"

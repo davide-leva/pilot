@@ -76,8 +76,8 @@ func Sample(ctx context.Context, db *sql.DB) (Resources, error) {
 	resources["service"] = []Resource{}
 	for _, s := range services {
 		// A maintenance switch or target edit during the probe invalidates the result.
-		res, e := tx.ExecContext(ctx, `INSERT INTO monitor_samples(service_id,sampled_at,status,response_ms,http_target)
- SELECT id,$2,$3,$4,CASE WHEN $8 THEN md5(upstream) END FROM services WHERE id=$1 AND upstream=$5 AND coalesce(maintenance_until>now(),false)=$6 AND tls=$7`, s.ID, now, s.Status, s.Latency, s.Upstream, s.Maintenance, s.TLS, s.HTTPProbe)
+		res, e := tx.ExecContext(ctx, `INSERT INTO monitor_samples(service_id,sampled_at,status,response_ms,http_target,http_code)
+ SELECT id,$2,$3,$4,CASE WHEN $8 THEN md5(upstream) END,$9 FROM services WHERE id=$1 AND upstream=$5 AND coalesce(maintenance_until>now(),false)=$6 AND tls=$7`, s.ID, now, s.Status, s.Latency, s.Upstream, s.Maintenance, s.TLS, s.HTTPProbe, s.HTTPCode)
 		if e != nil {
 			return nil, e
 		}

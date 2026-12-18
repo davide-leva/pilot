@@ -60,15 +60,16 @@ func main() {
 		log.Fatal(err)
 	}
 	server.ConfigureDeployments(db, engine, hub, vault)
-	if err = engine.Start(context.Background()); err != nil {
-		log.Fatal(err)
-	}
 	archive, err := logs.OpenArchive(context.Background(), os.Getenv("PILOT_VICTORIALOGS_URL"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	if archive != nil {
 		hub.LogsBroker = logs.New(archive)
+	}
+	engine.RecoveryLogs = server.RecoveryLogs(hub.LogsBroker)
+	if err = engine.Start(context.Background()); err != nil {
+		log.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", ":8091")
 	if err != nil {

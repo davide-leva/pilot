@@ -28,9 +28,10 @@ var (
 )
 
 type Engine struct {
-	Deploy func(context.Context, string) error
-	db     *sql.DB
-	client *river.Client[*sql.Tx]
+	RecoveryLogs func(context.Context, int64) map[string]int
+	Deploy       func(context.Context, string) error
+	db           *sql.DB
+	client       *river.Client[*sql.Tx]
 }
 type Args struct {
 	ID string `json:"operation_id"`
@@ -62,6 +63,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := e.client.Start(ctx); err != nil {
 		return err
 	}
+	go e.followRecovery(ctx)
 	go func() {
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()
