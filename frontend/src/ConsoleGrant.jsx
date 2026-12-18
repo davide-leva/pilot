@@ -1,5 +1,4 @@
-import { createPortal } from 'react-dom'
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Button,
   Dialog,
@@ -7,357 +6,226 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@avel/ui'
-import { Terminal } from 'lucide-react'
-import { agents, consoleAccess } from './api'
+import { TriangleAlert, Terminal } from 'lucide-react'
 import { Picker } from './Picker'
+import { consoleAccess } from './api'
 
-export function ConsoleGrant({
-  send,
-  view,
-  slot,
-  onActive,
-  onWaiting,
-  conversation,
-  provider,
-  busy,
-  target,
-  consumeTarget,
-}) {
-  const [terminal, inspect] = useState(false)
-  const [scope, setScope] = useState('diagnostic')
-  const [open, toggle] = useState(false)
-  const [hosts, setHosts] = useState([])
-  const [host, select] = useState('')
-  const live = useRef(false),
-    activeID = useRef('')
-  const [grant, show] = useState(null)
-  const [error, report] = useState('')
-  const [waiting, wait] = useState(false)
+export function usePermissions(open, current, choose, report) {
+  const [level, setLevel] = useState('observer'),
+    [pending, ask] = useState(null),
+    [waiting, wait] = useState(false),
+    [history, show] = useState([])
+  const active = useRef(null),
+    generation = useRef(0)
+  function release() {
+    generation.current++
+    const grant = active.current
+    active.current = null
+    if (grant)
+      consoleAccess(
+        grant.conversation_id,
+        { revoke: grant.id },
+        grant.view,
+      ).catch(() => {})
+  }
+  function reset() {
+    release()
+    setLevel('observer')
+    ask(null)
+    wait(false)
+    show([])
+  }
   useEffect(() => {
-    live.current = true
-    function release() {
-      live.current = false
-      if (activeID.current) {
-        consoleAccess(conversation, { revoke: activeID.current }, view).catch(
-          () => {},
-        )
-        activeID.current = ''
-      }
+    if (!open) {
+      reset()
+      return
     }
-    function hide() {
-      release()
-      show(null)
-      consumeTarget(null)
-    }
-    function restore() {
-      live.current = true
-    }
-    window.addEventListener('pagehide', hide)
-    window.addEventListener('pageshow', restore)
+    window.addEventListener('pagehide', reset)
     return () => {
-      window.removeEventListener('pagehide', hide)
-      window.removeEventListener('pageshow', restore)
+      window.removeEventListener('pagehide', reset)
       release()
     }
-  }, [conversation, view, consumeTarget])
+  }, [open])
   useEffect(() => {
-    if (!grant || waiting) return
-    let cancelled = false,
-      timer
+    const grant = active.current
+    if (level !== 'full' || !grant) return
+    let timer
     async function poll() {
       try {
-        const [active] = await consoleAccess(
-          conversation,
+        const result = await consoleAccess(
+          grant.conversation_id,
           { renew: grant.id },
-          view,
+          grant.view,
         )
-        if (cancelled || !live.current) return
-        show(active)
-        report('')
+        if (active.current !== grant) return
+        show(result.history || [])
       } catch (e) {
-        if (cancelled || !live.current) return
-        report(e.message)
-        if (e.message === 'Sessione terminata') {
-          activeID.current = ''
-          show(null)
-          return
+        if (active.current === grant) {
+          reset()
+          report('Full Access interrotto. ' + e.message)
         }
-      }
-      timer = setTimeout(poll, terminal ? 1500 : 10000)
-    }
-    timer = setTimeout(poll, terminal ? 500 : 10000)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [conversation, view, grant?.id, waiting, terminal])
-  useEffect(() => {
-    if (!target) return
-    setScope(target.scope || 'diagnostic')
-    setHosts([target])
-    select(String(target.host_id))
-    report('')
-    const frame = requestAnimationFrame(() =>
-      slot?.scrollIntoView({ block: 'end' }),
-    )
-    return () => cancelAnimationFrame(frame)
-  }, [target, slot])
-  async function review() {
-    report('')
-    try {
-      const list = (await agents()).filter(
-        (a) => a.online && a.capabilities.includes('console.assistant.v1'),
-      )
-      setScope('diagnostic')
-      setHosts(list)
-      select(String(list[0]?.host_id || ''))
-      toggle(true)
-    } catch (e) {
-      report(e.message)
-    }
-  }
-  useEffect(() => {
-    onActive?.(!!grant)
-    return () => onActive?.(false)
-  }, [grant?.id, onActive])
-  useEffect(() => {
-    onWaiting(waiting)
-    return () => onWaiting(false)
-  }, [waiting, onWaiting])
-  const selected = hosts.find((h) => String(h.host_id) === host)
-  const tools = (selected?.capabilities || [])
-    .filter((x) => /^console\.tool\.(diag|fix)-[a-z][a-z0-9-]{0,30}$/.test(x))
-    .map((x) => x.slice(13))
-    .filter((x) => scope === 'repair' || x.startsWith('diag-'))
-  const journal =
-    selected?.journal ??
-    selected?.capabilities?.includes('console.journal-test.v1') ??
-    false
-  async function change(body) {
-    if (waiting) return
-    wait(true)
-    report('')
-    try {
-      const [active] = await consoleAccess(conversation, body, view)
-      if (!live.current) {
-        if (active)
-          await consoleAccess(conversation, { revoke: active.id }, view)
         return
       }
-      activeID.current = active?.id || ''
-      consumeTarget(null)
-      if (active && target?.scope)
-        send(
-          'Ho autorizzato la console per questa chat. Riprendi il compito precedente, verifica lo stato e non ripetere operazioni già eseguite.',
-        )
-      show(active || null)
-      toggle(false)
+      timer = setTimeout(poll, 3000)
+    }
+    timer = setTimeout(poll, 1500)
+    return () => clearTimeout(timer)
+  }, [level])
+  async function change(next, resume) {
+    if (waiting) return
+    release()
+    ask(null)
+    show([])
+    report('')
+    if (next !== 'full') {
+      setLevel(next)
+      resume?.(next, '')
+      return
+    }
+    const seq = generation.current
+    const view = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+      n.toString(16).padStart(2, '0'),
+    ).join('')
+    wait(true)
+    try {
+      const grant = await consoleAccess(current || 'new', { full: true }, view)
+      if (seq !== generation.current) {
+        await consoleAccess(grant.conversation_id, { revoke: grant.id }, view)
+        return
+      }
+      active.current = { ...grant, view }
+      choose(grant.conversation_id)
+      setLevel('full')
+      resume?.('full', view)
     } catch (e) {
-      report(e.message)
+      if (seq === generation.current) report(e.message)
     } finally {
-      wait(false)
+      if (seq === generation.current) wait(false)
     }
   }
-  const form = (
-    <>
-      <p>
-        La delega termina se chiudi o cambi chat. Puoi revocarla in qualsiasi
-        momento.
-      </p>
-      {host ? (
-        <>
-          {!target && (
-            <Picker
-              disabled={waiting}
-              aria-label="Host della delega"
-              value={host}
-              onValueChange={(v) => {
-                select(v)
-                setScope('diagnostic')
-              }}
-              options={hosts.map((h) => [
-                String(h.host_id),
-                h.hostname + ' · #' + h.host_id,
-              ])}
-            />
-          )}
-          <Picker
-            disabled={waiting}
-            aria-label="Permessi della sessione"
-            value={scope}
-            onValueChange={setScope}
-            options={[
-              ['diagnostic', 'Solo diagnosi'],
-              ['repair', 'Diagnosi e intervento'],
-              ...(journal ? [['journal', 'Diagnosi e test journal']] : []),
-            ]}
-          />
-          <p>
-            {scope === 'repair'
-              ? 'Pilot può ripristinare il servizio senza ulteriori conferme. Il comando recover verifica prima il guasto e poi il risultato.'
-              : scope === 'journal'
-                ? 'Pilot può eseguire controlli e una prova del journal. Le riparazioni sono escluse.'
-                : 'Pilot può controllare lo stato e verificare la disponibilità. Le riparazioni e la scrittura nel journal sono escluse.'}{' '}
-            Riceve i codici di uscita e le misure numeriche degli strumenti
-            autorizzati.{' '}
-            {tools.length > 0 && (
-              <>
-                Strumenti aggiuntivi inclusi nella delega{' '}
-                <strong>{tools.join(', ')}</strong>.{' '}
-              </>
-            )}{' '}
-            La revoca interrompe la sessione e conserva le modifiche già
-            applicate.
-          </p>
-          {journal && (scope === 'repair' || scope === 'journal') && (
-            <p>
-              La sessione consente anche di scrivere e rileggere un messaggio di
-              prova nel journal con il tag <code>pilot-test</code> tramite{' '}
-              <code>/console journal-test</code>.
-            </p>
-          )}
-          <Button
-            disabled={waiting || busy}
-            onClick={() =>
-              change({
-                host: Number(host),
-                until_close: true,
-                diagnostic: scope !== 'repair',
-                journal: scope !== 'diagnostic' && journal,
-                tools,
-              })
-            }
-          >
-            {target?.scope
-              ? 'Autorizza e continua'
-              : 'Autorizza per questa chat'}
-          </Button>
-        </>
-      ) : (
-        <p>Nessun host online con terminale dedicato abilitato.</p>
-      )}
-    </>
-  )
+  return {
+    level,
+    view: active.current?.view,
+    waiting,
+    pending,
+    ask,
+    change,
+    reset,
+    history,
+  }
+}
+
+export function Permissions({ access, model, enabled, busy, dismiss }) {
+  const { level, waiting, pending, ask, change, history } = access
+  const [terminal, inspect] = useState(false)
   return (
-    <div className="ai-delegate">
-      {grant ? (
-        <>
-          <span role="status">
-            Host #{grant.host} · pilot-ai · fino alla chiusura della chat
-            <br />
-            {grant.activity}
-            {grant.diagnostic
-              ? grant.journal
-                ? ' · Diagnosi e test journal'
-                : ' · Diagnosi'
-              : ' · Intervento'}
-          </span>
-          <Button size="sm" variant="secondary" onClick={() => inspect(true)}>
-            Terminale
-          </Button>
-          <Dialog open={terminal} onOpenChange={inspect}>
-            <DialogContent className="ai-delegate-dialog">
-              <DialogTitle>Console host #{grant.host}</DialogTitle>
-              <DialogDescription>
-                pilot-ai ·{' '}
-                {grant.diagnostic
-                  ? grant.journal
-                    ? 'Diagnosi e test journal'
-                    : 'Solo diagnosi'
-                  : 'Diagnosi e intervento'}{' '}
-                · fino alla chiusura della chat
-              </DialogDescription>
-              <pre className="ai-console-history" role="log">
-                {grant.history?.join('\n\n') || 'Sessione pronta'}
-                {grant.activity.startsWith('In corso')
-                  ? '\n' + grant.activity
-                  : ''}
-              </pre>
-              <div className="actions">
-                {[
-                  ...grant.commands,
-                  ...(grant.journal ? ['journal-test'] : []),
-                ].map((cmd) => (
-                  <Button
-                    key={cmd}
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy || waiting}
-                    onClick={() => send('/console ' + cmd)}
-                  >
-                    {cmd}
-                  </Button>
-                ))}
-              </div>
-              <Button
-                disabled={waiting}
-                onClick={() => change({ revoke: grant.id })}
-              >
-                Revoca sessione
-              </Button>
-            </DialogContent>
-          </Dialog>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={waiting}
-            onClick={() => change({ revoke: grant.id })}
-          >
-            Revoca
-          </Button>
-        </>
-      ) : target ? (
-        slot &&
-        String(target.host_id) === host &&
-        createPortal(
-          <section
-            className="ai-console-request"
-            aria-label="Richiesta di accesso alla console"
-          >
-            <strong>
-              <Terminal size={16} /> {target.hostname} · #{target.host_id}
-            </strong>
-            <small>{provider} · account pilot-ai</small>
-            {target.reason && <p>{target.reason}</p>}
-            {form}
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={waiting}
-              onClick={() => {
-                consumeTarget(null)
-                report('')
-              }}
-            >
-              Rifiuta
-            </Button>
-            {error && <small role="alert">{error}</small>}
-          </section>,
-          slot,
-        )
-      ) : (
+    <footer className="ai-permissions">
+      <span title={model}>{model}</span>
+      {level === 'full' && (
         <Button
-          size="sm"
+          type="button"
+          aria-label="Registro console"
           variant="ghost"
-          disabled={busy || waiting}
-          onClick={review}
+          size="sm"
+          onClick={() => inspect(true)}
         >
-          <Terminal />
-          Console host
+          <Terminal size={15} />
         </Button>
       )}
-      {error && !target && !open && <small role="alert">{error}</small>}
-      <Dialog open={open} onOpenChange={toggle}>
-        <DialogContent className="ai-delegate-dialog">
-          <DialogTitle>Delega Console host</DialogTitle>
-          <DialogDescription>
-            Scegli cosa può fare {provider} in questa conversazione con
-            l’account Linux pilot-ai.
-          </DialogDescription>
-          {form}
-          {error && <small role="alert">{error}</small>}
-        </DialogContent>
-      </Dialog>
-    </div>
+      {level === 'full' && (
+        <TriangleAlert
+          aria-label="Accesso completo a tutti gli host"
+          size={16}
+        />
+      )}
+      <Picker
+        aria-label="Permesso della chat"
+        value={level}
+        disabled={!enabled || waiting || (busy && level !== 'full')}
+        onValueChange={(v) => {
+          if (v === level) return
+          dismiss()
+          if (v === 'full') ask({})
+          else change(v)
+        }}
+        options={[
+          ['observer', 'Lettura'],
+          ['copilot', 'Operazioni'],
+          ['full', '⚠ Full Access'],
+        ]}
+      />
+      {level === 'full' && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => change('observer')}
+        >
+          Revoca
+        </Button>
+      )}
+      {pending && (
+        <Dialog
+          open
+          onOpenChange={(v) => {
+            if (!v) ask(null)
+          }}
+        >
+          <DialogContent className="ai-delegate-dialog">
+            <DialogTitle>
+              <TriangleAlert /> Full Access su tutti gli host
+            </DialogTitle>
+            <DialogDescription>
+              Per tutta questa chat l’agente potrà eseguire comandi shell su
+              qualsiasi host abilitato, anche se si collega in seguito. Potrà
+              modificare o cancellare dati senza altre conferme, con i privilegi
+              dell’account configurato su ciascun host.
+            </DialogDescription>
+            <p>
+              Il modello {model} riceverà l’output dei comandi, che può
+              includere dati sensibili. Chiudendo o cambiando chat revochi
+              l’accesso. Le modifiche già applicate restano.
+            </p>
+            <div className="actions">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => ask(null)}
+              >
+                Annulla
+              </Button>
+              <Button
+                type="button"
+                onClick={() => change('full', pending.resume)}
+              >
+                Autorizza Full Access
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {terminal && level === 'full' && (
+        <Dialog open onOpenChange={inspect}>
+          <DialogContent className="ai-delegate-dialog">
+            <DialogTitle>Console · tutti gli host</DialogTitle>
+            <DialogDescription>
+              Ultimi comandi e risultati della chat.
+            </DialogDescription>
+            <pre className="ai-console-history" role="log">
+              {history.join('\n\n') || 'Nessun comando eseguito.'}
+            </pre>
+            <Button
+              type="button"
+              onClick={() => {
+                inspect(false)
+                change('observer')
+              }}
+            >
+              Revoca Full Access
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
+    </footer>
   )
 }

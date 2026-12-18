@@ -349,15 +349,6 @@
 .ai-card dd {
   max-width: 55%;
 }
-.ai-delegate {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 12px;
-}
 .avel-dialog.ai-delegate-dialog {
   width: min(440px, 94vw);
   display: grid;
@@ -385,7 +376,7 @@
   line-height: 1.55;
 }
 .ai-outcome small {
-  opacity: .8;
+  opacity: 0.8;
 }
 .ai-console-history {
   margin: 0;
@@ -398,9 +389,6 @@
   color: #d3f7ed;
   font: 13px/1.6 monospace;
 }
-.ai-console-slot:empty {
-  display: none;
-}
 .ai-console-request {
   display: grid;
   gap: 10px;
@@ -410,12 +398,31 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.ai-console-request strong {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
 .ai-console-request p {
   margin: 0;
   line-height: 1.5;
+}
+.ai-permissions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ai-permissions > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 85px;
+}
+.ai-permissions .pilot-picker {
+  width: auto;
+  font-size: 12px;
+  min-height: 32px;
+}
+.ai-permissions > svg {
+  color: #dc8626;
 }

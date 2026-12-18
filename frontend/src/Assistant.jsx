@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Button,
   Dialog,
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { Picker } from './Picker'
 import { PlanStatus, usePlanStream } from './PlanStatus'
-import { ConsoleGrant } from './ConsoleGrant'
+import { Permissions, usePermissions } from './ConsoleGrant'
 import { AssistantMessage } from './AssistantMessage'
 import {
   list,
@@ -182,40 +182,30 @@ function Reply({ item, view, close, plans, canReview, send, busy }) {
   )
 }
 export function Assistant({ inspect }) {
-  const [consoleReview, reviewConsole] = useState(null)
-  const [reviewSlot, setSlot] = useState(null)
+  const [permission, request] = useState(null)
   const [open, toggle] = useState(false),
     [messages, set] = useState([]),
     [input, type] = useState(''),
     [busy, wait] = useState(false),
     [stats, update] = useState([])
-  const [observer, readOnly] = useState(false)
-  const [delegated, setDelegated] = useState(false)
-  const [authorizing, setAuthorizing] = useState(false)
   const [copilot, setCopilot] = useState(false)
   const [provider, configure] = useState(''),
     [threads, remember] = useState([]),
     [current, choose] = useState(''),
     [problem, report] = useState('')
-  const view = useMemo(
-    () =>
-      open && !demo && copilot && !observer && current
-        ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
-            n.toString(16).padStart(2, '0'),
-          ).join('')
-        : '',
-    [open, copilot, observer, current],
-  )
+  const access = usePermissions(open, current, choose, report)
+  const authorizing = access.waiting
+  const observer = access.level === 'observer'
   useEffect(() => {
-    if (!open || observer) reviewConsole(null)
-  }, [open, observer, consoleReview])
+    if (!open) request(null)
+  }, [open, permission])
   useEffect(() => {
     if (demo) return
     let mounted = true
     session()
       .then((s) => {
         if (mounted) {
-          configure(s.assistant || '')
+          configure(s.model || s.assistant || '')
           setCopilot(s.copilot)
         }
       })
@@ -239,7 +229,8 @@ export function Assistant({ inspect }) {
     }
   }, [open])
   async function restore(id) {
-    reviewConsole(null)
+    request(null)
+    access.reset()
     if (!id) return clear()
     const seq = ++version.current
     wait(true)
@@ -288,7 +279,8 @@ export function Assistant({ inspect }) {
     if (open && log.current) log.current.scrollTop = log.current.scrollHeight
   }, [messages, open, busy])
   function clear() {
-    reviewConsole(null)
+    request(null)
+    access.reset()
     version.current++
     choose('')
     report('')
@@ -297,10 +289,10 @@ export function Assistant({ inspect }) {
     wait(false)
     field.current?.focus()
   }
-  async function send(raw) {
+  async function send(raw, permissionLevel = access.level, view = access.view) {
     const text = raw.trim()
     if (!text || busy || authorizing) return
-    reviewConsole(null)
+    request(null)
     const id = ++version.current
     const blocked = sensitive(text)
     const question = {
@@ -340,15 +332,14 @@ export function Assistant({ inspect }) {
           }
         }
       } else {
-        const response = await sendChat(
-          text,
-          current,
-          observer ? 'observer' : 'copilot',
-          view,
-        )
+        const response = await sendChat(text, current, permissionLevel, view)
         if (id !== version.current) return
         choose(response.conversation_id)
-        reviewConsole(response.console_review || null)
+        request(
+          response.permission
+            ? { ...response.permission, question: text }
+            : null,
+        )
         remember((prev) =>
           [
             {
@@ -428,8 +419,7 @@ export function Assistant({ inspect }) {
                   ? 'Demo locale · Risposte guidate'
                   : mode === 'local'
                     ? 'Ollama locale · Dati di prova'
-                    : provider +
-                      (copilot && !observer ? ' · Copilot' : ' · Solo lettura')}
+                    : 'Chiedimi di verificare i tuoi servizi.'}
               </DialogDescription>
             </div>
             <Button
@@ -451,34 +441,12 @@ export function Assistant({ inspect }) {
                 onValueChange={restore}
                 options={[
                   ['', 'Nuova conversazione'],
+                  ...(current && !threads.some((t) => t.id === current)
+                    ? [[current, 'Nuova chat']]
+                    : []),
                   ...threads.map((t) => [t.id, t.title]),
                 ]}
               />
-              {copilot && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={busy || delegated || authorizing}
-                  onClick={() => readOnly(!observer)}
-                >
-                  {observer ? 'Passa a Copilot' : 'Passa a Observer'}
-                </Button>
-              )}
-              {view && (
-                <ConsoleGrant
-                  send={send}
-                  onActive={setDelegated}
-                  onWaiting={setAuthorizing}
-                  key={view}
-                  view={view}
-                  slot={reviewSlot}
-                  conversation={current}
-                  target={consoleReview}
-                  consumeTarget={reviewConsole}
-                  provider={provider}
-                  busy={busy}
-                />
-              )}
               {problem && <small role="alert">{problem}</small>}
             </div>
           )}
@@ -539,7 +507,39 @@ export function Assistant({ inspect }) {
                 ),
               )
             )}
-            <div ref={setSlot} className="ai-console-slot" />
+            {permission && copilot && (
+              <section className="ai-console-request">
+                <p>{permission.reason}</p>
+                <div className="actions">
+                  <Button
+                    disabled={busy || authorizing}
+                    onClick={() => {
+                      const resume = (level, view) =>
+                        send(
+                          permission.question.startsWith('/')
+                            ? permission.question
+                            : 'Riprendi il compito precedente con i permessi autorizzati. Verifica lo stato e non ripetere azioni già completate.',
+                          level,
+                          view,
+                        )
+                      if (permission.level === 'full') access.ask({ resume })
+                      else access.change('copilot', resume)
+                    }}
+                  >
+                    {permission.level === 'full'
+                      ? 'Esamina Full Access'
+                      : 'Consenti operazioni e continua'}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={authorizing}
+                    onClick={() => request(null)}
+                  >
+                    Rifiuta
+                  </Button>
+                </div>
+              </section>
+            )}
             {busy && (
               <div role="status" className="ai-byline">
                 <Sparkles />
@@ -582,11 +582,17 @@ export function Assistant({ inspect }) {
                 <Send />
               </Button>
             </div>
-            <small>
-              {copilot && !observer
-                ? 'Non inserire credenziali. Conferma i piani in Operations.'
-                : 'Non inserire credenziali. La chat non applica modifiche.'}
-            </small>
+            {!demo ? (
+              <Permissions
+                access={access}
+                model={provider}
+                enabled={copilot}
+                busy={busy}
+                dismiss={() => request(null)}
+              />
+            ) : (
+              <small>Non inserire credenziali.</small>
+            )}
           </form>
         </DialogContent>
       </Dialog>
