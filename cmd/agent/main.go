@@ -18,6 +18,7 @@ func main() {
 	address := flag.String("server", "127.0.0.1:8091", "Indirizzo gRPC di Pilot")
 	path := flag.String("identity", ".pilot-agent/identity.json", "File di identità privato")
 	assistant := flag.Bool("assistant-console", false, "Abilita il terminale limitato dell’account pilot-ai")
+	shell := flag.String("assistant-shell", "", "Account Linux locale per Full Access. Consente comandi shell su questo host")
 	console := flag.Bool("console", false, "Abilita la console interattiva con autenticazione Linux")
 	register := flag.Bool("register", false, "Leggi il codice monouso da stdin")
 	flag.Parse()
@@ -53,7 +54,7 @@ func main() {
 	}
 	defer conn.Close()
 	for ctx.Err() == nil {
-		err = agents.Stream(ctx, conn, *console, *assistant)
+		err = agents.Stream(ctx, conn, *console, *assistant, *shell)
 		if ctx.Err() != nil {
 			return
 		}

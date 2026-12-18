@@ -1129,6 +1129,7 @@ func (x *LogLine) GetId() string {
 // Each RPC carries one interactive login, never a program or argument list.
 type TerminalInput struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Shell         string                 `protobuf:"bytes,5,opt,name=shell,proto3" json:"shell,omitempty"`
 	Assistant     bool                   `protobuf:"varint,4,opt,name=assistant,proto3" json:"assistant,omitempty"`
 	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
 	Rows          uint32                 `protobuf:"varint,2,opt,name=rows,proto3" json:"rows,omitempty"`
@@ -1167,6 +1168,13 @@ func (*TerminalInput) Descriptor() ([]byte, []int) {
 	return file_api_proto_agent_proto_rawDescGZIP(), []int{14}
 }
 
+func (x *TerminalInput) GetShell() string {
+	if x != nil {
+		return x.Shell
+	}
+	return ""
+}
+
 func (x *TerminalInput) GetAssistant() bool {
 	if x != nil {
 		return x.Assistant
@@ -1197,6 +1205,9 @@ func (x *TerminalInput) GetInput() []byte {
 
 type TerminalOutput struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Completed     bool                   `protobuf:"varint,5,opt,name=completed,proto3" json:"completed,omitempty"`
+	ExitCode      int32                  `protobuf:"varint,6,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	Truncated     bool                   `protobuf:"varint,7,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	Ready         bool                   `protobuf:"varint,1,opt,name=ready,proto3" json:"ready,omitempty"`
 	Output        []byte                 `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
 	Failed        bool                   `protobuf:"varint,3,opt,name=failed,proto3" json:"failed,omitempty"`
@@ -1233,6 +1244,27 @@ func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
 // Deprecated: Use TerminalOutput.ProtoReflect.Descriptor instead.
 func (*TerminalOutput) Descriptor() ([]byte, []int) {
 	return file_api_proto_agent_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *TerminalOutput) GetCompleted() bool {
+	if x != nil {
+		return x.Completed
+	}
+	return false
+}
+
+func (x *TerminalOutput) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *TerminalOutput) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
 }
 
 func (x *TerminalOutput) GetReady() bool {
@@ -1524,13 +1556,17 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\tunix_nano\x18\x01 \x01(\x03R\bunixNano\x12\x14\n" +
 	"\x05level\x18\x02 \x01(\tR\x05level\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x0e\n" +
-	"\x02id\x18\x04 \x01(\tR\x02id\"k\n" +
-	"\rTerminalInput\x12\x1c\n" +
+	"\x02id\x18\x04 \x01(\tR\x02id\"\x81\x01\n" +
+	"\rTerminalInput\x12\x14\n" +
+	"\x05shell\x18\x05 \x01(\tR\x05shell\x12\x1c\n" +
 	"\tassistant\x18\x04 \x01(\bR\tassistant\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
 	"\x04rows\x18\x02 \x01(\rR\x04rows\x12\x14\n" +
-	"\x05input\x18\x03 \x01(\fR\x05input\"p\n" +
-	"\x0eTerminalOutput\x12\x14\n" +
+	"\x05input\x18\x03 \x01(\fR\x05input\"\xc9\x01\n" +
+	"\x0eTerminalOutput\x12\x1c\n" +
+	"\tcompleted\x18\x05 \x01(\bR\tcompleted\x12\x1b\n" +
+	"\texit_code\x18\x06 \x01(\x05R\bexitCode\x12\x1c\n" +
+	"\ttruncated\x18\a \x01(\bR\ttruncated\x12\x14\n" +
 	"\x05ready\x18\x01 \x01(\bR\x05ready\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\fR\x06output\x12\x16\n" +
 	"\x06failed\x18\x03 \x01(\bR\x06failed\x12\x18\n" +

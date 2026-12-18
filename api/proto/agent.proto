@@ -116,12 +116,16 @@ message LogLine {
 
 // Each RPC carries one interactive login, never a program or argument list.
 message TerminalInput {
+  string shell = 5;
   bool assistant = 4;
   uint32 cols = 1;
   uint32 rows = 2;
   bytes input = 3;
 }
 message TerminalOutput {
+  bool completed = 5;
+  int32 exit_code = 6;
+  bool truncated = 7;
   bool ready = 1;
   bytes output = 2;
   bool failed = 3;

@@ -16,9 +16,9 @@ import (
 	pb "pilot/api/proto"
 )
 
-func consoleClient(ctx context.Context, conn *grpc.ClientConn, human, assistant bool) {
+func consoleClient(ctx context.Context, conn *grpc.ClientConn, human, assistant bool, shell string) {
 	for ctx.Err() == nil {
-		runLogin(ctx, conn, human, assistant)
+		runLogin(ctx, conn, human, assistant, shell)
 		select {
 		case <-ctx.Done():
 			return
@@ -36,7 +36,7 @@ func window(frame *pb.TerminalInput) *pty.Winsize {
 
 // The agent always delegates authentication to the local OS. The browser
 // cannot supply an executable, arguments, environment, or a working directory.
-func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bool) {
+func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bool, shell string) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stream, err := pb.NewAgentsClient(conn).Console(ctx)
@@ -45,6 +45,12 @@ func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bo
 	}
 	first, err := stream.Recv()
 	if err != nil || window(first) == nil || len(first.Input) > 0 {
+		return
+	}
+	if first.Shell != "" {
+		if shell != "" && first.Assistant {
+			runShell(ctx, stream, shell, first.Shell)
+		}
 		return
 	}
 	login := func(program string) string {
