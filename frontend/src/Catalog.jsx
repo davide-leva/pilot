@@ -1146,7 +1146,41 @@ export function Reconciliation() {
   const [plan, preview] = useState(null),
     [notice, inform] = useState('')
   const [batch, setBatch] = useState(null)
-  const changes = reports.flatMap((p) =>
+  const [query, search] = useState('')
+  const [status, filter] = useState('')
+  const term = query.trim().toLowerCase()
+  const counts = { '': 0 }
+  const visible = reports.map((p) => {
+    const items = p.items.filter((row) => {
+      const item = row.desired
+      if (
+        term &&
+        ![
+          providers[p.kind],
+          titles[row.kind],
+          row.service,
+          item.domain,
+          item.name,
+          item.path,
+          item.listen,
+          item.record_type,
+          item.upstream,
+          item.value,
+          row.reason,
+          ...row.changes.flatMap((c) => [c.field, c.actual, c.expected]),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(term)
+      )
+        return false
+      counts['']++
+      counts[row.status] = (counts[row.status] || 0) + 1
+      return !status || row.status === status
+    })
+    return { ...p, items, total: p.items.length }
+  })
+  const changes = visible.flatMap((p) =>
     p.writable && p.ready
       ? p.items
           .filter((row) => row.status === 'changed' && row.kind !== 'certs')
@@ -1293,7 +1327,40 @@ export function Reconciliation() {
             </a>
           </section>
         )}
-        {reports.map((p) => (
+        {!!reports.length && (
+          <div className="plan-row">
+            <Input
+              aria-label="Cerca nel confronto"
+              placeholder="Cerca dominio, servizio o valore"
+              value={query}
+              onValueChange={search}
+            />
+            <Picker
+              aria-label="Stato del confronto"
+              value={status}
+              onValueChange={filter}
+              options={['', ...Object.keys(comparisonStates)].map((k) => [
+                k,
+                (k ? comparisonStates[k][0] : 'Tutti gli stati') +
+                  ' (' +
+                  (counts[k] || 0) +
+                  ')',
+              ])}
+            />
+            {(term || status) && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  search('')
+                  filter('')
+                }}
+              >
+                Azzera filtri
+              </Button>
+            )}
+          </div>
+        )}
+        {visible.map((p) => (
           <section className="panel plan" key={p.kind}>
             <div className="plan-row">
               <h2>{providers[p.kind]}</h2>
@@ -1305,7 +1372,10 @@ export function Reconciliation() {
                 di confrontare le risorse.
               </Alert>
             )}
-            {!p.items.length && (
+            {!!p.total && !p.items.length && (
+              <p>Nessuna risorsa corrisponde ai filtri.</p>
+            )}
+            {!p.total && (
               <p>
                 Per confrontare una risorsa, impostala come statica o associala
                 a un servizio.

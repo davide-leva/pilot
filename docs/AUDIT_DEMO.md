@@ -7,7 +7,7 @@ Verifica del 18 dicembre 2026 sul laboratorio locale. Il confronto usa la demo V
 | Dashboard, servizi | Entrambe mostrano inventario, stato e dettagli. Il server include la configurazione dei servizi. | Le fonti scadute restano sconosciute. |
 | Docker, rete, reti condivise | Pagine accessibili in entrambi i profili. | Il lab ha due agent, uno solo con Docker. La console dedicata non espone il socket. |
 | Risorse | La demo raggruppa proxy e stream. Il server separa proxy, percorsi, redirect e stream, con inventari DNS, TLS e provider. | Una sincronizzazione manuale è necessaria dopo 15 minuti. Le scritture esterne sono opzionali. |
-| Riconciliazione | Il server dispone di anteprime singole e di gruppo. | La demo consente di filtrare e cercare le differenze. Gli oggetti esterni sono consultabili nelle pagine Risorse. |
+| Riconciliazione | Il server dispone di anteprime singole e di gruppo. | Aggiunti al server la ricerca e i filtri di stato della demo. L’anteprima di gruppo considera solo le differenze visibili. Gli oggetti esterni sono consultabili nelle pagine Risorse. |
 | Monitoraggio | I grafici e le notifiche sono raggiungibili. Il server aggiunge stato persistente, campionamento, manutenzione e regole. | La consegna verso Telegram, Webhook e Gotify richiede configurazione. |
 | Log e aggiornamenti | Filtri, sorgenti e selezione delle immagini presenti. | Le viste interrogavano anche il daemon Docker assente. Corretto il caricamento quando l’inventario indica che il daemon non è raggiungibile. |
 | Progetti e Secrets | Riepilogo, Manifest, Secrets, Cronologia e Autorizzazioni navigabili. | La demo simula build ed errori. Il server usa Gitea, digest, vault e agent. Non è stato lanciato un deploy di produzione. |
