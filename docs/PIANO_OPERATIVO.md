@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-Il primo ciclo B01–B03 è operativo. Il server Go, PostgreSQL, le migrazioni e l’agent alimentano le viste reali di AvelStudio. Il [client HTTP](../frontend/src/api.js) conserva anche la modalità demo per provare le funzionalità successive. B04 aggiunge il motore operativo e la prima verifica di inventario. B05 aggiunge i secret cifrati lato server e le associazioni Compose. B06 abilita i comandi Docker e le reti condivise. B07 aggiunge i log in diretta. B08 aggiunge gli aggiornamenti Docker. B09 collega il catalogo servizi e gli inventari dei provider. B10 è collaudato sui provider del laboratorio. Le scritture confermate restano limitate a questo ambiente. B11 aggiunge monitoraggio e notifiche persistenti. B12 verifica i push, gli esiti di Gitea Actions e le release OCI. B13 aggiunge il deploy tramite agent e il ripristino della release sana.
+B01–B16 coprono inventario, operazioni, provider, monitoraggio, progetti, deploy, assistente e ripristino automatico circoscritto. La [verifica della demo](AUDIT_DEMO.md) e il [collaudo della build standard](PRODUCTION.md#punto-di-partenza) descrivono le prove già eseguite e i limiti riscontrati. B17 è la prossima fase pianificata.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -47,11 +47,18 @@ Per B10 provare prima una singola regola HTTPS. Poi modificare un percorso di St
 | B14 | Catalogo comune di strumenti di lettura, chat lato server, conversazioni, OpenAI/Ollama, MCP Observer con accesso delegato e contesto filtrato | B03, B05 | Chat e client MCP restituiscono lo stesso stato dell’host a parità di permessi. Negare accessi fuori ambito e indicare quando i dati sono vecchi. Aggiungere strumenti man mano che i moduli sono pronti. |
 | B15 | Copilot per chat e MCP. Risoluzione tramite Operations B04, conferma in AvelStudio, esecuzione e verifica del servizio. Console interattiva con delega speciale | B06, B14 | Proporre un riavvio, rifiutarlo e verificare zero effetti. Provare scadenza, revoca e doppia conferma. Abilitare proposte su proxy e deploy solo con B10 e B13 rispettivamente. |
 
+### 5. Ripristino e prima installazione in produzione
+
+| ID | Lavoro da consegnare | Dipende da | Prova di accettazione |
+| --- | --- | --- | --- |
+| B16 | Ripristino automatico preautorizzato di un servizio con verifica Docker e HTTP | B04, B06, B11 | Una sola azione per incidente, sospensione efficace e verifica dell’esito. |
+| B17 | Bootstrap guidato, impostazioni a runtime, installazione e gestione sicura di Pilot | B01–B16 | Installare da zero senza compilare il `.env` standard, collegare due agent e ripristinare l’istanza in isolamento. |
+
 ### Criteri di accettazione per gli interventi dell’assistente
 
 - **B14** La diagnosi identifica il problema, le azioni disponibili e i permessi mancanti. Observer non può eseguire operazioni o aprire una console.
 - **B15 · Operations** Con un servizio fermo, far preparare e seguire all’assistente un intervento autorizzato. Verificare che distingua un job riuscito da un servizio ancora irraggiungibile.
-- **B15 · Console host** Negare l’accesso anche a Copilot senza delega speciale. Nel lab autorizzare una sessione su un solo host, far eseguire all’assistente un intervento interattivo e verificarne l’esito. Provare isolamento da altri host e sessioni, revoca durante l’uso, scadenza, interruzione manuale e assenza di credenziali nello storico.
+- **B15 · Console host** Verificare che Lettura e Operazioni escludano la shell. Una singola conferma Full Access vale per tutti gli host abilitati nella chat corrente. Provare isolamento dalle altre sessioni, revoca e scadenza.
 
 ## Sequenza di consegna proposta
 
@@ -60,6 +67,8 @@ Per B10 provare prima una singola regola HTTPS. Poi modificare un percorso di St
 3. **Aggiornare un container ed esporre un servizio**. B08 e B09 possono procedere separatamente. Dopo B09 si possono dividere riconciliazione, monitoraggio e acquisizione delle release tra B10, B11 e B12.
 4. **Distribuire da Gitea** con B13. La prima dimostrazione parte da una build riuscita e termina con un servizio raggiungibile e una release identificabile.
 5. **Delegare all’assistente** con B14 e B15. La lettura dello stato di un host può essere anticipata appena disponibili B03 e B05.
+6. **Verificare il ripristino** con le regole circoscritte di B16.
+7. **Preparare la beta controllata** con B17, partendo dal bootstrap guidato e concludendo con una prova su infrastruttura reale.
 
 ## Primo ciclo di lavoro
 
@@ -77,9 +86,7 @@ Per ogni blocco aggiornare i contratti interessati, verificare permessi e gestio
 
 ## Perimetro rinviato
 
-Restano nel [backlog senza priorità](./IDEAS.md#idee-senza-priorità-assegnata) backup, automazioni visuali, storage, cronologia unificata, gestione avanzata di provider e agent, impostazioni, catalogo, multiutenza e aggiornamenti automatici con rollback. Registrazione tecnica, credenziali dei provider ed eventi interni servono già ai blocchi iniziali. Il ripristino di una release GitOps riguarda solo applicazione e risorse gestite, con esclusione dei dati e dei volumi.
-
-Restano separate le [dieci idee future](./IDEAS.md#idee-future). I controlli mirati per Gluetun, Studio e Gitea rientrano nei blocchi attivi. Tag e preview delle pull request, accesso OIDC e modalità AI autonoma restano estensioni successive alla prima consegna dei rispettivi moduli.
+B17 include il backup di Pilot, le impostazioni, la gestione degli accessi e il ciclo di vita degli agent. Restano nel [backlog](IDEAS.md#idee-senza-priorità-assegnata) i backup generalizzati dei carichi applicativi, le automazioni visuali, lo storage, la cronologia unificata, il catalogo e la gestione avanzata di più provider. Il rollback di una release applicativa B13 e il ripristino di Pilot B17 sono procedure distinte.
 
 ## Verifica del primo ciclo
 
@@ -202,3 +209,15 @@ Il [confronto con la demo](AUDIT_DEMO.md) distingue le verifiche di navigazione 
 - [x] **B16.2** Configurazione in Operations, sospensione e ultimi 20 resoconti. [Guida operativa](../README.md#ripristino-automatico-di-un-servizio).
 
 Il riavvio non cambia la versione distribuita e non ha un’operazione inversa. Il rollback di un deploy fallito segue B13. La sostituzione autonoma di una release già accettata resta fuori dal perimetro di questa regola.
+
+## B17 · Preparazione alla produzione
+
+**Stato pianificato.** Il [percorso di prima installazione](PRODUCTION.md) definisce l’esperienza in AvelStudio, i requisiti e le prove di accettazione. La configurazione standard deve richiedere **zero modifiche manuali al file `.env`**.
+
+- [ ] **B17.1 · Bootstrap guidato.** Creare il primo amministratore, collegare i provider e aggiungere uno o più agent con indicatore di connessione per host. Proseguire con monitoraggio, integrazioni facoltative e riepilogo. Verificare codice monouso, ripresa dopo interruzione e primo heartbeat reale.
+- [ ] **B17.2 · Impostazioni a runtime.** Riutilizzare i moduli del bootstrap, migrare i valori esistenti, proteggere le credenziali nel vault e registrare le modifiche. Verificare applicazione immediata e persistenza al riavvio.
+- [ ] **B17.3 · Installazione e accessi.** Predisporre profilo di produzione, HTTPS, rete privata, ruoli, MFA e recupero amministrativo. Verificare gli accessi consentiti e negati anche tramite API.
+- [ ] **B17.4 · Distribuzione agent.** Installazione systemd, riavvio automatico, aggiornamento, rinnovo e revoca dei certificati. Verificare riconnessione senza perdere l’identità e rifiuto del certificato revocato.
+- [ ] **B17.5 · Backup di Pilot.** Pianificare copie cifrate fuori host di PostgreSQL, stato e configurazione necessaria al recupero. Definire conservazione e avvisi. Ripristinare su una macchina pulita e verificare login, risoluzione di un secret di prova e riconnessione degli agent.
+- [ ] **B17.6 · Aggiornamento e rollback di Pilot.** Versionare gli artefatti, controllare migrazioni e compatibilità degli agent, provare un aggiornamento fallito e il ritorno alla versione precedente con dati coerenti.
+- [ ] **B17.7 · Salute e beta controllata.** Monitorare dall’esterno la disponibilità di Pilot e verificare code, errori, spazio, certificati e backup. Eseguire la [prova graduale](PRODUCTION.md#primo-giro-in-produzione) su uno o due host, registrare gli esiti e decidere se estendere l’installazione.

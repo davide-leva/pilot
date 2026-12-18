@@ -413,6 +413,12 @@ Docker Compose avvierà `pilot-server` e PostgreSQL. Il server servirà la build
 
 Prima di estendere le funzionalità P2 e P3, le quattro decisioni da formalizzare sono il modello di dominio, il protocollo degli agent, il contratto degli eventi e il ciclo di vita dei job.
 
+### B17 · Bootstrap e configurazione a runtime
+
+Il [progetto della prima installazione](PRODUCTION.md) prevede un avvio standard senza modifiche manuali al `.env`. L’installatore prepara i dati necessari prima che PostgreSQL e il vault siano disponibili. Le impostazioni applicative risiedono in PostgreSQL e fanno riferimento ai secret cifrati del vault. Restano locali i percorsi e i privilegi dell’host, le chiavi di avvio e i vincoli espliciti del gestore.
+
+AvelStudio guida l’utente nell’ordine **Amministratore → Provider → Agent → Monitoraggio → Assistente → Riepilogo**. Il server conserva lo stato della procedura e distingue un invito emesso da un agent effettivamente connesso tramite heartbeat mTLS. Il primo amministratore può essere creato una sola volta. I passi successivi riutilizzano le API amministrative e i moduli delle Impostazioni. La conclusione del bootstrap non abilita automaticamente scritture o deleghe.
+
 ## P2 — Contratto previsto dal frontend
 
 La vista Log richiede `GET /api/logs/stream?tail=100` con il token Bearer della sessione e una risposta `text/event-stream`. Il server dovrà inviare gli ultimi 100 messaggi in ordine cronologico e poi i nuovi eventi. Ogni evento SSE contiene un oggetto JSON nel campo `data`.

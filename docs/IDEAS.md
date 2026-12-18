@@ -26,16 +26,15 @@ Vedi i [casi di verifica per Gluetun, Studio e Gitea](./ARCHITECTURE.md#reti-con
 
 ## Idee senza priorità assegnata
 
-- [ ] **Backup** — Pianificare i backup, scegliere le destinazioni, definire i tempi di conservazione, consultare lo storico e ripristinare i dati.
+Il [piano B17](PRODUCTION.md) comprende bootstrap, impostazioni generali, utenti e permessi, ciclo di vita degli agent, backup e aggiornamento di Pilot. Le idee seguenti riguardano le estensioni successive.
+
+- [ ] **Backup delle applicazioni gestite** — Pianificare i backup, scegliere le destinazioni, definire i tempi di conservazione, consultare lo storico e ripristinare i dati.
 - [ ] **Automazioni** — Creare flussi di lavoro con un editor visuale per eventi di avvio, condizioni e azioni.
 - [ ] **Storage** — Gestire volumi Docker e bind mount, controllare lo spazio occupato e individuare i volumi inutilizzati.
 - [ ] **Eventi** — Consultare in un’unica cronologia le operazioni eseguite sull’infrastruttura.
 - [ ] **Provider** — Configurare più account Cloudflare, istanze di Nginx Proxy Manager e ambienti Docker.
-- [ ] **Agent** — Registrare gli agent, verificarne stato e versione e gestirne la configurazione.
-- [ ] **Impostazioni** — Gestire la configurazione generale di Pilot, le credenziali e i canali di notifica.
 - [ ] Creare un catalogo di applicazioni self-hosted.
-- [ ] Introdurre l’accesso multiutente con ruoli e permessi.
-- [ ] Automatizzare gli aggiornamenti con rollback in caso di errore.
+- [ ] Automatizzare gli aggiornamenti delle applicazioni gestite con rollback in caso di errore.
 
 ## Idee future
 

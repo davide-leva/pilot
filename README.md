@@ -2,6 +2,8 @@
 
 [Architettura](docs/ARCHITECTURE.md) · [Piano operativo](docs/PIANO_OPERATIVO.md) · [OpenAPI](api/openapi/pilot.yaml)
 
+La [prima installazione in produzione e il bootstrap guidato](docs/PRODUCTION.md) sono pianificati per B17. Le istruzioni seguenti descrivono la versione attuale.
+
 ## Avvio locale
 
 Servono Docker Compose, Go compatibile con `go.mod`, Node.js con npm, Make e OpenSSL. Installare le dipendenze del frontend con accesso al registro di `@avel/ui`. La build web precede la compilazione Go perché il server incorpora `frontend/dist`.
