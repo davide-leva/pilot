@@ -19,15 +19,21 @@ type chatTurn struct {
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
 }
+type consoleReceipt struct {
+	Host     string `json:"host"`
+	Account  string `json:"account"`
+	ExitCode int32  `json:"exit_code"`
+}
 type source struct {
-	Recovery string    `json:"recovery,omitempty"`
-	Plan     string    `json:"plan_id,omitempty"`
-	Tool     string    `json:"tool"`
-	Link     string    `json:"link"`
-	At       time.Time `json:"at"`
-	Stale    bool      `json:"stale"`
-	Partial  bool      `json:"partial"`
-	Missing  bool      `json:"missing"`
+	Console  *consoleReceipt `json:"console,omitempty"`
+	Recovery string          `json:"recovery,omitempty"`
+	Plan     string          `json:"plan_id,omitempty"`
+	Tool     string          `json:"tool"`
+	Link     string          `json:"link"`
+	At       time.Time       `json:"at"`
+	Stale    bool            `json:"stale"`
+	Partial  bool            `json:"partial"`
+	Missing  bool            `json:"missing"`
 }
 type chatReply struct {
 	Permission   *accessReview `json:"permission,omitempty"`
@@ -39,6 +45,15 @@ type chatReply struct {
 
 func (r *chatReply) cite(obs observation) {
 	s := source{Tool: obs.Tool, Link: obs.Link, At: obs.Read, Partial: obs.Partial, Missing: len(obs.Items) == 0}
+	if obs.Tool == "host_console" && len(obs.Items) == 1 {
+		item := obs.Items[0]
+		host, _ := item["resource"].(string)
+		account, _ := item["account"].(string)
+		if code, ok := item["exit_code"].(int32); ok {
+			s.Console = &consoleReceipt{Host: host, Account: account, ExitCode: code}
+			s.Partial, _ = item["truncated"].(bool)
+		}
+	}
 	if strings.HasSuffix(obs.Tool, "_plan") && len(obs.Items) == 1 && obs.Items[0]["state"] == "planned" {
 		s.Plan, _ = obs.Items[0]["resource"].(string)
 	}

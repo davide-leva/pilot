@@ -160,7 +160,10 @@ function Reply({ item, view, close, plans, canReview, send, busy }) {
           onClick={close}
         >
           {s.stale || s.missing ? <TriangleAlert /> : <ArrowRight />}
-          {sourceName[s.tool]} · {date(s.at)}
+          {sourceName[s.tool]}
+          {s.console &&
+            ` #${s.console.host} · ${s.console.account} · codice ${s.console.exit_code}`}{' '}
+          · {date(s.at)}
           {s.stale && ' · Dati obsoleti'}
           {s.missing && ' · Dati assenti'}
           {s.partial && ' · Risultati parziali'}

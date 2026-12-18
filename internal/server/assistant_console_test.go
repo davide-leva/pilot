@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	pb "pilot/api/proto"
 	"pilot/internal/agents"
@@ -138,6 +140,45 @@ func TestAssistantConsoleAllHosts(t *testing.T) {
 	if len(h.hosts) != 2 || h.hosts[0] != 1 || h.hosts[1] != 2 {
 		t.Fatal(h.hosts)
 	}
+	t.Run("model uses active shell without a plan", func(t *testing.T) {
+		p.allow["docker:plan"] = []string{"*"}
+		model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Instructions string
+				Input        []object
+				Tools        []object
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			if !strings.Contains(body.Instructions, "La console non richiede un piano Operations") || strings.Contains(body.Instructions, "prepara un solo piano") {
+				t.Error("wrong permission instructions")
+			}
+			var hasConsole bool
+			for _, tool := range body.Tools {
+				if tool["name"] == "host_console" {
+					hasConsole = true
+				}
+			}
+			if !hasConsole {
+				t.Error("missing console tool")
+			}
+			if last := body.Input[len(body.Input)-1]; last["type"] == "function_call_output" {
+				if !strings.Contains(fmt.Sprint(last["output"]), "pilot-ai") {
+					t.Error("missing command result")
+				}
+				fmt.Fprint(w, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Account pilot-ai."}]}]}`)
+				return
+			}
+			fmt.Fprint(w, `{"status":"completed","output":[{"type":"function_call","name":"host_console","call_id":"c","arguments":"{\"resource\":\"2\",\"command\":\"id -un\"}"}]}`)
+		}))
+		defer model.Close()
+		reply, err := o.complete(ctx, p, "Verifica l’account Linux sull’host 2", []chatTurn{{Question: "Puoi procedere?", Answer: "Non c’è un piano."}}, modelClient{provider: "openai", endpoint: model.URL, model: "test", client: model.Client(), remaining: 100000})
+		if err != nil || len(reply.Sources) != 1 || reply.Sources[0].Plan != "" || reply.Sources[0].Console == nil || reply.Sources[0].Console.Host != "2" || reply.Sources[0].Console.Account != "pilot-ai" || reply.Sources[0].Console.ExitCode != 0 || len(h.hosts) != 3 {
+			t.Fatal(reply, err)
+		}
+	})
 	for _, change := range []func(*principal){func(x *principal) { x.user++ }, func(x *principal) { x.session[0]++ }, func(x *principal) { x.client = "mcp" }, func(x *principal) { x.conversation = "other" }} {
 		other := p
 		change(&other)
