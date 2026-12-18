@@ -92,7 +92,27 @@ func TestRecovery(t *testing.T) {
 	if cmd == nil || cmd.Id != c.ID {
 		t.Fatal("dispatch", cmd)
 	}
-	exec("UPDATE operations SET state='completed',verified_at=now()-interval '3 seconds' WHERE state='running'; DELETE FROM monitor_samples; INSERT INTO monitor_samples(service_id,sampled_at,status,http_target) SELECT 1,now()-i*interval '1 second','up',md5('http://web') FROM generate_series(0,1)i")
+	if cmd.Action != "docker.restart" {
+		t.Fatal(cmd.Action)
+	}
+	save("restarted")
+	next, err := Exchange(ctx, db, 1, "agent", &pb.DockerResult{Operation: cmd.Operation, Id: c.ID, Success: true})
+	check(err)
+	if next != nil {
+		t.Fatal("replayed command")
+	}
+	exec("DELETE FROM monitor_samples")
+	probe := func() {
+		exec("INSERT INTO monitor_samples(service_id,sampled_at,status,http_target,http_code) VALUES(1,now(),'up',md5('http://web'),200)")
+	}
+	probe()
+	count(2)
+	var pending bool
+	check(db.QueryRow("SELECT result IS NULL FROM recovery_runs WHERE operation_id=$1", cmd.Operation).Scan(&pending))
+	if !pending {
+		t.Fatal("one probe is insufficient")
+	}
+	probe()
 	count(2)
 	count(2)
 	var n int
