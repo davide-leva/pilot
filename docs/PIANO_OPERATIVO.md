@@ -187,3 +187,11 @@ Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali d
 - [x] **B14.3** OpenAI Responses e Ollama con strumenti, limiti di consumo e verifica delle capacità. Adattatori collaudati con server di prova.
 - [x] **B14.4** Pannello di AvelStudio, fonti, ripresa delle conversazioni e risposte guidate nel lab.
 - [x] **B14.5** MCP Observer su Streamable HTTP con token OAuth delegati. Verificate parità delle letture con la chat, scadenza, firma, audience, identità del client e isolamento tra risorse.
+
+## B15 · Copilot
+
+- [x] Proposte per Operations, DNS, proxy e deploy con conferma amministrativa e controlli di validità.
+- [x] Console delegata con privilegi distinti, revoca, esecuzione controllata e rilettura dell’esito.
+- [x] Diagnosi per servizio, ripristino mirato del container fermo e resoconto persistente.
+
+Il [confronto con la demo](AUDIT_DEMO.md) distingue le verifiche di navigazione dalle prove operative e dalle validazioni ancora necessarie fuori dal lab.

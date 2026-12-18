@@ -207,6 +207,7 @@ export async function change(kind, row, values) {
 }
 
 export async function containers(host) {
+  if (!demo && host.stats?.reachable === false) return []
   return demo
     ? host.containers
     : request('docker-envs/' + host.id + '/containers')
