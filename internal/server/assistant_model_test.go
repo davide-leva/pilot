@@ -113,22 +113,22 @@ func TestAssistantConsoleProposal(t *testing.T) {
 		} else {
 			delete(p.allow, "docker:plan")
 		}
-		allowed := tc.client == "chat" && tc.copilot
+		allowed := tc.client == "chat"
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(r.Body)
-			if strings.Contains(string(b), `"name":"request_console"`) != allowed || strings.Contains(string(b), `"name":"host_console"`) {
+			if strings.Contains(string(b), `"name":"request_permission"`) != allowed || strings.Contains(string(b), `"name":"host_console"`) {
 				t.Error("wrong tools")
 			}
-			fmt.Fprint(w, `{"status":"completed","output":[{"type":"function_call","name":"request_console","call_id":"c","arguments":"{\"resource\":\"1\",\"scope\":\"diagnostic\",\"reason\":\"Verifico il processo locale.\"}"}]}`)
+			fmt.Fprint(w, `{"status":"completed","output":[{"type":"function_call","name":"request_permission","call_id":"c","arguments":"{\"level\":\"full\",\"reason\":\"Verifico il processo locale.\"}"}]}`)
 		}))
 		m := modelClient{provider: "openai", endpoint: srv.URL, model: "test", client: srv.Client(), key: []byte("fake-key"), remaining: 100000}
 		r, err := o.complete(context.Background(), p, "verifica web", nil, m)
 		srv.Close()
 		if allowed {
-			if err != nil || r.ConsoleReview == nil || r.ConsoleReview.Name != "web" || r.ConsoleReview.Scope != "diagnostic" || len(o.consoles.active) != 0 {
+			if err != nil || r.Permission == nil || r.Permission.Level != "full" || len(o.consoles.active) != 0 {
 				t.Fatal(r, err)
 			}
-		} else if err != deniedRead || r.ConsoleReview != nil {
+		} else if err != deniedRead || r.Permission != nil {
 			t.Fatal(r, err)
 		}
 	}

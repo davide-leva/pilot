@@ -46,7 +46,7 @@ func TestAssistantCopilot(t *testing.T) {
 	h := Router(db, fstest.MapFS{}, nil, e, nil)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password"}`, "", 200)["token"].(string)
 	prepare := func() (string, string) {
-		call(t, h, "POST", "assistant/messages", `{"message":"/stack 1 restart web"}`, token, 200)
+		call(t, h, "POST", "assistant/messages", `{"mode":"copilot","message":"/stack 1 restart web"}`, token, 200)
 		var id, v string
 		check(db.QueryRow("SELECT id,version FROM operations WHERE proposed_by='chat' AND state='planned' AND job_id IS NULL ORDER BY created_at DESC LIMIT 1").Scan(&id, &v))
 		return id, `{"version":"` + v + `"}`

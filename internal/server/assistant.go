@@ -30,11 +30,11 @@ type source struct {
 	Missing  bool      `json:"missing"`
 }
 type chatReply struct {
-	ConsoleReview *consoleTarget `json:"console_review,omitempty"`
-	Conversation  string         `json:"conversation_id"`
-	Answer        string         `json:"answer"`
-	Sources       []source       `json:"sources"`
-	Model         string         `json:"model"`
+	Permission   *accessReview `json:"permission,omitempty"`
+	Conversation string        `json:"conversation_id"`
+	Answer       string        `json:"answer"`
+	Sources      []source      `json:"sources"`
+	Model        string        `json:"model"`
 }
 
 func (r *chatReply) cite(obs observation) {
@@ -84,7 +84,6 @@ func (o observer) chatRoutes(r chi.Router) {
 		})
 	}
 	r.Get("/assistant/conversations/{id}/plans", protect(o.planStream))
-	r.Get("/assistant/conversations/{id}/console", protect(o.consoleAccess))
 	r.Post("/assistant/conversations/{id}/console", protect(o.consoleAccess))
 	r.Get("/assistant/conversations", protect(func(w http.ResponseWriter, r *http.Request, p principal) {
 		var data []byte
@@ -123,7 +122,7 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 		Conversation string `json:"conversation_id"`
 		History      json.RawMessage
 	}
-	if !bodyJSON(w, r, &in) || in.Mode != "" && in.Mode != "observer" && in.Mode != "copilot" || strings.TrimSpace(in.Message) == "" || len(in.Message) > 4000 || sensitiveInput.MatchString(in.Message) {
+	if !bodyJSON(w, r, &in) || in.Mode != "" && in.Mode != "observer" && in.Mode != "copilot" && in.Mode != "full" || strings.TrimSpace(in.Message) == "" || len(in.Message) > 4000 || sensitiveInput.MatchString(in.Message) {
 		fail(w, 400, "Scrivi una domanda breve senza credenziali.")
 		return
 	}
@@ -151,18 +150,22 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 		unavailable(w)
 		return
 	}
-	if in.Mode == "observer" {
-		p.model = "observer"
-		for _, t := range planTools {
-			delete(p.allow, t.scope)
+	if in.Mode == "full" {
+		p.terminal = o.consoles.lookup(p)
+		if p.terminal == nil || !p.terminal.valid(p) {
+			fail(w, 403, "Full Access scaduto. Conferma di nuovo per usare la console.")
+			return
 		}
+		p.allow["console:session"] = []string{"*"}
+	} else {
 		if g := o.consoles.lookup(p); g != nil {
 			g.close("revoked")
 		}
-	} else if copilotEnabled() {
-		p.terminal = o.consoles.lookup(p)
-		if p.terminal != nil {
-			p.allow["console:session"] = []string{strconv.FormatInt(p.terminal.host, 10)}
+		if in.Mode != "copilot" {
+			p.model = "observer"
+			for _, t := range planTools {
+				delete(p.allow, t.scope)
+			}
 		}
 	}
 	reply, err := o.respond(ctx, p, in.Message, history)
@@ -178,7 +181,7 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 	refs, _ := json.Marshal(reply.Sources)
 	_, err = tx.ExecContext(ctx, "INSERT INTO assistant_turns(conversation_id,question,answer,model,sources) VALUES($1,$2,$3,$4,$5)", p.conversation, in.Message, reply.Answer, reply.Model, refs)
 	if err == nil {
-		_, err = tx.ExecContext(ctx, "UPDATE conversations SET updated_at=clock_timestamp() WHERE id=$1", p.conversation)
+		_, err = tx.ExecContext(ctx, "UPDATE conversations SET updated_at=clock_timestamp(),title=CASE WHEN title='Nuova chat' THEN left($2,80) ELSE title END WHERE id=$1", p.conversation, in.Message)
 	}
 	if err != nil || tx.Commit() != nil {
 		unavailable(w)
@@ -188,7 +191,34 @@ func (o observer) message(w http.ResponseWriter, r *http.Request, p principal) {
 }
 func (o observer) respond(ctx context.Context, p principal, q string, history []chatTurn) (chatReply, error) {
 	r := chatReply{Model: "guided", Sources: []source{}}
-	if parts := strings.Fields(q); len(parts) > 0 && (parts[0] == "/diagnosi" || parts[0] == "/ripristina") {
+	parts := strings.Fields(q)
+	if len(parts) > 0 && p.client == "chat" {
+		if parts[0] == "/console" {
+			if !copilotEnabled() || o.consoles == nil {
+				r.Answer = "La console AI non è disponibile."
+				return r, nil
+			}
+			if !p.terminal.matches(p) {
+				return askPermission(r, "full", "La console consente di eseguire comandi su tutti gli host abilitati."), nil
+			}
+			if len(parts) < 3 {
+				r.Answer = "Full Access è attivo. Descrivi il compito oppure usa `/console ID_HOST comando`."
+				return r, nil
+			}
+			args, _ := json.Marshal(object{"resource": parts[1], "command": strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(q), "/console")), parts[1]))})
+			obs, err := o.read(ctx, p, "host_console", args)
+			if err != nil {
+				return r, err
+			}
+			r.cite(obs)
+			r.Answer = fmt.Sprintf("Host #%s · codice %v\n\n```text\n%s\n```", parts[1], obs.Items[0]["exit_code"], obs.Items[0]["output"])
+			return r, nil
+		}
+		if (parts[0] == "/stack" || parts[0] == "/ripristina") && !p.allow.permits("docker:plan", "") && copilotEnabled() && o.engine != nil {
+			return askPermission(r, "copilot", "Posso preparare un piano da verificare prima di applicare modifiche."), nil
+		}
+	}
+	if len(parts) > 0 && (parts[0] == "/diagnosi" || parts[0] == "/ripristina") {
 		return o.serviceQuestion(ctx, p, parts)
 	}
 	if strings.TrimSpace(q) == "/esito" {
@@ -202,13 +232,6 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 		}
 		r.Answer = f.text()
 		return r, nil
-	}
-	if fields := strings.Fields(q); len(fields) > 0 && (fields[0] == "/console" || fields[0] == "/stack") && !p.allow.permits("docker:plan", "") && p.terminal == nil && p.client == "chat" && p.model == "observer" {
-		r.Answer = "Observer può solo consultare i dati. Passa a Copilot per preparare interventi o richiedere la console."
-		return r, nil
-	}
-	if fields := strings.Fields(q); len(fields) > 0 && fields[0] == "/console" {
-		return o.consoleRequest(ctx, p, fields[1:])
 	}
 	if f := strings.Fields(q); len(f) == 4 && f[0] == "/stack" && p.allow.permits("docker:plan", f[1]) {
 		args, _ := json.Marshal(object{"resource": f[1], "action": "docker." + f[2], "container": "", "stack": f[3]})
@@ -311,7 +334,13 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 	}
 	for _, verb := range []string{"riavvia", "spegni", "arresta", "avvia ", "esegui", "correggi", "ripristina", "console", "risolvi"} {
 		if strings.Contains(strings.ToLower(q), verb) {
-			lines = append(lines, "Sono in modalità Observer. Posso verificare i dati, ma non ho il permesso di eseguire operazioni o aprire una console.")
+			if !p.terminal.matches(p) && copilotEnabled() && verb == "console" && o.consoles != nil {
+				return askPermission(r, "full", "Per usare la shell serve Full Access."), nil
+			}
+			if !p.allow.permits("docker:plan", "") && copilotEnabled() && o.engine != nil {
+				return askPermission(r, "copilot", "Per preparare modifiche serve il permesso Operazioni."), nil
+			}
+			lines = append(lines, "Con le risposte guidate usa /stack o /ripristina per preparare un piano.")
 			break
 		}
 	}

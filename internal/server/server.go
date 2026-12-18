@@ -196,7 +196,11 @@ func (a api) session(w http.ResponseWriter, r *http.Request) {
 			provider = "Risposte guidate"
 		}
 	}
-	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry, "assistant": provider, "copilot": provider != "" && copilotEnabled()})
+	model := ""
+	if provider == "OpenAI" || provider == "Ollama" {
+		model = os.Getenv("PILOT_AI_MODEL")
+	}
+	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry, "assistant": provider, "model": model, "copilot": provider != "" && copilotEnabled()})
 }
 
 func (a api) authorized(next http.HandlerFunc) http.HandlerFunc {

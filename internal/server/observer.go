@@ -55,7 +55,7 @@ var readTools = []readTool{
  max(sampled_at) FILTER(WHERE http_target=md5(s.upstream) AND status IN ('down','error')) last_failed_http
  FROM monitor_samples WHERE service_id=s.id AND sampled_at>now()-interval '1 hour') stats`},
 	{"release_history", "projects:read", "Rilasci confermati per nome progetto. Mostra stato, commit, esecuzione, ripristino e migrazioni irreversibili.", "#/deployment/projects", `SELECT project resource,confirmed_at observed_at,finished_at,state,plan->>'sha' sha,plan->>'run_id' run_id,plan->>'irreversible' irreversible,restored_id IS NOT NULL restored,owner_id IS NULL automatic FROM deployments WHERE confirmed_at IS NOT NULL`},
-	{"host_status", "hosts:read", "Disponibilità, CPU e memoria degli host per ID host.", "#/dashboard", `SELECT h.id::text resource,h.hostname name,s.collected_at observed_at,` + online + ` online,NOT (` + fresh + ` AND ` + online + `) stale,s.metrics#>>'{cpu,usage_percent}' cpu_percent,s.metrics#>>'{memory,used}' memory_used,s.metrics#>>'{memory,total}' memory_total` + latest},
+	{"host_status", "hosts:read", "Disponibilità, CPU e memoria degli host per ID host.", "#/dashboard", `SELECT h.id::text resource,h.hostname name,'console.shell.v1'=ANY(a.capabilities) shell,s.collected_at observed_at,` + online + ` online,NOT (` + fresh + ` AND ` + online + `) stale,s.metrics#>>'{cpu,usage_percent}' cpu_percent,s.metrics#>>'{memory,used}' memory_used,s.metrics#>>'{memory,total}' memory_total` + latest},
 	{"network_status", "network:read", "Indirizzi, interfacce e porte in ascolto per ID host.", "#/network", `SELECT h.id::text resource,h.hostname name,s.collected_at observed_at,NOT (` + fresh + ` AND ` + online + `) stale,s.address,
  (SELECT jsonb_agg(jsonb_build_object('name',i->'name','up',i->'link_up','addresses',i->'addrs')) FROM jsonb_array_elements(nullif(s.metrics#>'{network,interfaces}','null')) i) interfaces,
  s.metrics#>'{network,listeners_available}' listeners_available,(SELECT jsonb_agg(jsonb_build_object('port',l->'port','protocol',l->'protocol')) FROM jsonb_array_elements(nullif(s.metrics#>'{network,listeners}','null')) l) listeners` + latest},
@@ -87,11 +87,8 @@ func (p principal) tools() []readTool {
 	if p.client == "chat" && p.allow.permits("services:read", "") && p.allow.permits("docker:plan", "") && p.allow.permits("docker:read", "") {
 		out = append(out, readTool{"service_recovery_plan", "services:read", "Su richiesta di ripristino di un servizio con container fermo prepara un piano di avvio. resource è l’ID numerico del servizio. Controlla manutenzione e inventario.", "#/operations", ""})
 	}
-	if p.terminal.matches(p) {
-		if p.terminal.journal {
-			out = append(out, readTool{"journal_test", "console:session", "Scrive e rilegge Messaggio di test da Pilot nel journal con tag pilot-test. Solo host " + strconv.FormatInt(p.terminal.host, 10) + ". Codice 0 conferma la rilettura.", "#/dashboard", ""})
-		}
-		out = append(out, readTool{"host_console", "console:session", "Terminale pilot-ai sulla sola risorsa " + strconv.FormatInt(p.terminal.host, 10) + ". diagnose misura stato e disponibilità. Se autorizzato, recover verifica il guasto prima di intervenire una sola volta e ripete le misure. Codice 0 indica successo.", "#/dashboard", ""})
+	if p.terminal.matches(p) && p.allow.permits("console:session", "") {
+		out = append(out, readTool{"host_console", "console:session", "Esegue un comando shell su un host abilitato. resource è l’ID numerico dell’host. Ogni comando parte da / in una nuova shell.", "#/dashboard", ""})
 	}
 	return out
 }
@@ -102,7 +99,7 @@ func (t readTool) schema() map[string]any {
 	props := object{"resource": object{"type": "string", "description": "ID o nome indicato nella descrizione. Stringa vuota per elencare le risorse autorizzate."}}
 	required := []string{"resource"}
 	if t.name == "host_console" {
-		props["command"] = object{"type": "string", "enum": []string{"status", "repair", "verify"}}
+		props["command"] = object{"type": "string", "description": "Comando /bin/sh senza input interattivo"}
 		required = append(required, "command")
 	}
 	if t.name == "logs_search" {
@@ -159,39 +156,16 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 	switch name {
 	case "service_recovery_plan":
 		return o.servicePlan(ctx, p, key, result)
-	case "journal_test":
-		if !p.terminal.journal || key != strconv.FormatInt(p.terminal.host, 10) {
-			return result, deniedRead
-		}
-		p.terminal.serial.Lock()
-		defer p.terminal.serial.Unlock()
-		code, e := p.terminal.run(ctx, p, "journal-test")
-		if e != nil {
-			return result, e
-		}
-		result.Items = append(result.Items, object{"resource": key, "exit_code": code})
 	case "host_console":
 		cmd, _ := params["command"].(string)
-		if len(params) != 2 || key != strconv.FormatInt(p.terminal.host, 10) || !slices.Contains(p.terminal.commands(), cmd) {
-			return result, badRead
+		if len(params) != 2 || !p.terminal.matches(p) {
+			return result, deniedRead
 		}
-		p.terminal.serial.Lock()
-		defer p.terminal.serial.Unlock()
-		if cmd == "recover" || cmd == "diagnose" {
-			item, e := p.terminal.sequence(ctx, p, cmd)
-			if e != nil {
-				return result, e
-			}
-			result.Items = append(result.Items, item)
-			break
-		}
-		code, e := p.terminal.run(ctx, p, cmd)
+		item, e := p.terminal.run(ctx, p, key, cmd)
 		if e != nil {
 			return result, e
 		}
-		p.terminal.mu.Lock()
-		result.Items = append(result.Items, object{"resource": key, "command": cmd, "exit_code": code, "output": p.terminal.output})
-		p.terminal.mu.Unlock()
+		result.Items = append(result.Items, item)
 	case "proxy_plan", "dns_plan", "deploy_plan":
 		return o.domainPlan(ctx, p, t, key, result)
 	case "stack_plan":
