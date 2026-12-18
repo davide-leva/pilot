@@ -31,7 +31,9 @@ func sessionDigest(r *http.Request) [32]byte {
 
 type consoleRegistry struct {
 	sync.Mutex
-	hub    *agents.Hub
+	hub interface {
+		OpenConsole(context.Context, int64) (*agents.Terminal, error)
+	}
 	db     *sql.DB
 	active map[string]*consoleGrant
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	pb "pilot/api/proto"
 	"pilot/internal/agents"
 	"pilot/internal/testdb"
 	"strings"
@@ -78,4 +79,74 @@ func TestAssistantConsoleBoundary(t *testing.T) {
 	post(path, strings.Replace(renew, "renew", "revoke", 1), view, 200)
 	post("messages", full, view, 403)
 	post(path, renew, view, 409)
+}
+
+type testConsoleHub struct{ hosts []int64 }
+
+func (h *testConsoleHub) OpenConsole(ctx context.Context, host int64) (*agents.Terminal, error) {
+	h.hosts = append(h.hosts, host)
+	term := &agents.Terminal{Input: make(chan *pb.TerminalInput), Output: make(chan *pb.TerminalOutput, 1), Done: make(chan struct{})}
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case in := <-term.Input:
+			term.Output <- &pb.TerminalOutput{Completed: in.Assistant && in.Shell == "id -un", Account: "pilot-ai", Output: []byte("pilot-ai")}
+		}
+	}()
+	return term, nil
+}
+
+func TestAssistantConsoleAllHosts(t *testing.T) {
+	db := testdb.Open(t)
+	t.Setenv("PILOT_AI_MODE", "copilot")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := principal{client: "chat", user: 1, view: strings.Repeat("a", 32), allow: adminGrants()}
+	p.allow["console:session"] = []string{"*"}
+	_, err := db.Exec(`INSERT INTO users(username,password_hash) VALUES('admin','unused');
+ INSERT INTO hosts(hostname) VALUES('one'),('two'),('disabled');
+ INSERT INTO agents(id,host_id,certificate_hash,capabilities,last_seen) VALUES('a',1,'a','{console.shell.v1}',now()),('b',2,'b','{console.shell.v1}',now()),('c',3,'c','{console.assistant.v1}',now())`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,1,now()+interval '1 hour')", p.session[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow("INSERT INTO conversations(owner_id,title) VALUES(1,'test') RETURNING id").Scan(&p.conversation); err != nil {
+		t.Fatal(err)
+	}
+	h := &testConsoleHub{}
+	c := &consoleRegistry{db: db, hub: h, active: map[string]*consoleGrant{}}
+	g := &consoleGrant{registry: c, id: "aaaaaaaa-1111-1111-1111-111111111111", view: p.view, user: p.user, conversation: p.conversation, ctx: ctx, cancel: cancel, expires: time.Now().Add(time.Hour)}
+	c.active[p.conversation] = g
+	g.seen.Store(time.Now().UnixMilli())
+	p.terminal = g
+	o := observer{api: api{db: db}, consoles: c}
+	for _, key := range []string{"1", "2", "3"} {
+		result, err := o.read(ctx, p, "host_console", json.RawMessage(`{"resource":"`+key+`","command":"id -un"}`))
+		if key == "3" {
+			if err != missingRead {
+				t.Fatal("disabled host", err)
+			}
+			continue
+		}
+		if err != nil || len(result.Items) != 1 || result.Items[0]["output"] != "pilot-ai" {
+			t.Fatal(result, err)
+		}
+	}
+	if len(h.hosts) != 2 || h.hosts[0] != 1 || h.hosts[1] != 2 {
+		t.Fatal(h.hosts)
+	}
+	for _, change := range []func(*principal){func(x *principal) { x.user++ }, func(x *principal) { x.session[0]++ }, func(x *principal) { x.client = "mcp" }, func(x *principal) { x.conversation = "other" }} {
+		other := p
+		change(&other)
+		if c.lookup(other) != nil {
+			t.Fatal("scope leak")
+		}
+	}
+	g.close("revoked")
+	if c.lookup(p) != nil || ctx.Err() == nil {
+		t.Fatal("revocation failed")
+	}
 }
