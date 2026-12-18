@@ -1,3 +1,4 @@
+import { Recovery } from './Recovery'
 import React, { useEffect, useState } from 'react'
 import { Alert, Badge, Button } from '@avel/ui'
 import { ClipboardCheck, History } from 'lucide-react'
@@ -98,6 +99,7 @@ export function Operations({ initialHost, planId, embedded = false }) {
               </p>
             </div>
           </div>
+          <Recovery />
           <section className="panel plan">
             <h2>
               <ClipboardCheck />
@@ -193,12 +195,16 @@ export function Operations({ initialHost, planId, embedded = false }) {
               {p.attempt > 0 &&
                 ' · Tentativo ' + p.attempt + (p.docker ? '' : '/3')}
             </p>
-            {p.proposed_by && (
-              <p>
-                Proposto da{' '}
-                {p.proposed_by === 'chat' ? 'Copilot' : p.proposed_by} ·
-                Ripristino manuale
-              </p>
+            {p.proposed_by === 'autonomous' ? (
+              <p>Riavvio automatico preautorizzato</p>
+            ) : (
+              p.proposed_by && (
+                <p>
+                  Proposto da{' '}
+                  {p.proposed_by === 'chat' ? 'Copilot' : p.proposed_by} ·
+                  Ripristino manuale
+                </p>
+              )
             )}
             {p.state === 'completed' &&
               ['docker.start', 'docker.restart', 'docker.update'].includes(

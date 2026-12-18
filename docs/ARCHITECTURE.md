@@ -287,7 +287,7 @@ Gli ambiti sono proposti da Pilot. Un’operazione composta filtra ogni risorsa 
 | **Copilot** | Lettura e preparazione di piani | Un utente autorizzato conferma il piano in AvelStudio |
 | **Autonomous** | Esecuzione di operazioni preautorizzate su risorse specifiche | Una regola amministrativa esplicita definisce azione, risorse, condizioni e limiti |
 
-**Copilot** è la modalità iniziale della chat. I nuovi client MCP partono in **Observer**. La modalità effettiva è limitata dai permessi dell’utente, del client e dell’istanza. **Autonomous** è una fase successiva, disabilitata inizialmente. Un esempio ammissibile è un solo riavvio di un container autorizzato dopo più controlli falliti, con un intervallo minimo tra interventi e verifica finale. La modifica delle autorizzazioni, la cancellazione di dati e gli interventi sull’accesso amministrativo restano fuori dalle automazioni autonome.
+**Copilot** è la modalità iniziale della chat. I nuovi client MCP partono in **Observer**. La modalità effettiva è limitata dai permessi dell’utente, del client e dell’istanza. **Autonomous** è disabilitata inizialmente. In B16 il server applica una regola deterministica per un solo riavvio di un container autorizzato dopo più controlli HTTP falliti, con un intervallo minimo tra interventi e verifica finale. La configurazione dell’istanza e l’autorizzazione amministrativa in Operations sono entrambe necessarie. Chat e MCP non possono concedere questa autorizzazione. La modifica delle autorizzazioni, la cancellazione di dati e gli interventi sull’accesso amministrativo restano fuori dalle automazioni autonome.
 
 ### Risoluzione dei problemi e delega della console
 

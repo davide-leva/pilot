@@ -195,3 +195,10 @@ Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali d
 - [x] Diagnosi per servizio, ripristino mirato del container fermo e resoconto persistente.
 
 Il [confronto con la demo](AUDIT_DEMO.md) distingue le verifiche di navigazione dalle prove operative e dalle validazioni ancora necessarie fuori dal lab.
+
+## B16 · Ripristino automatico circoscritto
+
+- [x] **B16.1** Rilevamento dei guasti HTTP, vincolo a host e container, soglie, manutenzione, autorizzazione revocabile, esecuzione tramite River e agent, verifica Docker e HTTP. Resoconto con metriche, categorie dei log host e modifiche recenti. Notifica nel pannello e canale opzionale.
+- [x] **B16.2** Configurazione in Operations, sospensione e ultimi 20 resoconti. [Guida operativa](../README.md#ripristino-automatico-di-un-servizio).
+
+Il riavvio non cambia la versione distribuita e non ha un’operazione inversa. Il rollback di un deploy fallito segue B13. La sostituzione autonoma di una release già accettata resta fuori dal perimetro di questa regola.

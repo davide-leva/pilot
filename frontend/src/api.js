@@ -89,6 +89,13 @@ async function request(
           ? 'Credenziali non valide'
           : 'Errore Pilot (' + response.status + ')'),
     )
+  if (
+    expectList === 'recovery' &&
+    Array.isArray(data?.rules) &&
+    Array.isArray(data?.targets) &&
+    Array.isArray(data?.runs)
+  )
+    return data
   if (expectList === 'monitor' && Array.isArray(data?.rules)) return data
   if (expectList === 'gitStatus') {
     if (typeof data?.ssh !== 'boolean' || typeof data?.https !== 'boolean')
@@ -645,3 +652,7 @@ export async function planStream(id, signal) {
 }
 export const changeResource = (body) =>
   request('reconcile/resources/' + (body.id ? 'confirm' : 'plan'), 'POST', body)
+export const recoverySnapshot = () =>
+  request('operations/recovery', 'GET', undefined, 'recovery')
+export const recoveryChange = (data) =>
+  request('operations/recovery', 'POST', data)
