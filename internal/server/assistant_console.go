@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -28,7 +29,13 @@ type consoleRegistry struct {
 	active map[string]*consoleGrant
 }
 
+const chatGrace = 90 * time.Second
+
+var chatView = regexp.MustCompile("^[a-f0-9]{32}$")
+
 type consoleGrant struct {
+	view                    string
+	seen                    atomic.Int64
 	diagnostic              bool
 	tools                   []string
 	output                  string
@@ -54,7 +61,7 @@ func (g *consoleGrant) audit(event string) bool {
 	return err == nil
 }
 func (g *consoleGrant) matches(p principal) bool {
-	return g != nil && p.client == "chat" && g.session == p.session && g.user == p.user && g.conversation == p.conversation && g.ctx.Err() == nil && time.Now().Before(g.expires)
+	return g != nil && p.client == "chat" && g.view == p.view && g.live() && g.session == p.session && g.user == p.user && g.conversation == p.conversation && g.ctx.Err() == nil && time.Now().Before(g.expires)
 }
 func (c *consoleRegistry) lookup(p principal) *consoleGrant {
 	if c == nil {
@@ -79,9 +86,12 @@ func (g *consoleGrant) close(reason string) {
 	c.Unlock()
 	g.audit(reason)
 }
+func (g *consoleGrant) live() bool {
+	return g.view == "" || time.Since(time.UnixMilli(g.seen.Load())) < chatGrace
+}
 func (g *consoleGrant) valid() bool {
 	var ok bool
-	return copilotEnabled() && g.registry.db.QueryRowContext(g.ctx, `SELECT EXISTS(SELECT FROM sessions s JOIN users u ON u.id=s.user_id JOIN agents a ON a.host_id=$3 WHERE s.token_hash=$1 AND s.expires_at>now() AND u.id=$2 AND u.username='admin' AND 'console.assistant.v1'=ANY(a.capabilities) AND a.last_seen>now()-interval '30 seconds')`, g.session[:], g.user, g.host).Scan(&ok) == nil && ok
+	return g.live() && copilotEnabled() && g.registry.db.QueryRowContext(g.ctx, `SELECT EXISTS(SELECT FROM sessions s JOIN users u ON u.id=s.user_id JOIN agents a ON a.host_id=$3 WHERE s.token_hash=$1 AND s.expires_at>now() AND u.id=$2 AND u.username='admin' AND 'console.assistant.v1'=ANY(a.capabilities) AND a.last_seen>now()-interval '30 seconds')`, g.session[:], g.user, g.host).Scan(&ok) == nil && ok
 }
 func (g *consoleGrant) watch() {
 	ticker := time.NewTicker(time.Second)
@@ -104,8 +114,14 @@ func (g *consoleGrant) watch() {
 }
 func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, diagnostic, journal bool, tools ...string) (*consoleGrant, error) {
 	until := time.Now().Add(duration)
+	if p.view != "" {
+		if !chatView.MatchString(p.view) || duration != 0 || c.db.QueryRow("SELECT expires_at FROM sessions WHERE token_hash=$1 AND user_id=$2 AND expires_at>now()", p.session[:], p.user).Scan(&until) != nil {
+			return nil, deniedRead
+		}
+	}
 	ctx, cancel := context.WithDeadline(context.Background(), until)
-	g := &consoleGrant{diagnostic: diagnostic, registry: c, id: fmt.Sprintf("%x", randomID()), conversation: p.conversation, session: p.session, user: p.user, host: host, model: os.Getenv("PILOT_AI_PROVIDER") + "/" + os.Getenv("PILOT_AI_MODEL"), expires: until, ctx: ctx, cancel: cancel, activity: "Sessione pronta"}
+	g := &consoleGrant{view: p.view, diagnostic: diagnostic, registry: c, id: fmt.Sprintf("%x", randomID()), conversation: p.conversation, session: p.session, user: p.user, host: host, model: os.Getenv("PILOT_AI_PROVIDER") + "/" + os.Getenv("PILOT_AI_MODEL"), expires: until, ctx: ctx, cancel: cancel, activity: "Sessione pronta"}
+	g.seen.Store(time.Now().UnixMilli())
 	success := false
 	defer func() {
 		if !success {
@@ -115,7 +131,7 @@ func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, 
 	if !g.valid() {
 		return nil, deniedRead
 	}
-	if len(tools) > 24 || diagnostic && journal {
+	if len(tools) > 24 || diagnostic && journal && p.view == "" {
 		return nil, deniedRead
 	}
 	for _, name := range tools {
@@ -168,7 +184,17 @@ func (c *consoleRegistry) open(p principal, host int64, duration time.Duration, 
 	}
 	c.Lock()
 	defer c.Unlock()
-	if c.active[p.conversation] != nil || !g.valid() || !g.audit(map[bool]string{true: "granted:diagnostic", false: "granted"}[diagnostic]) {
+	grantEvent := "granted"
+	if diagnostic {
+		grantEvent += ":diagnostic"
+	}
+	if journal {
+		grantEvent += ":journal"
+	}
+	if p.view != "" {
+		grantEvent += ":chat"
+	}
+	if c.active[p.conversation] != nil || !g.valid() || !g.audit(grantEvent) {
 		return nil, deniedRead
 	}
 	c.active[p.conversation] = g
@@ -268,6 +294,8 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 	if r.Method == "POST" {
 		var in struct {
 			Host       int64
+			UntilClose bool `json:"until_close"`
+			Renew      string
 			Diagnostic *bool
 			Minutes    int
 			Revoke     string
@@ -278,7 +306,13 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 			fail(w, 400, "Richiesta non valida")
 			return
 		}
-		if in.Revoke != "" {
+		if in.Renew != "" {
+			if g == nil || g.view == "" || g.id != in.Renew {
+				fail(w, 409, "Sessione terminata")
+				return
+			}
+			g.seen.Store(time.Now().UnixMilli())
+		} else if in.Revoke != "" {
 			if g == nil || g.id != in.Revoke {
 				fail(w, 409, "Sessione terminata")
 				return
@@ -286,7 +320,9 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 			g.close("revoked")
 			g = nil
 		} else {
-			if g != nil || in.Host <= 0 || (in.Minutes != 1 && in.Minutes != 5) {
+			timed := !in.UntilClose && p.view == "" && (in.Minutes == 1 || in.Minutes == 5)
+			chat := in.UntilClose && in.Minutes == 0 && chatView.MatchString(p.view)
+			if g != nil || in.Host <= 0 || !(timed || chat) {
 				fail(w, 409, "Delega non valida")
 				return
 			}
@@ -305,7 +341,7 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 	list := []object{}
 	if g != nil {
 		g.mu.Lock()
-		list = append(list, object{"id": g.id, "host": g.host, "expires": g.expires, "activity": g.activity, "history": slices.Clone(g.history), "diagnostic": g.diagnostic, "commands": g.commands(), "journal": g.journal})
+		list = append(list, object{"id": g.id, "until_close": g.view != "", "host": g.host, "expires": g.expires, "activity": g.activity, "history": slices.Clone(g.history), "diagnostic": g.diagnostic, "commands": g.commands(), "journal": g.journal})
 		g.mu.Unlock()
 	}
 	json.NewEncoder(w).Encode(list)
@@ -318,6 +354,8 @@ func sessionDigest(r *http.Request) [32]byte {
 // A review is transient UI state. Only the authenticated grant endpoint
 // can open a terminal, and restoring a saved turn never requests a grant.
 type consoleTarget struct {
+	Scope        string   `json:"scope,omitempty"`
+	Reason       string   `json:"reason,omitempty"`
 	Capabilities []string `json:"capabilities"`
 	Journal      bool     `json:"journal"`
 	Host         int64    `json:"host_id"`
@@ -363,7 +401,7 @@ func (o observer) consoleRequest(ctx context.Context, p principal, args []string
 			r.Answer = "L’host non ha il terminale dedicato abilitato. Verifica la configurazione dell’agent con `--assistant-console`."
 		default:
 			r.ConsoleReview = &target
-			r.Answer = fmt.Sprintf("Ho selezionato l’host #%d. Controlla la durata e premi **Autorizza sessione** per attivare la console.", target.Host)
+			r.Answer = fmt.Sprintf("Ho selezionato l’host #%d. Scegli i permessi e conferma qui in chat per aprire la console.", target.Host)
 		}
 	}
 	return r, nil
@@ -489,4 +527,35 @@ func (g *consoleGrant) sequence(ctx context.Context, p principal, cmd string) (o
 		}
 	}
 	return object{"resource": strconv.FormatInt(g.host, 10), "command": cmd, "output": strings.Join(lines, "\n"), "exit_code": map[bool]int{true: 0, false: 1}[healthy], "summary": summary}, nil
+}
+
+// A model can only propose a review. The browser confirms through consoleAccess.
+func (o observer) requestConsole(ctx context.Context, p principal, r chatReply, args json.RawMessage) (chatReply, error) {
+	var in struct{ Resource, Scope, Reason string }
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(args, &fields) != nil || len(fields) != 3 || json.Unmarshal(args, &in) != nil || !slices.Contains([]string{"diagnostic", "repair", "journal"}, in.Scope) || strings.TrimSpace(in.Reason) == "" || len([]rune(in.Reason)) > 300 || sensitiveInput.MatchString(in.Reason) {
+		return r, badRead
+	}
+	id, err := strconv.ParseInt(in.Resource, 10, 64)
+	if err != nil || id < 1 || !p.allow.permits("hosts:read", in.Resource) {
+		return r, deniedRead
+	}
+	review, err := o.consoleRequest(ctx, p, []string{in.Resource})
+	if err != nil {
+		return r, err
+	}
+	r.Answer = review.Answer
+	if target := review.ConsoleReview; target != nil {
+		if target.Host != id {
+			return r, deniedRead
+		}
+		if in.Scope == "journal" && !target.Journal {
+			r.Answer = "Questo host non dispone dello strumento per la prova del journal."
+			return r, nil
+		}
+		target.Scope, target.Reason = in.Scope, in.Reason
+		r.ConsoleReview = target
+		r.Answer = fmt.Sprintf("Per proseguire mi serve la console dell’host #%d. Puoi autorizzarmi qui sotto oppure rifiutare.", id)
+	}
+	return r, nil
 }

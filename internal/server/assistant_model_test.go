@@ -93,3 +93,43 @@ func TestAssistantCostGuard(t *testing.T) {
 		t.Fatal("expected second round to exceed budget")
 	}
 }
+
+func TestAssistantConsoleProposal(t *testing.T) {
+	db := testdb.Open(t)
+	t.Setenv("PILOT_AI_MODE", "copilot")
+	_, err := db.Exec(`INSERT INTO hosts(hostname) VALUES('web'); INSERT INTO agents(id,host_id,certificate_hash,capabilities,last_seen) VALUES('a',1,'a','{console.assistant.v1}',now())`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := observer{api: api{db: db}, consoles: &consoleRegistry{}}
+	p := principal{user: 1, client: "chat", conversation: "test", allow: grants{"hosts:read": {"1"}, "docker:plan": {"*"}}}
+	for _, tc := range []struct {
+		client  string
+		copilot bool
+	}{{"chat", true}, {"chat", false}, {"mcp", true}} {
+		p.client = tc.client
+		if tc.copilot {
+			p.allow["docker:plan"] = []string{"*"}
+		} else {
+			delete(p.allow, "docker:plan")
+		}
+		allowed := tc.client == "chat" && tc.copilot
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(b), `"name":"request_console"`) != allowed || strings.Contains(string(b), `"name":"host_console"`) {
+				t.Error("wrong tools")
+			}
+			fmt.Fprint(w, `{"status":"completed","output":[{"type":"function_call","name":"request_console","call_id":"c","arguments":"{\"resource\":\"1\",\"scope\":\"diagnostic\",\"reason\":\"Verifico il processo locale.\"}"}]}`)
+		}))
+		m := modelClient{provider: "openai", endpoint: srv.URL, model: "test", client: srv.Client(), key: []byte("fake-key"), remaining: 100000}
+		r, err := o.complete(context.Background(), p, "verifica web", nil, m)
+		srv.Close()
+		if allowed {
+			if err != nil || r.ConsoleReview == nil || r.ConsoleReview.Name != "web" || r.ConsoleReview.Scope != "diagnostic" || len(o.consoles.active) != 0 {
+				t.Fatal(r, err)
+			}
+		} else if err != deniedRead || r.ConsoleReview != nil {
+			t.Fatal(r, err)
+		}
+	}
+}

@@ -20,6 +20,7 @@ import (
 // always denies access. Resource keys are stable IDs, never display labels.
 type grants map[string][]string
 type principal struct {
+	view                        string
 	session                     [32]byte
 	terminal                    *consoleGrant
 	user                        int64

@@ -80,7 +80,7 @@ func (o observer) chatRoutes(r chi.Router) {
 					g[t.scope] = []string{"*"}
 				}
 			}
-			fn(w, r, principal{user: user, session: sessionDigest(r), client: "chat", allow: g, model: "guided"})
+			fn(w, r, principal{user: user, view: r.Header.Get("X-Pilot-Chat"), session: sessionDigest(r), client: "chat", allow: g, model: "guided"})
 		})
 	}
 	r.Get("/assistant/conversations/{id}/plans", protect(o.planStream))

@@ -160,3 +160,25 @@ func TestAssistantConsoleRequest(t *testing.T) {
 		t.Fatal(reply, err)
 	}
 }
+
+func TestAssistantConsoleView(t *testing.T) {
+	p := principal{client: "chat", user: 1, conversation: "thread", view: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	g := &consoleGrant{view: p.view, conversation: p.conversation, user: p.user, ctx: context.Background(), expires: time.Now().Add(time.Hour)}
+	g.seen.Store(time.Now().UnixMilli())
+	if !g.matches(p) {
+		t.Fatal("open chat denied")
+	}
+	other := p
+	other.view = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if g.matches(other) {
+		t.Fatal("another tab reused the grant")
+	}
+	other.view = ""
+	if g.matches(other) {
+		t.Fatal("missing tab reused the grant")
+	}
+	g.seen.Store(time.Now().Add(-chatGrace - time.Second).UnixMilli())
+	if g.matches(p) {
+		t.Fatal("lost chat still allowed")
+	}
+}
