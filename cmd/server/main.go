@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
@@ -13,6 +14,7 @@ import (
 	"pilot/internal/logs"
 	"pilot/internal/monitor"
 	"pilot/internal/operations"
+	"strconv"
 	"time"
 	_ "time/tzdata"
 
@@ -57,6 +59,26 @@ func main() {
 	vault, err := secrets.Open(ctx, db, "/state/secrets.key")
 	if err != nil {
 		log.Fatal(err)
+	}
+	if len(os.Args) >= 3 && os.Args[1] == "publish-service" {
+		id, e := strconv.ParseInt(os.Args[2], 10, 64)
+		if e != nil || id <= 0 || len(os.Args) > 4 {
+			log.Fatal("publish-service ID [PIANO]")
+		}
+		var user int64
+		if db.QueryRowContext(ctx, "SELECT id FROM users WHERE username='admin'").Scan(&user) != nil {
+			log.Fatal("Amministratore non disponibile")
+		}
+		var plan string
+		if len(os.Args) == 4 {
+			plan = os.Args[3]
+		}
+		result, e := server.PublishService(context.Background(), db, vault, user, id, plan)
+		if e != nil {
+			log.Fatal(e)
+		}
+		json.NewEncoder(os.Stdout).Encode(result)
+		return
 	}
 	engine, err := operations.New(ctx, db)
 	if err != nil {

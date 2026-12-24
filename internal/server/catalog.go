@@ -109,6 +109,7 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 	}
 	r.Put("/reconcile/static", admin(a.editStatic))
 	r.Post("/services", admin(a.service))
+	r.Post("/services/{id}/publish", admin(a.publishService(v)))
 	r.Put("/services/{id}", admin(a.service))
 	r.Delete("/services/{id}", admin(a.service))
 	r.Put("/providers/{kind}", admin(func(w http.ResponseWriter, r *http.Request) { a.providerConfig(w, r, v) }))
