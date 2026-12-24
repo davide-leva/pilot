@@ -9,7 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
+	instance "pilot/internal/settings"
+
 	"slices"
 	"strings"
 )
@@ -52,7 +53,7 @@ type modelClient struct {
 type costBudget struct{ remaining, inputRate, outputRate int64 }
 
 func configuredBudget() (*costBudget, error) {
-	if os.Getenv("PILOT_AI_MAX_CENTS") == "" {
+	if instance.Get("PILOT_AI_MAX_CENTS") == "" {
 		return nil, nil
 	}
 	cents := numberEnv("PILOT_AI_MAX_CENTS", 0, 1000000)
@@ -108,7 +109,7 @@ func (m *modelClient) post(ctx context.Context, path string, in object, out any)
 	return nil
 }
 func (o observer) modelReply(ctx context.Context, p principal, q string, history []chatTurn, provider string) (chatReply, error) {
-	m := modelClient{provider: provider, model: os.Getenv("PILOT_AI_MODEL"), remaining: numberEnv("PILOT_AI_INPUT_BYTES", 100000, 500000), client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	m := modelClient{provider: provider, model: instance.Get("PILOT_AI_MODEL"), remaining: numberEnv("PILOT_AI_INPUT_BYTES", 100000, 500000), client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	if m.model == "" {
 		return chatReply{}, modelFailed
 	}
@@ -130,7 +131,7 @@ func (o observer) modelReply(ctx context.Context, p principal, q string, history
 		defer clear(key)
 		m.key = key
 	case "ollama":
-		m.endpoint = strings.TrimSuffix(os.Getenv("PILOT_OLLAMA_URL"), "/")
+		m.endpoint = strings.TrimSuffix(instance.Get("PILOT_OLLAMA_URL"), "/")
 		if m.endpoint == "" {
 			m.endpoint = "http://127.0.0.1:11434"
 		}

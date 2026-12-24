@@ -6,7 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
+	instance "pilot/internal/settings"
+
 	"regexp"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ func (r *chatReply) cite(obs observation) {
 var sensitiveInput = regexp.MustCompile(`(?i)(password|passphrase|authorization|api[_ -]?key|token|secret|chiave privata)\s*[:=]\s*\S|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|://[^/\s]+:[^/\s]+@|\bsk-[a-zA-Z0-9_-]{16,}`)
 
 func numberEnv(name string, fallback, max int) int {
-	n, e := strconv.Atoi(os.Getenv(name))
+	n, e := strconv.Atoi(instance.Get(name))
 	if e != nil || n < 1 || n > max {
 		return fallback
 	}
@@ -258,7 +259,7 @@ func (o observer) respond(ctx context.Context, p principal, q string, history []
 		r.Answer = fmt.Sprintf("Ho preparato il piano **%s** per lo stack **%s**. Controlla i container e le possibili interruzioni con **Esamina piano** prima di confermare. Nessun comando è stato inviato.", obs.Items[0]["resource"], f[3])
 		return r, nil
 	}
-	if provider := os.Getenv("PILOT_AI_PROVIDER"); provider != "" && provider != "guided" {
+	if provider := instance.Get("PILOT_AI_PROVIDER"); provider != "" && provider != "guided" {
 		return o.modelReply(ctx, p, q, history, provider)
 	}
 	obs, err := o.guidedRead(ctx, p, q)

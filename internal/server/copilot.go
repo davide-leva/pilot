@@ -5,7 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"os"
+	instance "pilot/internal/settings"
+
 	"pilot/internal/operations"
 	"strconv"
 )
@@ -26,7 +27,7 @@ func knownScope(scope string) bool {
 	}
 	return false
 }
-func copilotEnabled() bool { v := os.Getenv("PILOT_AI_MODE"); return v == "" || v == "copilot" }
+func copilotEnabled() bool { v := instance.Get("PILOT_AI_MODE"); return v == "" || v == "copilot" }
 func grantID(d delegation) string {
 	b, _ := json.Marshal(d)
 	return fmt.Sprintf("%x", sha256.Sum256(b))
@@ -36,7 +37,7 @@ func proposalAllowed(client, grant, scope, key string) bool {
 	case "":
 		return true
 	case "chat":
-		return os.Getenv("PILOT_AI_ENABLED") == "1" && copilotEnabled()
+		return instance.Get("PILOT_AI_ENABLED") == "1" && copilotEnabled()
 	}
 	if cfg := mcpSettings(); cfg != nil {
 		for _, d := range cfg.clients {

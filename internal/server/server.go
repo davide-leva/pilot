@@ -11,7 +11,8 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"os"
+	instance "pilot/internal/settings"
+
 	"pilot/internal/agents"
 	"pilot/internal/operations"
 	"pilot/internal/secrets"
@@ -27,6 +28,9 @@ func Bootstrap(ctx context.Context, db *sql.DB, password string) error {
 	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&exists); err != nil || exists {
 		return err
 	}
+	if password == "" {
+		return nil
+	}
 	if len(password) < 12 || len(password) > 72 {
 		return errors.New("PILOT_ADMIN_PASSWORD deve contenere da 12 a 72 byte")
 	}
@@ -34,7 +38,7 @@ func Bootstrap(ctx context.Context, db *sql.DB, password string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, "INSERT INTO users(username,password_hash) VALUES ('admin',$1) ON CONFLICT DO NOTHING", string(hash))
+	_, err = db.ExecContext(ctx, "WITH initialized AS (UPDATE pilot_setup SET step=7,code_hash=NULL,expires_at=NULL,pending_factor=NULL,pending_recovery=NULL WHERE step=1 RETURNING step) INSERT INTO users(username,password_hash) SELECT 'admin',$1 FROM initialized ON CONFLICT DO NOTHING", string(hash))
 	return err
 }
 
@@ -69,11 +73,26 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 			}
 			json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 		})
-		r.Post("/login", a.login)
-		a.inventory(r)
-		if os.Getenv("PILOT_AI_ENABLED") == "1" {
-			o.chatRoutes(r)
+		r.Post("/login", func(w http.ResponseWriter, r *http.Request) { a.login(w, r, vault) })
+		r.Get("/setup/status", a.setupStatus)
+		if vault != nil {
+			r.Post("/setup/prepare", a.enrollAdmin(vault, true))
+			r.Post("/setup/admin", a.enrollAdmin(vault, false))
+			a.setupRoutes(r, hub, vault)
 		}
+		a.inventory(r)
+		r.Group(func(r chi.Router) {
+			r.Use(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if instance.Get("PILOT_AI_ENABLED") != "1" {
+						fail(w, 404, "Assistente disattivato")
+						return
+					}
+					next.ServeHTTP(w, r)
+				})
+			})
+			o.chatRoutes(r)
+		})
 		if vault != nil {
 			a.secretRoutes(r, vault)
 			a.catalogRoutes(r, vault, engine)
@@ -95,7 +114,7 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 				w.Write(rows)
 			}))
 			r.Post("/agents/invitations", a.authorized(func(w http.ResponseWriter, r *http.Request) {
-				inv, err := hub.Invite(r.Context())
+				inv, err := hub.SetupInvite(r.Context(), "")
 				if err != nil {
 					unavailable(w)
 					return
@@ -116,8 +135,8 @@ func fail(w http.ResponseWriter, status int, message string) {
 }
 func unavailable(w http.ResponseWriter) { fail(w, 503, "Database non disponibile") }
 
-func (a api) login(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Username, Password string }
+func (a api) login(w http.ResponseWriter, r *http.Request, v *secrets.Vault) {
+	var body struct{ Username, Password, OTP string }
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&body) != nil || dec.Decode(new(any)) != io.EOF || body.Username == "" || body.Password == "" || len(body.Password) > 72 {
@@ -134,15 +153,20 @@ func (a api) login(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var id int64
 	var hash string
+	var factor []byte
 	// B01 has a single administrator. Compare the hash even for an unknown name.
-	if err := a.db.QueryRowContext(ctx, "SELECT id,password_hash FROM users WHERE username='admin'").Scan(&id, &hash); err != nil {
+	if err := a.db.QueryRowContext(ctx, "SELECT id,password_hash,factor FROM users WHERE username='admin'").Scan(&id, &hash, &factor); err != nil {
 		unavailable(w)
 		return
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)) != nil || body.Username != "admin" {
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)) != nil || body.Username != "admin" || len(factor) > 0 && !a.consumeFactor(ctx, v, id, factor, body.OTP) {
 		fail(w, 401, "Credenziali non valide")
 		return
 	}
+	a.issueSession(w, r, id)
+}
+func (a api) issueSession(w http.ResponseWriter, r *http.Request, id int64) {
+	ctx := r.Context()
 	token := make([]byte, 32)
 	rand.Read(token)
 	value := base64.RawURLEncoding.EncodeToString(token)
@@ -186,8 +210,8 @@ func (a api) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	provider := ""
-	if user == "admin" && os.Getenv("PILOT_AI_ENABLED") == "1" {
-		switch os.Getenv("PILOT_AI_PROVIDER") {
+	if user == "admin" && instance.Get("PILOT_AI_ENABLED") == "1" {
+		switch instance.Get("PILOT_AI_PROVIDER") {
 		case "openai":
 			provider = "OpenAI"
 		case "ollama":
@@ -198,7 +222,7 @@ func (a api) session(w http.ResponseWriter, r *http.Request) {
 	}
 	model := ""
 	if provider == "OpenAI" || provider == "Ollama" {
-		model = os.Getenv("PILOT_AI_MODEL")
+		model = instance.Get("PILOT_AI_MODEL")
 	}
 	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry, "assistant": provider, "model": model, "copilot": provider != "" && copilotEnabled()})
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io/fs"
 	"log"
 	"net"
@@ -13,12 +14,14 @@ import (
 	"pilot/internal/monitor"
 	"pilot/internal/operations"
 	"time"
+	_ "time/tzdata"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"pilot"
 	"pilot/internal/secrets"
 	"pilot/internal/server"
+	"pilot/internal/settings"
 )
 
 func main() {
@@ -34,10 +37,21 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	if len(os.Args) == 2 && os.Args[1] == "setup-code" {
+		code, err := server.SetupCode(ctx, db)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(code)
+		return
+	}
 	if err = goose.UpContext(ctx, db, "migrations"); err != nil {
 		log.Fatal(err)
 	}
 	if err = server.Bootstrap(ctx, db, os.Getenv("PILOT_ADMIN_PASSWORD")); err != nil {
+		log.Fatal(err)
+	}
+	if err = settings.Load(ctx, db); err != nil {
 		log.Fatal(err)
 	}
 	vault, err := secrets.Open(ctx, db, "/state/secrets.key")

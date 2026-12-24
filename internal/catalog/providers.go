@@ -241,3 +241,26 @@ func (a Adapter) ZoneName(ctx context.Context, id string) string {
 	}
 	return strings.ToLower(response.Result.Name)
 }
+
+// NPMLogin exchanges the password for a bearer token without forwarding
+// credentials across redirects. Only the returned token enters the vault.
+func NPMLogin(ctx context.Context, client *http.Client, endpoint, email, password string) (string, error) {
+	body, _ := json.Marshal(map[string]string{"identity": email, "secret": password})
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint+"/api/tokens", bytes.NewReader(body))
+	if err != nil {
+		return "", ErrProvider
+	}
+	req.Header.Set("Content-Type", "application/json")
+	c := *client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := c.Do(req)
+	if err != nil {
+		return "", errors.New("Nginx Proxy Manager non raggiungibile")
+	}
+	defer res.Body.Close()
+	var reply struct{ Token string }
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&reply) != nil || reply.Token == "" {
+		return "", errors.New("Accesso a Nginx Proxy Manager non riuscito. Controlla URL, email e password.")
+	}
+	return reply.Token, nil
+}

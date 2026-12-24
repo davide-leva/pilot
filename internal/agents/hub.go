@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	pb "pilot/api/proto"
 	"pilot/internal/inventory"
@@ -60,7 +62,9 @@ func New(db *sql.DB, path string) (*Hub, *grpc.Server, error) {
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(ca)
-	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{KeyPair{DER: der, Key: key}.TLS()}, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven}
+	chain := KeyPair{DER: der, Key: key}.TLS()
+	chain.Certificate = append(chain.Certificate, ca.Raw)
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{chain}, ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven}
 	s := grpc.NewServer(grpc.Creds(credentials.NewTLS(cfg)), grpc.MaxRecvMsgSize(4<<20))
 	h := &Hub{LogsBroker: logs.New(nil), db: db, ca: ca, key: pair.Key}
 	pb.RegisterAgentsServer(s, h)
@@ -68,15 +72,21 @@ func New(db *sql.DB, path string) (*Hub, *grpc.Server, error) {
 }
 
 type Invitation struct {
+	ID      string    `json:"id,omitempty"`
 	Code    string    `json:"code"`
 	Expires time.Time `json:"expires_at"`
+}
+
+func (h *Hub) invitationCode(token string) string {
+	pin := sha256.Sum256(h.ca.Raw)
+	return base64.RawURLEncoding.EncodeToString(pin[:]) + "." + token
 }
 
 func (h *Hub) Invite(ctx context.Context) (Invitation, error) {
 	token := rand.Text()
 	digest := sha256.Sum256([]byte(token))
 	var inv Invitation
-	inv.Code = base64.RawURLEncoding.EncodeToString(h.ca.Raw) + "." + token
+	inv.Code = h.invitationCode(token)
 	err := h.db.QueryRowContext(ctx, `WITH expired AS (DELETE FROM enrollment_tokens WHERE expires_at<=now())
  INSERT INTO enrollment_tokens VALUES ($1,now()+interval '10 minutes') RETURNING expires_at`, digest[:]).Scan(&inv.Expires)
 	return inv, err
@@ -119,6 +129,9 @@ func (h *Hub) Register(ctx context.Context, r *pb.Registration) (*pb.Identity, e
 	if _, err = tx.ExecContext(ctx, "INSERT INTO agents(id,host_id,certificate_hash) VALUES($1,$2,$3)", id.AgentId, id.HostId, fingerprint[:]); err != nil {
 		return nil, unavailable
 	}
+	if _, err = tx.ExecContext(ctx, "UPDATE setup_invites SET agent_id=$1 WHERE digest=$2", id.AgentId, digest[:]); err != nil {
+		return nil, unavailable
+	}
 	if tx.Commit() != nil {
 		return nil, unavailable
 	}
@@ -132,6 +145,12 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 		return denied
 	}
 	fingerprint := sha256.Sum256(leaf.Raw)
+	var ip string
+	if p, ok := peer.FromContext(ctx); ok {
+		if addr, ok := p.Addr.(*net.TCPAddr); ok {
+			ip = addr.IP.String()
+		}
+	}
 	ack := &pb.Receipt{AgentId: leaf.Subject.CommonName}
 	for {
 		beat, err := stream.Recv()
@@ -145,9 +164,9 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 			return status.Error(codes.InvalidArgument, "heartbeat non valido")
 		}
 		caps, _ := json.Marshal(append([]string{}, beat.Capabilities...))
-		err = h.db.QueryRowContext(ctx, `UPDATE agents SET last_seen=now(), version=$1,
+		err = h.db.QueryRowContext(ctx, `UPDATE agents SET last_seen=now(), version=$1, peer_ip=NULLIF($5,'')::inet,
  capabilities=ARRAY(SELECT jsonb_array_elements_text($2::jsonb))
- WHERE id=$3 AND certificate_hash=$4 RETURNING host_id`, beat.Version, string(caps), ack.AgentId, fingerprint[:]).Scan(&ack.HostId)
+ WHERE id=$3 AND certificate_hash=$4 RETURNING host_id`, beat.Version, string(caps), ack.AgentId, fingerprint[:], ip).Scan(&ack.HostId)
 		if errors.Is(err, sql.ErrNoRows) {
 			return denied
 		}
@@ -197,8 +216,48 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 func (h *Hub) List(ctx context.Context) (json.RawMessage, error) {
 	var result json.RawMessage
 	err := h.db.QueryRowContext(ctx, `SELECT coalesce(json_agg(row_to_json(a)), '[]') FROM (
- SELECT agents.id,host_id,hostname,version,capabilities,last_seen,
+ SELECT agents.id,i.id AS invitation_id,host_id,hostname,version,capabilities,last_seen,host(peer_ip) AS ip,
+ (SELECT available FROM docker_environments d WHERE d.host_id=agents.host_id AND d.local_id='local') AS docker,
  coalesce(last_seen > now()-interval '30 seconds',false) AS online
- FROM agents JOIN hosts ON hosts.id=host_id ORDER BY host_id) a`).Scan(&result)
+ FROM agents JOIN hosts ON hosts.id=host_id LEFT JOIN setup_invites i ON i.agent_id=agents.id ORDER BY host_id) a`).Scan(&result)
 	return result, err
+}
+
+// SetupInvite rotates just one unclaimed invitation. Registration and rotation
+// lock the token first so they cannot both succeed.
+func (h *Hub) SetupInvite(ctx context.Context, id string) (Invitation, error) {
+	var inv Invitation
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		return inv, err
+	}
+	defer tx.Rollback()
+	if id != "" {
+		if len(id) < 6 {
+			return inv, sql.ErrNoRows
+		}
+		var old []byte
+		if err = tx.QueryRowContext(ctx, "SELECT digest FROM setup_invites WHERE id=$1 AND agent_id IS NULL", id).Scan(&old); err != nil {
+			return inv, err
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM enrollment_tokens WHERE digest=$1", old); err != nil {
+			return inv, err
+		}
+		var ok bool
+		if err = tx.QueryRowContext(ctx, "DELETE FROM setup_invites WHERE id=$1 AND digest=$2 AND agent_id IS NULL RETURNING true", id, old).Scan(&ok); err != nil {
+			return inv, err
+		}
+	} else {
+		id = rand.Text()
+	}
+	token := rand.Text()
+	digest := sha256.Sum256([]byte(token))
+	inv.Code = h.invitationCode(token)
+	err = tx.QueryRowContext(ctx, `WITH issued AS (INSERT INTO enrollment_tokens VALUES($1,now()+interval '10 minutes') RETURNING expires_at)
+ INSERT INTO setup_invites(id,label,digest,expires_at) SELECT $2,$3,$1,expires_at FROM issued RETURNING expires_at`, digest[:], id, "Invito "+id[:6]).Scan(&inv.Expires)
+	if err != nil {
+		return inv, err
+	}
+	inv.ID = id
+	return inv, tx.Commit()
 }

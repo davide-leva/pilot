@@ -1,0 +1,152 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"pilot/internal/catalog"
+	"pilot/internal/secrets"
+	instance "pilot/internal/settings"
+)
+
+type providerInput struct {
+	Kind, URL, Email, Password, Token, Zone, ProviderRevision string
+	Revision                                                  int64
+}
+
+// Verify before committing. A failed login, an ambiguous zone or an incomplete
+// inventory must leave the previous credentials and snapshot untouched.
+func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in providerInput
+		if !bodyJSON(w, r, &in) {
+			fail(w, 400, "Controlla i dati del provider")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		probe := &providerProbe{}
+		adapter := catalog.Adapter{Client: &http.Client{Transport: probe, Timeout: 10 * time.Second}}
+		var zoneNameInput, zoneID string
+		var snapshot catalog.Snapshot
+		var err error
+		switch in.Kind {
+		case "cloudflare":
+			adapter.Token = strings.TrimSpace(in.Token)
+			if adapter.Token == "" {
+				fail(w, 400, "Inserisci il token Cloudflare")
+				return
+			}
+			adapter.Endpoint = catalog.Cloudflare
+			zoneNameInput = zoneName(in.Zone)
+			if zoneNameInput == "" {
+				fail(w, 400, "Inserisci il nome della zona Cloudflare, per esempio example.com.")
+				return
+			}
+			if strings.HasPrefix(strings.ToLower(adapter.Token), "bearer ") {
+				adapter.Token = strings.TrimSpace(adapter.Token[7:])
+			}
+			zoneID, err = adapter.ResolveZone(ctx, zoneNameInput)
+			if err == nil {
+				snapshot, err = adapter.Cloudflare(ctx, zoneID)
+			}
+		case "npm":
+			adapter.Endpoint = strings.TrimRight(strings.TrimSpace(in.URL), "/")
+			if !catalog.ValidEndpoint(adapter.Endpoint) {
+				fail(w, 400, "Inserisci l’URL HTTP o HTTPS del pannello Nginx Proxy Manager, senza /api.")
+				return
+			}
+			if !strings.Contains(in.Email, "@") || in.Password == "" {
+				fail(w, 400, "Inserisci email e password")
+				return
+			}
+			adapter.Token, err = catalog.NPMLogin(ctx, adapter.Client, adapter.Endpoint, strings.TrimSpace(in.Email), in.Password)
+			if err == nil {
+				snapshot, err = adapter.NPM(ctx)
+			}
+		default:
+			fail(w, 400, "Provider non valido")
+			return
+		}
+		if err != nil {
+			message := err.Error()
+			switch probe.status {
+			case 0:
+				message = "Destinazione irraggiungibile"
+			case 401:
+				message = "Credenziali respinte"
+			case 403:
+				message = "Permessi insufficienti"
+			}
+			if in.Kind == "cloudflare" {
+				switch {
+				case probe.status == 429:
+					message = "Cloudflare ha limitato le richieste. Riprova tra poco."
+				case zoneID != "" && (probe.status == 401 || probe.status == 403):
+					message = "Zona trovata. Il token deve poter leggere i record DNS della zona (DNS Read)."
+				case zoneID != "" && probe.status == 200:
+					message = "Zona trovata. Cloudflare ha restituito un inventario DNS incompleto."
+				case probe.status == 401 || probe.status == 403:
+					message = "Cloudflare ha rifiutato la ricerca della zona. Controlla il token API, il permesso Zone Read e l’accesso alla zona indicata."
+				}
+			}
+			fail(w, 422, message)
+			return
+		}
+		settingLock.Lock()
+		defer settingLock.Unlock()
+		tx, err := a.db.BeginTx(ctx, nil)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		defer tx.Rollback()
+		var raw []byte
+		if tx.QueryRowContext(ctx, "SELECT settings FROM pilot_setup WHERE revision=$1 FOR UPDATE", in.Revision).Scan(&raw) != nil {
+			fail(w, 409, "Impostazioni cambiate. Ricarica la pagina.")
+			return
+		}
+		var values map[string]string
+		if json.Unmarshal(raw, &values) != nil {
+			unavailable(w)
+			return
+		}
+		if in.Kind == "npm" {
+			values["PILOT_NPM_URL"] = adapter.Endpoint
+		}
+		ref := "secret://pilot/" + in.Kind
+		user := ctx.Value(userKey{}).(int64)
+		if err = v.SaveIntegration(ctx, tx, user, ref, adapter.Token); err != nil {
+			secretError(w, err)
+			return
+		}
+		data, _ := json.Marshal(snapshot)
+		res, err := tx.ExecContext(ctx, `INSERT INTO providers(kind,endpoint,zone,zone_id,secret_id,revision,checked_at,healthy,snapshot)
+ SELECT $1,$2,$3,$4,id,$5,now(),true,$6 FROM secrets WHERE ref=$7
+ ON CONFLICT(kind) DO UPDATE SET secret_id=excluded.secret_id,revision=excluded.revision,checked_at=now(),healthy=true,snapshot=excluded.snapshot,zone=excluded.zone
+ WHERE providers.revision=$8 AND providers.endpoint=excluded.endpoint AND providers.zone_id=excluded.zone_id`, in.Kind, adapter.Endpoint, zoneNameInput, zoneID, rand.Text(), data, ref, in.ProviderRevision)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			fail(w, 409, "Provider cambiato. Per sostituire zona o indirizzo scollegalo prima da Risorse → Provider.")
+			return
+		}
+		raw, _ = json.Marshal(values)
+		if _, err = tx.ExecContext(ctx, "UPDATE pilot_setup SET revision=revision+1,settings=$1", raw); err != nil {
+			unavailable(w)
+			return
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, "Provider verificato · "+in.Kind); err != nil || tx.Commit() != nil {
+			unavailable(w)
+			return
+		}
+		instance.Publish(values)
+		a.setupState(w, r)
+	}
+}

@@ -51,14 +51,14 @@ services:
       PGDATABASE: pilot
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGSSLMODE: disable
-      PILOT_ADMIN_PASSWORD: ${PILOT_ADMIN_PASSWORD:?Imposta PILOT_ADMIN_PASSWORD}
+      PILOT_ADMIN_PASSWORD: ${PILOT_ADMIN_PASSWORD:-}
     volumes:
       - agentca:/state
       - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
 
     ports:
       - "127.0.0.1:8090:8090"
-      - "127.0.0.1:8091:8091"
+      - "${PILOT_AGENT_BIND_IP:-127.0.0.1}:8091:8091"
 volumes:
   pgdata:
   agentca:

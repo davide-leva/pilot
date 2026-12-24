@@ -33,7 +33,9 @@ func main() {
 		if e != nil {
 			log.Fatal(e)
 		}
-		log.Print("Incolla il codice di registrazione e premi Invio")
+		if info, e := os.Stdin.Stat(); e == nil && info.Mode()&os.ModeCharDevice != 0 {
+			log.Print("Incolla il codice di registrazione e premi Invio")
+		}
 		input := bufio.NewScanner(os.Stdin)
 		if !input.Scan() {
 			log.Fatal("codice mancante")

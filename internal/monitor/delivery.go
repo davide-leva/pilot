@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"pilot/internal/settings"
 	"regexp"
 	"strings"
 	"time"
@@ -20,7 +21,7 @@ import (
 var chatID = regexp.MustCompile(`^-?[0-9]+$`)
 var botToken = regexp.MustCompile(`^[0-9]+:[a-zA-Z0-9_-]+$`)
 
-func TelegramEnabled() bool { return chatID.MatchString(os.Getenv("PILOT_TELEGRAM_CHAT_ID")) }
+func TelegramEnabled() bool { return chatID.MatchString(settings.Get("PILOT_TELEGRAM_CHAT_ID")) }
 func client() *http.Client {
 	return &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
@@ -33,7 +34,7 @@ func notify(ctx context.Context, v *secrets.Vault, message string) string {
 	if e != nil || !botToken.Match(token) {
 		return "failed"
 	}
-	payload := url.Values{"chat_id": {os.Getenv("PILOT_TELEGRAM_CHAT_ID")}, "text": {message}}
+	payload := url.Values{"chat_id": {settings.Get("PILOT_TELEGRAM_CHAT_ID")}, "text": {message}}
 	req, e := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+string(token)+"/sendMessage", strings.NewReader(payload.Encode()))
 	if e != nil {
 		return "failed"
@@ -127,7 +128,7 @@ func destination(channel string) string {
 	if channel != "Webhook" && channel != "Gotify" {
 		return ""
 	}
-	raw := os.Getenv("PILOT_" + strings.ToUpper(channel) + "_URL")
+	raw := settings.Get("PILOT_" + strings.ToUpper(channel) + "_URL")
 	u, e := url.Parse(raw)
 	if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
 		return ""
@@ -177,4 +178,9 @@ func sendJSON(ctx context.Context, id int64, channel, label, severity, msg, kind
 		return "sent"
 	}
 	return "failed"
+}
+
+// TestChannel sends one explicit administrative test, outside the retry queue.
+func TestChannel(ctx context.Context, v *secrets.Vault, channel string) string {
+	return dispatch(ctx, v, 0, channel, "Pilot", "Bassa", "Prova notifiche", "test", "pilot")
 }

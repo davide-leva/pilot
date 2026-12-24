@@ -35,7 +35,27 @@ func TestEnrollmentAndHeartbeat(t *testing.T) {
 	go rpc.Serve(l)
 	address := l.Addr().String()
 	invite := func() string { inv, err := hub.Invite(ctx); check(err); return inv.Code }
-	code := invite()
+	first, err := hub.SetupInvite(ctx, "")
+	check(err)
+	replacement, err := hub.SetupInvite(ctx, first.ID)
+	check(err)
+	if replacement.ID != first.ID || replacement.Code == first.Code {
+		t.Fatal("expected a fresh code on the same invitation")
+	}
+	if _, err = Enroll(ctx, address, first.Code, "same"); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("replaced token: %v", err)
+	}
+	code := replacement.Code
+	if len(code) > 72 {
+		t.Fatal("invitation contains more than pin and token")
+	}
+	wrong := "A" + code[1:]
+	if wrong == code {
+		wrong = "B" + code[1:]
+	}
+	if _, err = Enroll(ctx, address, wrong, "same"); err == nil {
+		t.Fatal("accepted wrong pin")
+	}
 	one, err := Enroll(ctx, address, code, "same")
 	check(err)
 	if _, err = Enroll(ctx, address, code, "same"); status.Code(err) != codes.Unauthenticated {
@@ -76,10 +96,20 @@ func TestEnrollmentAndHeartbeat(t *testing.T) {
 	online := func() bool {
 		rows, err := hub.List(ctx)
 		check(err)
-		var list []struct{ Online bool }
+		var list []struct {
+			Online       bool
+			IP           string
+			InvitationID string `json:"invitation_id"`
+		}
 		check(json.Unmarshal(rows, &list))
 		if len(list) != 2 {
 			t.Fatalf("hosts: %d", len(list))
+		}
+		if list[0].InvitationID != first.ID {
+			t.Fatal("wrong invitation")
+		}
+		if list[0].IP != "127.0.0.1" {
+			t.Fatalf("peer IP: %q", list[0].IP)
 		}
 		return list[0].Online
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"pilot/internal/settings"
 	"strings"
 	"time"
 )
@@ -51,7 +52,7 @@ type Service struct {
 func collect(ctx context.Context, db *sql.DB, now time.Time) (Resources, []Service, error) {
 	var raw []byte
 	var result Resources
-	if err := db.QueryRowContext(ctx, sourcesSQL, strings.TrimRight(os.Getenv("PILOT_NPM_URL"), "/")).Scan(&raw); err != nil {
+	if err := db.QueryRowContext(ctx, sourcesSQL, strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/")).Scan(&raw); err != nil {
 		return nil, nil, err
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {

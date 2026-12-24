@@ -245,3 +245,44 @@ func (v *Vault) NotificationToken(ctx context.Context, channel string) ([]byte, 
 		return nil, errors.New("canale non valido")
 	}
 }
+
+// SaveIntegration binds a new credential and its destination in the same
+// transaction. Never rotate a secret already shared with a provider or stack.
+func (v *Vault) SaveIntegration(ctx context.Context, tx *sql.Tx, user int64, ref, value string) error {
+	switch ref {
+	case "secret://pilot/cloudflare", "secret://pilot/npm", "secret://assistant/openai", "secret://monitor/telegram", "secret://monitor/gotify", "secret://monitor/webhook", "secret://git-pilot_setup/reader":
+	default:
+		return ErrDenied
+	}
+	var id, action string
+	var version int64
+	err := tx.QueryRowContext(ctx, "SELECT id,version FROM secrets WHERE ref=$1 FOR UPDATE", ref).Scan(&id, &version)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		id = rand.Text()
+		action = "create"
+	case err != nil:
+		return err
+	default:
+		action = "rotate"
+	}
+	version++
+	sealed := v.aead.Seal(nil, nil, []byte(value), aad(id, ref, version))
+	if action == "create" {
+		_, err = tx.ExecContext(ctx, "INSERT INTO secrets(id,ref,ciphertext) VALUES($1,$2,$3)", id, ref, sealed)
+	} else {
+		var result sql.Result
+		result, err = tx.ExecContext(ctx, `UPDATE secrets SET ciphertext=$2,version=$3,revision=revision+1,updated_at=now() WHERE id=$1
+ AND NOT EXISTS(SELECT FROM providers WHERE secret_id=$1 AND 'secret://pilot/'||kind<>$4) AND NOT EXISTS(SELECT FROM secret_bindings WHERE secret_id=$1)`, id, sealed, version, ref)
+		if err == nil {
+			if n, _ := result.RowsAffected(); n != 1 {
+				return ErrBound
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO secret_events(secret_id,ref,actor_id,action,version) VALUES($1,$2,$3,$4,$5)", id, ref, user, action, version)
+	return err
+}

@@ -72,3 +72,11 @@ func Open(ctx context.Context, db *sql.DB, path string) (*Vault, error) {
 func aad(id, ref string, version int64) []byte {
 	return []byte(fmt.Sprintf("pilot/secret/v1:%s:%s:%d", id, ref, version))
 }
+
+// Authentication factors never enter the list of deployable secrets.
+func (v *Vault) SealFactor(seed string) []byte {
+	return v.aead.Seal(nil, nil, []byte(seed), []byte("pilot/admin/totp/v1"))
+}
+func (v *Vault) OpenFactor(ciphertext []byte) ([]byte, error) {
+	return v.aead.Open(nil, nil, ciphertext, []byte("pilot/admin/totp/v1"))
+}

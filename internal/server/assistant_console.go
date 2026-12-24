@@ -8,7 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
+	instance "pilot/internal/settings"
+
 	"regexp"
 	"strconv"
 	"strings"
@@ -152,7 +153,7 @@ func (o observer) consoleAccess(w http.ResponseWriter, r *http.Request, p princi
 		life, cancel := context.WithDeadline(context.Background(), expiry)
 		var id [16]byte
 		rand.Read(id[:])
-		g = &consoleGrant{registry: o.consoles, id: fmt.Sprintf("%x", id), conversation: p.conversation, session: p.session, user: p.user, view: p.view, ctx: life, cancel: cancel, expires: expiry, model: os.Getenv("PILOT_AI_PROVIDER") + "/" + os.Getenv("PILOT_AI_MODEL")}
+		g = &consoleGrant{registry: o.consoles, id: fmt.Sprintf("%x", id), conversation: p.conversation, session: p.session, user: p.user, view: p.view, ctx: life, cancel: cancel, expires: expiry, model: instance.Get("PILOT_AI_PROVIDER") + "/" + instance.Get("PILOT_AI_MODEL")}
 		g.seen.Store(time.Now().UnixMilli())
 		c := o.consoles
 		c.Lock()
