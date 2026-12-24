@@ -451,11 +451,10 @@ secrets:
         (kind === 'streams' && r.upstream.startsWith('studio:'))
       if (r.type === 'external' && (managed || fixture))
         await api(
-          '/resources/' + kind + '/binding',
+          '/lab/fixtures/' + kind,
           {
             key: r.key,
             revision: r.revision,
-            type: managed ? 'managed' : 'static',
             service_id: deployment ? release.id : managed ? service.id : 0,
           },
           'PUT',

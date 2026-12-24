@@ -19,6 +19,7 @@ type Mutation struct {
 }
 type Prepared struct {
 	Mutation
+	ParentKey    string
 	Fingerprint  [32]byte
 	path, method string
 	body         map[string]any
@@ -26,7 +27,7 @@ type Prepared struct {
 
 func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared, error) {
 	var zero Prepared
-	if !Writable(a.Endpoint) {
+	if !StaticWritable(a.Endpoint) {
 		return zero, ErrUnsupported
 	}
 	s, e := a.Read(ctx, m.Kind, zone)
@@ -105,6 +106,7 @@ func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared
 						if id != "" {
 							return zero, ErrUnsupported
 						}
+						p.ParentKey = r.Key
 						id, _, _ = strings.Cut(r.Key, "/")
 					}
 				}
@@ -288,7 +290,7 @@ func (p Prepared) matches(r Resource) bool {
 }
 func (a Adapter) Execute(ctx context.Context, zone string, p Prepared) (Snapshot, Resource, error) {
 	var empty Resource
-	if !Writable(a.Endpoint) || p.path == "" {
+	if !StaticWritable(a.Endpoint) || p.path == "" {
 		return nil, empty, ErrUnsupported
 	}
 	var reply any

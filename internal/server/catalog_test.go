@@ -52,6 +52,8 @@ func TestCatalog(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("PILOT_NPM_URL", srv.URL)
+	t.Setenv("PILOT_STATIC_WRITES", "1")
+	t.Setenv("PILOT_STATIC_NPM_ORIGIN", srv.URL)
 	h := Router(db, fstest.MapFS{}, nil, nil, vault)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
 	list := func(path string) []map[string]any {
@@ -103,13 +105,22 @@ func TestCatalog(t *testing.T) {
 	bind := func(key, kind string, id int, want int) {
 		call(t, h, "PUT", "resources/routes/binding", fmt.Sprintf(`{"key":%q,"revision":%q,"type":%q,"service_id":%d}`, key, routes[0]["revision"], kind, id), token, want)
 	}
-	bind("7/alias.example", "managed", 1, 409)
-	bind("7/app.example", "managed", 1, 200)
-	bind("7/alias.example", "static", 0, 200)
+	bind("7/alias.example", "managed", 1, 404)
+	bind("7/app.example", "managed", 1, 404)
+	bind("7/alias.example", "static", 0, 404)
+	_, err = db.Exec(`INSERT INTO resource_bindings(provider,kind,resource,service_id,desired)
+ SELECT kind,'routes',r->>'key',CASE WHEN r->>'domain'='app.example' THEN 1 END,r FROM providers CROSS JOIN jsonb_array_elements(snapshot->'routes') r WHERE kind='npm'`)
+	check(err)
 	routes = list("resources/routes")
 	if routes[0]["type"] != "managed" || routes[1]["type"] != "static" {
 		t.Fatal(routes)
 	}
+	for _, row := range []struct{ kind, key, action string }{
+		{"routes", "7/app.example", "delete"}, {"certs", "2/app.example", "renew"}, {"certs", "2/app.example", "delete"},
+	} {
+		call(t, h, "POST", "reconcile/resources/plan", fmt.Sprintf(`{"revision":%q,"kind":%q,"action":%q,"item":{"key":%q}}`, routes[0]["revision"], row.kind, row.action, row.key), token, 409)
+	}
+	call(t, h, "POST", "reconcile/plan", fmt.Sprintf(`{"revision":%q,"kind":"routes","key":"7/app.example"}`, routes[0]["revision"]), token, 403)
 	call(t, h, "GET", "reconcile", "", "", 401)
 	report := list("reconcile")[0]
 	items := report["items"].([]any)
@@ -126,7 +137,7 @@ func TestCatalog(t *testing.T) {
 	edit(0, "http://user:pass@bad.test", 400)
 	edit(0, "http://other.test", 200)
 	edit(0, "http://stale.test", 409)
-	bind("7/alias.example", "static", 0, 200)
+	bind("7/alias.example", "static", 0, 404)
 	if list("reconcile")[0]["items"].([]any)[0].(map[string]any)["status"] != "conflict" {
 		t.Fatal("shared proxy not protected")
 	}
@@ -135,7 +146,7 @@ func TestCatalog(t *testing.T) {
 	if list("providers")[1]["status"] != "unknown" {
 		t.Fatal("old token still considered current")
 	}
-	bind("7/app.example", "external", 0, 409)
+	bind("7/app.example", "external", 0, 404)
 	call(t, h, "POST", "providers/npm/sync", "{}", token, 200)
 	if list("resources/routes")[0]["type"] != "managed" {
 		t.Fatal("lost ownership after refresh")

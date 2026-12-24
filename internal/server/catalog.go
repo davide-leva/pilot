@@ -9,7 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"os"
+	instance "pilot/internal/settings"
+
 	"regexp"
 	"strconv"
 	"strings"
@@ -38,7 +39,7 @@ const activitiesSQL = `SELECT * FROM (
  UNION ALL SELECT 'Secret · '||action||' · '||ref,occurred_at,'secret' FROM secret_events
  ) events ORDER BY occurred_at DESC LIMIT 25`
 const currentProvider = `p.healthy AND p.checked_at>now()-interval '15 minutes'`
-const providerSQL = `SELECT CASE WHEN k.kind='npm' THEN $3::boolean ELSE $4::boolean END writable,k.kind,p.secret_id,s.ref,p.zone,p.checked_at,p.revision,
+const providerSQL = `SELECT CASE WHEN k.kind='npm' THEN $3::boolean ELSE $4::boolean END writable,CASE WHEN k.kind='npm' THEN $5::boolean ELSE $6::boolean END service_writable,k.kind,p.secret_id,s.ref,p.zone,p.checked_at,p.revision,
  CASE WHEN k.kind='npm' THEN $1 ELSE $2 END endpoint,
  CASE WHEN p.kind IS NULL THEN 'unconfigured' WHEN ` + currentProvider + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN 'ready' ELSE 'unknown' END status,
  CASE WHEN ` + currentProvider + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN
@@ -50,7 +51,7 @@ func providerURL(kind string) string {
 		return catalog.Cloudflare
 	}
 	if kind == "npm" {
-		return strings.TrimRight(os.Getenv("PILOT_NPM_URL"), "/")
+		return strings.TrimRight(instance.Get("PILOT_NPM_URL"), "/")
 	}
 	return ""
 }
@@ -70,7 +71,7 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 		r.Get(path, admin(func(w http.ResponseWriter, r *http.Request) {
 			var args []any
 			if path == "/providers" {
-				args = []any{providerURL("npm"), catalog.Cloudflare, catalog.Writable(providerURL("npm")), catalog.Writable(catalog.Cloudflare)}
+				args = []any{providerURL("npm"), catalog.Cloudflare, catalog.StaticWritable(providerURL("npm")), catalog.StaticWritable(catalog.Cloudflare), catalog.Writable(providerURL("npm")), catalog.Writable(catalog.Cloudflare)}
 			}
 			var data []byte
 			if a.db.QueryRowContext(r.Context(), "SELECT coalesce(json_agg(items),'[]') FROM ("+query+")items", args...).Scan(&data) != nil {
@@ -98,11 +99,13 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 		r.Get("/lab/projects", admin(a.labProjects))
 		r.Get("/lab/gitea", admin(func(w http.ResponseWriter, r *http.Request) { a.labGitStatus(w, r, v) }))
 	}
-	if catalog.Writable(catalog.Cloudflare) {
+	if catalog.StaticWritable(catalog.Cloudflare) {
 		r.Post("/reconcile/resources/plan", admin(a.lifecycle(v, false)))
 		r.Post("/reconcile/resources/confirm", admin(a.lifecycle(v, true)))
 		r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
 		r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))
+		r.Post("/services/{id}/reconcile/plan", admin(a.providerPlan(v, false)))
+		r.Post("/services/{id}/reconcile/confirm", admin(a.providerPlan(v, true)))
 	}
 	r.Put("/reconcile/static", admin(a.editStatic))
 	r.Post("/services", admin(a.service))
@@ -112,7 +115,9 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 	r.Delete("/providers/{kind}", admin(func(w http.ResponseWriter, r *http.Request) { a.providerConfig(w, r, v) }))
 	r.Post("/providers/{kind}/sync", admin(func(w http.ResponseWriter, r *http.Request) { a.syncProvider(w, r, v) }))
 	r.Get("/resources/{kind}", admin(a.resources))
-	r.Put("/resources/{kind}/binding", admin(a.resources))
+	if catalog.Lab {
+		r.Put("/lab/fixtures/{kind}", admin(a.resources))
+	}
 }
 
 func finishCatalog(w http.ResponseWriter, r *http.Request, tx *sql.Tx, message string, id any) {
@@ -352,7 +357,7 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "GET" {
 		var data []byte
-		err = tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(item||jsonb_build_object('type',CASE WHEN b.resource IS NULL THEN 'external' WHEN b.service_id IS NULL THEN 'static' ELSE 'managed' END,'service_id',b.service_id,'revision',p.revision)),'[]')
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(json_agg(item||jsonb_build_object('type',CASE WHEN b.resource IS NULL THEN 'external' WHEN b.service_id IS NULL THEN 'static' ELSE 'managed' END,'service_id',b.service_id,'desired',CASE WHEN b.service_id IS NULL THEN b.desired END,'revision',p.revision)),'[]')
    FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->$2::text) item LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind=$2 AND b.resource=item->>'key' WHERE p.kind=$1`, provider, kind).Scan(&data)
 		if err != nil {
 			unavailable(w)
@@ -361,35 +366,32 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
 		w.Write(data)
 		return
 	}
-	var input struct {
-		Key, Type, Revision string
-		Service             int64 `json:"service_id"`
-	}
-	if !bodyJSON(w, r, &input) || input.Revision != rev || input.Service < 0 || input.Key == "" || input.Type != "external" && input.Type != "static" && input.Type != "managed" || (input.Type == "managed") != (input.Service > 0) {
-		fail(w, 409, "Scelta non valida o inventario cambiato")
+	// The isolated laboratory seeds known fixtures before the first exercise.
+	if !catalog.Lab {
+		fail(w, 403, "La provenienza è assegnata da Pilot")
 		return
 	}
-	if input.Type == "external" {
-		_, err = tx.ExecContext(ctx, "DELETE FROM resource_bindings WHERE provider=$1 AND kind=$2 AND resource=$3", provider, kind, input.Key)
-	} else {
-		var res sql.Result
-		res, err = tx.ExecContext(ctx, `INSERT INTO resource_bindings(provider,kind,resource,service_id,desired)
-   SELECT p.kind,$2,$3,nullif($4::bigint,0),item FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->$2::text) item
-   WHERE p.kind=$1 AND item->>'key'=$3 AND ($4=0 OR EXISTS(SELECT 1 FROM services s WHERE s.id=$4 AND
-   ($2='streams' OR s.domain=coalesce(item->>'domain',item->>'name') OR ($2='certs' AND item->>'domain'='*.'||regexp_replace(s.domain,'^[^.]+[.]','')))))
-   ON CONFLICT(provider,kind,resource) DO UPDATE SET service_id=excluded.service_id,
-   desired=CASE WHEN resource_bindings.service_id IS NOT DISTINCT FROM excluded.service_id
-   THEN resource_bindings.desired ELSE excluded.desired END`, provider, kind, input.Key, input.Service)
-		if err == nil {
-			if n, _ := res.RowsAffected(); n != 1 {
-				fail(w, 409, "Il dominio non corrisponde al servizio")
-				return
-			}
-		}
+	var input struct {
+		Key, Revision string
+		Service       int64 `json:"service_id"`
 	}
+	if !bodyJSON(w, r, &input) || input.Revision != rev || input.Key == "" || input.Service < 0 {
+		fail(w, 409, "Fixture non valida")
+		return
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO resource_bindings(provider,kind,resource,service_id,desired)
+ SELECT p.kind,$2,$3,nullif($4::bigint,0),item FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->$2::text) item
+ WHERE p.kind=$1 AND item->>'key'=$3 AND (
+ ($4=0 AND (($2='locations' AND item->>'domain'='studio.pilot.test') OR ($2='redirects' AND item->>'domain'='www.pilot.test') OR ($2='streams' AND item->>'upstream' LIKE 'studio:%')))
+ OR EXISTS(SELECT FROM services s WHERE s.id=$4 AND ((s.domain=coalesce(item->>'domain',item->>'name') AND s.domain LIKE '%.pilot.test') OR ($2='streams' AND item->>'upstream'='gitea:2222' AND s.domain='gitea.pilot.test'))))
+ ON CONFLICT DO NOTHING`, provider, kind, input.Key, input.Service)
 	if err != nil {
 		unavailable(w)
 		return
 	}
-	finishCatalog(w, r, tx, "Gestione risorsa · "+kind+" · "+input.Type, kind)
+	if n, _ := res.RowsAffected(); n != 1 {
+		fail(w, 409, "Fixture non disponibile")
+		return
+	}
+	finishCatalog(w, r, tx, "Risorsa laboratorio · "+kind, kind)
 }

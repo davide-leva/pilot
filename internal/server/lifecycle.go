@@ -2,7 +2,9 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"pilot/internal/catalog"
@@ -42,7 +44,7 @@ func (a api) lifecycle(v *secrets.Vault, confirm bool) http.HandlerFunc {
 		}
 		endpoint := providerURL(provider)
 		var zone, domain string
-		if !catalog.Writable(endpoint) || tx.QueryRowContext(ctx, "SELECT zone_id,zone FROM providers p WHERE kind=$1 AND endpoint=$2 AND revision=$3 AND "+currentProvider+" FOR UPDATE", provider, endpoint, in.Revision).Scan(&zone, &domain) != nil {
+		if !catalog.StaticWritable(endpoint) || tx.QueryRowContext(ctx, "SELECT zone_id,zone FROM providers p WHERE kind=$1 AND endpoint=$2 AND revision=$3 AND "+currentProvider+" FOR UPDATE", provider, endpoint, in.Revision).Scan(&zone, &domain) != nil {
 			fail(w, 409, "Aggiorna l’inventario e verifica i permessi di scrittura")
 			return
 		}
@@ -65,8 +67,8 @@ func (a api) lifecycle(v *secrets.Vault, confirm bool) http.HandlerFunc {
 			}
 		} else {
 			var allowed bool
-			if tx.QueryRowContext(ctx, "SELECT service_id IS NULL OR $4='renew' FROM resource_bindings WHERE provider=$1 AND kind=$2 AND resource=$3 FOR UPDATE", provider, in.Kind, in.Item.Key, in.Action).Scan(&allowed) != nil || !allowed {
-				fail(w, 409, "Per eliminare una risorsa occorre prima renderla statica")
+			if tx.QueryRowContext(ctx, "SELECT service_id IS NULL FROM resource_bindings WHERE provider=$1 AND kind=$2 AND resource=$3 FOR UPDATE", provider, in.Kind, in.Item.Key).Scan(&allowed) != nil || !allowed {
+				fail(w, 409, "Solo le risorse statiche possono essere modificate manualmente")
 				return
 			}
 		}
@@ -78,9 +80,23 @@ func (a api) lifecycle(v *secrets.Vault, confirm bool) http.HandlerFunc {
 		}
 		adapter := catalog.Adapter{Endpoint: endpoint, Token: string(token)}
 		p, e := adapter.Prepare(ctx, zone, in.Mutation)
+		if e != nil && in.Kind == "streams" {
+			fail(w, 409, e.Error())
+			return
+		}
 		if e != nil || confirm && !bytes.Equal(p.Fingerprint[:], digest) {
 			fail(w, 409, "Verifica inventario, dipendenze, conflitti e parametri. Nessuna modifica applicata.")
 			return
+		}
+		if in.Kind == "locations" {
+			parent := p.ParentKey
+			if in.Action == "delete" {
+				parent = strings.TrimSuffix(p.Item.Key, p.Item.Path)
+			}
+			if !staticProxy(ctx, tx, parent) {
+				fail(w, 409, "Il percorso richiede un proxy statico di Pilot.")
+				return
+			}
 		}
 		if !confirm {
 			in.ID = rand.Text()
@@ -109,7 +125,7 @@ func (a api) lifecycle(v *secrets.Vault, confirm bool) http.HandlerFunc {
 				_, e = tx.ExecContext(ctx, "DELETE FROM resource_bindings WHERE provider=$1 AND kind=$2 AND resource=$3 AND service_id IS NULL", provider, in.Kind, in.Item.Key)
 			} else {
 				desired, _ := json.Marshal(item)
-				_, e = tx.ExecContext(ctx, "INSERT INTO resource_bindings(provider,kind,resource,desired) VALUES($1,$2,$3,$4) ON CONFLICT(provider,kind,resource) DO UPDATE SET desired=excluded.desired WHERE $5='renew'", provider, in.Kind, item.Key, desired, in.Action)
+				_, e = tx.ExecContext(ctx, "INSERT INTO resource_bindings(provider,kind,resource,desired) VALUES($1,$2,$3,$4) ON CONFLICT(provider,kind,resource) DO UPDATE SET desired=excluded.desired WHERE $5='renew' AND resource_bindings.service_id IS NULL", provider, in.Kind, item.Key, desired, in.Action)
 			}
 		}
 		if e == nil {
@@ -124,4 +140,10 @@ func (a api) lifecycle(v *secrets.Vault, confirm bool) http.HandlerFunc {
 		}
 		json.NewEncoder(w).Encode(object{"id": in.ID, "item": item})
 	}
+}
+
+// NPM rewrites the parent document when editing a location.
+func staticProxy(ctx context.Context, tx *sql.Tx, key string) bool {
+	var ok bool
+	return tx.QueryRowContext(ctx, "SELECT service_id IS NULL FROM resource_bindings WHERE provider='npm' AND kind='routes' AND resource=$1 FOR SHARE", key).Scan(&ok) == nil && ok
 }

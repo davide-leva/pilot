@@ -39,7 +39,7 @@ func (a api) reconcile(w http.ResponseWriter, r *http.Request) {
 			unavailable(w)
 			return
 		}
-		p.Writable = catalog.Writable(providerURL(p.Kind))
+		p.Writable = catalog.StaticWritable(providerURL(p.Kind))
 		p.Items = catalog.Compare(state, rules, p.Ready)
 		reports = append(reports, p)
 	}
@@ -117,7 +117,7 @@ func (a api) editStatic(w http.ResponseWriter, r *http.Request) {
 			value = ""
 		}
 	case in.Kind == "routes" || in.Kind == "locations":
-		if in.Kind == "routes" && in.TLS != nil && catalog.Writable(providerURL("npm")) {
+		if in.Kind == "routes" && in.TLS != nil && catalog.StaticWritable(providerURL("npm")) {
 			desired.TLS = *in.TLS
 		}
 		desired.Upstream = catalog.ProxyOrigin(value)

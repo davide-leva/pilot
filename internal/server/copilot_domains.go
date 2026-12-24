@@ -73,7 +73,7 @@ func (o observer) domainPlan(ctx context.Context, p principal, t readTool, key s
 			return r, deniedRead
 		}
 		var raw []byte
-		err = tx.QueryRowContext(ctx, `SELECT json_agg(json_build_object('Desired',b.desired,'Service',s.name,'Upstream',s.upstream,'TLS',s.tls,'Websocket',s.websocket)) FROM resource_bindings b LEFT JOIN services s ON s.id=b.service_id JOIN providers p ON p.kind=b.provider WHERE b.provider=$1 AND b.kind=$2 AND b.desired->>($3::text)=$4 AND `+currentProvider, provider, kind, field, key).Scan(&raw)
+		err = tx.QueryRowContext(ctx, `SELECT json_agg(json_build_object('Desired',b.desired,'Service',s.name,'Upstream',s.upstream,'TLS',s.tls,'Websocket',s.websocket)) FROM resource_bindings b LEFT JOIN services s ON s.id=b.service_id JOIN providers p ON p.kind=b.provider WHERE b.service_id IS NULL AND b.provider=$1 AND b.kind=$2 AND b.desired->>($3::text)=$4 AND `+currentProvider, provider, kind, field, key).Scan(&raw)
 		var rules []catalog.Binding
 		if err != nil || json.Unmarshal(raw, &rules) != nil || len(rules) != 1 {
 			return r, resourceConflict

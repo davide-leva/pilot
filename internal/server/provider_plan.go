@@ -7,7 +7,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/go-chi/chi/v5"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"pilot/internal/catalog"
@@ -58,7 +61,7 @@ func (a api) providerPlan(v *secrets.Vault, confirm bool) http.HandlerFunc {
 			return
 		}
 		endpoint := providerURL(provider)
-		if !catalog.Writable(endpoint) {
+		if !catalog.StaticWritable(endpoint) {
 			fail(w, 403, "Scrittura disabilitata per questo provider")
 			return
 		}
@@ -74,6 +77,15 @@ func (a api) providerPlan(v *secrets.Vault, confirm bool) http.HandlerFunc {
 		rule := catalog.Binding{Kind: in.Kind}
 		if err != nil || json.Unmarshal(body, &rule.Desired) != nil || rule.Desired.Key != in.Key {
 			fail(w, 409, "Associazione non disponibile")
+			return
+		}
+		scope := chi.URLParam(r, "id")
+		if service.Valid && (scope != strconv.FormatInt(service.Int64, 10) || !catalog.Writable(endpoint)) || !service.Valid && scope != "" {
+			fail(w, 403, "Le risorse gestite seguono il servizio associato.")
+			return
+		}
+		if in.Kind == "locations" && !service.Valid && !staticProxy(ctx, tx, strings.TrimSuffix(in.Key, rule.Desired.Path)) {
+			fail(w, 409, "Il percorso richiede un proxy statico di Pilot.")
 			return
 		}
 		if service.Valid {

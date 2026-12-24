@@ -200,7 +200,7 @@ func (a Adapter) Plan(ctx context.Context, zone string, rule Binding) (Change, e
 }
 
 func (a Adapter) Apply(ctx context.Context, c Change) error {
-	if !Writable(a.Endpoint) || len(c.fields) == 0 {
+	if len(c.fields) == 0 || !Writable(a.Endpoint) && (c.Comparison.Service != "" || !StaticWritable(a.Endpoint)) {
 		return ErrUnsupported
 	}
 	var result struct{ Success bool }
