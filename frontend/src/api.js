@@ -105,6 +105,11 @@ async function request(
       throw Error('Stato Gitea non disponibile')
     return data
   }
+  if (
+    expectList === 'setup' &&
+    (typeof data?.initial === 'boolean' || Number.isInteger(data?.step))
+  )
+    return data
   if (expectList === 'session') {
     if (!data?.username || !Date.parse(data.expires_at))
       throw Error('Sessione non valida')
@@ -243,7 +248,7 @@ export async function createService(values) {
     ttl: 300,
     type: 'managed',
   })
-  if (row.tls)
+  if (row.tls && !data.certs.some((c) => c.domain === row.domain))
     data.certs.unshift({
       domain: row.domain,
       type: 'managed',
@@ -578,8 +583,6 @@ export const configureProvider = (provider, values) =>
     true,
     provider.revision,
   )
-export const bindResource = (kind, values) =>
-  request('resources/' + kind + '/binding', 'PUT', values)
 export const saveService = (id, values) =>
   id
     ? request('services/' + id, values ? 'PUT' : 'DELETE', values)
@@ -602,10 +605,12 @@ export const editExpected = (kind, previous, revision, value, tls, extra) =>
     value,
   })
 
-export const planProvider = (kind, key, revision) =>
-  request('reconcile/plan', 'POST', { kind, key, revision })
-export const confirmProvider = (id) =>
-  request('reconcile/confirm', 'POST', { id })
+const reconcilePath = (service) =>
+  service ? 'services/' + service + '/reconcile/' : 'reconcile/'
+export const planProvider = (kind, key, revision, service) =>
+  request(reconcilePath(service) + 'plan', 'POST', { kind, key, revision })
+export const confirmProvider = (id, service) =>
+  request(reconcilePath(service) + 'confirm', 'POST', { id })
 
 export const createProject = (fields) => request('projects', 'POST', fields)
 export const editProject = (name, fields) =>
@@ -669,3 +674,10 @@ export const recoverySnapshot = () =>
   request('operations/recovery', 'GET', undefined, 'recovery')
 export const recoveryChange = (data) =>
   request('operations/recovery', 'POST', data)
+
+export const readSetup = (auth) =>
+  request(auth ? 'setup' : 'setup/status', 'GET', undefined, 'setup')
+export const writeSetup = (action, body) =>
+  request('setup' + (action ? '/' + action : ''), 'POST', body)
+export const publishService = (id, plan = '') =>
+  request('services/' + id + '/publish', 'POST', { plan })

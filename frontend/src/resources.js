@@ -24,26 +24,9 @@ export function merge(kind, observed, configured) {
   })
   return [...rows, ...pending.values()]
 }
-export function certificates(rows, routes) {
-  // Pilot may use one wildcard for both service and static routes.
-  const owners = new Map()
-  for (const route of routes) {
-    if (!route.tls || route.enabled === false || route.type === 'external')
-      continue
-    const domain = route.domain.toLowerCase().replace(/\.$/, '')
-    const parts = domain.split('.')
-    const names = [domain]
-    if (parts.length >= 3) names.push('*.' + parts.slice(-2).join('.'))
-    for (const name of names) {
-      if (owners.get(name) !== 'managed') owners.set(name, route.type)
-    }
-  }
-  return rows.map(normalize).map((c) => {
-    const owner = owners.get(c.domain.toLowerCase().replace(/\.$/, ''))
-    return c.type === 'managed' && owner === 'static'
-      ? { ...c, type: 'static' }
-      : c
-  })
+export function certificates(rows) {
+  // A certificate can serve multiple routes without changing ownership.
+  return rows.map(normalize)
 }
 export function editable(kind, row) {
   return (

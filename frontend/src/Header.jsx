@@ -19,6 +19,7 @@ import {
   Network,
   ScrollText,
   ShieldCheck,
+  Settings,
   Sun,
   Waypoints,
   X,
@@ -96,6 +97,7 @@ const groups = demo
         'Operazioni',
         [
           ['operations', 'Piani e job', Activity],
+          ['settings', 'Impostazioni', Settings],
           ['monitor', 'Monitoraggio', Activity],
           ['logs', 'Log', ScrollText],
           ['updates', 'Aggiornamenti', Download],

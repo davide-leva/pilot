@@ -2,7 +2,7 @@ import { assistantServer } from './assistant-server.js'
 import { defineConfig } from 'vite'
 const target = process.env.PILOT_API
 export default defineConfig(({ command }) => {
-  const demo = process.env.PILOT_DEMO === '1' || !target
+  const demo = process.env.PILOT_DEMO === '1' || (command === 'serve' && !target)
   const model = demo && command === 'serve' && process.env.PILOT_OLLAMA_MODEL
   return {
     // Keep the downloadable demo self-contained.

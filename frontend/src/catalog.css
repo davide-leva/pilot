@@ -44,3 +44,22 @@
 .comparison-fields strong {
   color: var(--muted);
 }
+.resource-facts {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+.resource-facts > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.resource-facts dt {
+  color: var(--muted);
+}
+.resource-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -1,3 +1,4 @@
+import { Setup } from './Setup'
 import { Picker } from './Picker'
 import React, { useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -29,7 +30,7 @@ import { Operations } from './Operations'
 import { Catalog, Reconciliation } from './Catalog'
 import { ServerHome } from './ServerHome'
 import { ServerDeployment } from './ServerProjects'
-import { demo, list, endSession } from './api'
+import { demo, list, endSession, readSetup } from './api'
 import { ResourceDialog, Login, labels, provider } from './Dialogs'
 import { Docker, dockerCell } from './Docker'
 import { Overview, Status } from './Overview'
@@ -57,7 +58,7 @@ const categories = {
 }
 const pages = {
   dashboard: 'Panoramica',
-  ...(!demo ? { providers: 'Provider' } : {}),
+  ...(!demo ? { providers: 'Provider', settings: 'Impostazioni' } : {}),
   resources: 'Risorse',
   services: 'Servizi',
   docker: 'Docker',
@@ -458,6 +459,25 @@ function App() {
   function navigate(key) {
     location.hash = '/' + key
   }
+  const [setup, setSetup] = useState(null)
+  const [setupError, setupFail] = useState('')
+  useEffect(() => {
+    if (demo) return
+    let live = true
+    setSetup(null)
+    setupFail('')
+    readSetup(auth).then(
+      (data) => {
+        if (live) setSetup(data)
+      },
+      (error) => {
+        if (live) setupFail(error.message)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [auth])
   const [proposal, setProposal] = useState(null)
   function inspectProposal(draft) {
     setProposal(draft)
@@ -481,6 +501,7 @@ function App() {
     kind = resources ? category : page
   const advanced = demo && kind === 'routes' && tab === 'advanced'
   function logout() {
+    setSetup(null)
     if (!demo) endSession().catch(() => {})
     authorize(false)
     open(undefined)
@@ -547,10 +568,11 @@ function App() {
   function refresh() {
     reload((v) => v + 1)
   }
+  const configuring = !demo && (setup?.initial || (auth && setup?.step < 7))
   return (
     <>
       <Header
-        auth={auth}
+        auth={auth && !configuring && (demo || !!setup)}
         page={page}
         category={category}
         tab={tab}
@@ -559,8 +581,35 @@ function App() {
         logout={logout}
         inspect={inspectProposal}
       />
-      {!auth ? (
-        <Login onLogin={() => authorize(true)} />
+      {!demo && !setup ? (
+        <main className="wrap">
+          {setupError ? (
+            <>
+              <Alert tone="danger">{setupError}</Alert>
+              <Button onClick={() => location.reload()}>Riprova</Button>
+            </>
+          ) : (
+            'Caricamento…'
+          )}
+        </main>
+      ) : configuring || (!demo && auth && page === 'settings') ? (
+        <Setup
+          state={setup}
+          update={setSetup}
+          logout={logout}
+          onLogin={() => {
+            setSetup(null)
+            authorize(true)
+          }}
+        />
+      ) : !auth ? (
+        <Login
+          mfa={setup?.mfa}
+          onLogin={() => {
+            setSetup(null)
+            authorize(true)
+          }}
+        />
       ) : !demo && page === 'deployment' ? (
         <ServerDeployment tab={tab} {...deploymentPath} />
       ) : !demo && page === 'reconcile' ? (
@@ -570,6 +619,7 @@ function App() {
       ) : !demo &&
         ['dashboard', 'services', 'resources', 'providers'].includes(page) ? (
         <Catalog
+          agentAddress={setup?.settings?.address}
           key={[page, category, serviceId, resourceQuery].join('/')}
           page={page}
           kind={category}
@@ -580,7 +630,7 @@ function App() {
       ) : !demo &&
         !realInventory &&
         !['logs', 'updates', 'monitor'].includes(page) ? (
-        <ServerHome />
+        <ServerHome address={setup?.settings?.address} />
       ) : (
         <main className="wrap">
           {page === 'deployment' ? (

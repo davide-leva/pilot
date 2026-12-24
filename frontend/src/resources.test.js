@@ -50,14 +50,14 @@ test('External certificates stay external even on a static proxy', () => {
   )
   assert.deepEqual(
     result.map((c) => c.type),
-    ['external', 'static'],
+    ['external', 'managed'],
   )
   assert.ok(!editable('certs', { ...result[1], id: 5 }))
 })
 test('Shared wildcard remains managed when a service uses it', () => {
   const wildcard = [{ domain: '*.example.org', type: 'managed' }]
   const service = { ...route, domain: 'service.example.org', type: 'managed' }
-  assert.equal(certificates(wildcard, [route])[0].type, 'static')
+  assert.equal(certificates(wildcard, [route])[0].type, 'managed')
   assert.equal(certificates(wildcard, [service, route])[0].type, 'managed')
   assert.equal(certificates(wildcard, [route, service])[0].type, 'managed')
   assert.equal(

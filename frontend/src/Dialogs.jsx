@@ -50,7 +50,7 @@ function Field({ label, ...props }) {
     </FormField>
   )
 }
-export function Login({ onLogin }) {
+export function Login({ onLogin, mfa }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit(e) {
@@ -82,6 +82,13 @@ export function Login({ onLogin }) {
         name="password"
         autoComplete="current-password"
       />
+      {mfa && (
+        <Field
+          label="Codice app o codice di recupero"
+          name="otp"
+          autoComplete="one-time-code"
+        />
+      )}
       {error && <Alert tone="danger">{error}</Alert>}
       <Button type="submit" disabled={busy}>
         {busy ? 'Accesso in corso…' : 'Accedi'}

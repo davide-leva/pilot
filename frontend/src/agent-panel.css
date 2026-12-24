@@ -1,0 +1,85 @@
+.agent-panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.agent-panel > button {
+  justify-self: start;
+}
+.agent-host,
+.agent-host strong,
+.agent-badge,
+.agent-options,
+.agent-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-host,
+.agent-options {
+  flex-wrap: wrap;
+}
+.agent-host {
+  justify-content: space-between;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.agent-host > div,
+.agent-host strong {
+  min-width: 0;
+}
+.agent-host small,
+.agent-invite small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.agent-host small {
+  margin-top: 5px;
+}
+.agent-badge {
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--avel-surface-subtle);
+  border-radius: 20px;
+  padding: 5px 10px;
+}
+.agent-badge.connected {
+  color: #11633c;
+  background: #d9f8e6;
+}
+.agent-invite label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+}
+.agent-invite input {
+  box-sizing: border-box;
+}
+.agent-options button[aria-pressed] {
+  padding: 8px 11px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.agent-options button[aria-pressed="true"] {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.agent-invite code.agent-command {
+  display: block;
+  padding: 14px;
+  background: #172333;
+  color: #eef6ff;
+  font-size: 13px;
+  line-height: 1.6;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  user-select: all;
+  white-space: pre-wrap;
+}
