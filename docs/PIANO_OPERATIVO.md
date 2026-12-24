@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-B01–B16 coprono inventario, operazioni, provider, monitoraggio, progetti, deploy, assistente e ripristino automatico circoscritto. La [verifica della demo](AUDIT_DEMO.md) e il [collaudo della build standard](PRODUCTION.md#punto-di-partenza) descrivono le prove già eseguite e i limiti riscontrati. B17 è la prossima fase pianificata.
+B01–B16 coprono inventario, operazioni, provider, monitoraggio, progetti, deploy, assistente e ripristino automatico circoscritto. La [verifica della demo](AUDIT_DEMO.md) e il [collaudo della build standard](PRODUCTION.md#punto-di-partenza) descrivono le prove già eseguite e i limiti riscontrati. B17 è in corso.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -212,9 +212,9 @@ Il riavvio non cambia la versione distribuita e non ha un’operazione inversa. 
 
 ## B17 · Preparazione alla produzione
 
-**Stato pianificato.** Il [percorso di prima installazione](PRODUCTION.md) definisce l’esperienza in AvelStudio, i requisiti e le prove di accettazione. La configurazione standard deve richiedere **zero modifiche manuali al file `.env`**.
+**In corso.** Il [percorso di prima installazione](PRODUCTION.md) definisce l’esperienza in AvelStudio, i requisiti e le prove di accettazione. La configurazione standard deve richiedere **zero modifiche manuali al file `.env`**.
 
-- [ ] **B17.1 · Bootstrap guidato.** Creare il primo amministratore, collegare i provider e aggiungere uno o più agent con indicatore di connessione per host. Proseguire con monitoraggio, integrazioni facoltative e riepilogo. Verificare codice monouso, ripresa dopo interruzione e primo heartbeat reale.
+- [x] **B17.1 · Bootstrap guidato locale.** Creare il primo amministratore, collegare i provider e aggiungere uno o più agent con indicatore di connessione per host. Proseguire con monitoraggio, integrazioni facoltative e riepilogo. Verificare codice monouso, ripresa dopo interruzione e primo heartbeat reale.
 - [ ] **B17.2 · Impostazioni a runtime.** Riutilizzare i moduli del bootstrap, migrare i valori esistenti, proteggere le credenziali nel vault e registrare le modifiche. Verificare applicazione immediata e persistenza al riavvio.
 - [ ] **B17.3 · Installazione e accessi.** Predisporre profilo di produzione, HTTPS, rete privata, ruoli, MFA e recupero amministrativo. Verificare gli accessi consentiti e negati anche tramite API.
 - [ ] **B17.4 · Distribuzione agent.** Installazione systemd, riavvio automatico, aggiornamento, rinnovo e revoca dei certificati. Verificare riconnessione senza perdere l’identità e rifiuto del certificato revocato.

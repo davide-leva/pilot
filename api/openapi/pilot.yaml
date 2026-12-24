@@ -8,6 +8,74 @@ servers:
 security:
 - session: []
 paths:
+  /services/{id}/publish:
+    post:
+      summary: Prepara o conferma la pubblicazione DNS e proxy di un servizio esterno
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                plan: {type: string, description: Vuoto per anteprima oppure ID monouso per conferma}
+      responses:
+        '200': {description: Anteprima con piano oppure risorse verificate e associate}
+        '409': {description: Conflitto o esito parziale. Controllare le risorse prima di riprovare.}
+  /setup/status:
+    get:
+      security: []
+      summary: Stato della prima installazione e richiesta del secondo fattore
+      responses:
+        '200': {description: Flag initial e mfa}
+  /setup/prepare:
+    post:
+      security: []
+      summary: Verifica il codice locale e prepara il secondo fattore
+      responses:
+        '200': {description: Chiave TOTP, QR e codici di recupero}
+        '403': {description: Codice scaduto o non valido}
+  /setup/admin:
+    post:
+      security: []
+      summary: Consuma il codice e crea il primo amministratore con password e OTP
+      responses:
+        '200': {description: Sessione amministrativa}
+        '403': {description: Codice non valido o già usato}
+  /setup:
+    get:
+      summary: Leggi progresso, impostazioni pubbliche e stato degli agent
+      responses:
+        '200': {description: Stato con revisione}
+    post:
+      summary: Salva il passaggio successivo o torna a un passaggio precedente
+      responses:
+        '200': {description: Stato aggiornato}
+        '409': {description: Revisione o passaggio non valido}
+  /setup/options:
+    post:
+      summary: Salva le opzioni di una sezione con controllo di revisione
+      responses:
+        '200': {description: Stato aggiornato}
+  /setup/provider-check:
+    post:
+      summary: Verifica Cloudflare o Nginx Proxy Manager e salva il collegamento dopo la lettura dell’inventario
+      responses:
+        '200': {description: Stato aggiornato dopo verifica della zona DNS e del token Cloudflare oppure del pannello NPM con URL email e password}
+        '422': {description: Credenziali o inventario non verificabili}
+  /setup/invitations:
+    post:
+      summary: Genera o sostituisci un invito per un singolo host
+      responses:
+        '200': {description: Codice monouso e scadenza}
+  /setup/test:
+    post:
+      summary: Invia una prova al canale e alla destinazione confermati
+      responses:
+        '204': {description: Invio confermato}
   /monitor:
     get:
       summary: Monitoraggio amministrativo, regole, storico e ultimi 100 eventi
@@ -78,6 +146,39 @@ paths:
                   $ref: '#/components/schemas/CatalogResource'
         '409':
           description: Inventario non verificato o scaduto
+  /reconcile/resources/plan:
+    post:
+      summary: Prepara la creazione di una risorsa statica, la sua eliminazione o il rinnovo di un certificato statico
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, action, revision, item]
+              properties:
+                kind: {type: string, enum: [records, routes, redirects, streams, locations, certs]}
+                action: {type: string, enum: [create, delete, renew]}
+                revision: {type: string}
+                item: {type: object}
+      responses:
+        '200': {description: Anteprima con identificatore monouso}
+        '409': {description: Operazione non consentita o inventario cambiato}
+  /reconcile/resources/confirm:
+    post:
+      summary: Conferma la modifica statica dopo la verifica della provenienza e del piano
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string}
+      responses:
+        '200': {description: Modifica verificata sul provider}
+        '409': {description: Piano non applicabile o esito da verificare}
   /reconcile:
     get:
       summary: Confronta le associazioni con gli inventari
@@ -202,6 +303,7 @@ paths:
               properties:
                 username:
                   type: string
+                otp: {type: string, writeOnly: true, description: Codice TOTP o di recupero per gli account con MFA}
                 password:
                   type: string
                   format: password
@@ -984,6 +1086,8 @@ components:
       required: [key]
       properties:
         key: {type: string}
+        type: {type: string, enum: [static, managed, external], readOnly: true}
+        service_id: {type: integer, nullable: true, readOnly: true}
         name: {type: string}
         domain: {type: string}
         path: {type: string}
@@ -1253,6 +1357,16 @@ components:
     Agent:
       type: object
       properties:
+        invitation_id:
+          type: string
+          nullable: true
+        ip:
+          type: string
+          nullable: true
+          description: IP della connessione gRPC osservato da Pilot
+        docker:
+          type: boolean
+          nullable: true
         id:
           type: string
         host_id:
@@ -1282,6 +1396,8 @@ components:
     Invitation:
       type: object
       properties:
+        id:
+          type: string
         code:
           type: string
         expires_at:

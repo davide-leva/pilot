@@ -1,12 +1,12 @@
 # B17 · Prima installazione in produzione
 
-**Fase pianificata.** Obiettivo della prima beta è osservare uno o due host reali e poter rimuovere Pilot senza interrompere i servizi gestiti. Le procedure disponibili oggi sono nel [README](../README.md#avvio-locale). Il [piano operativo](PIANO_OPERATIVO.md#b17--preparazione-alla-produzione) elenca le consegne da verificare.
+**Setup locale disponibile. Preparazione alla produzione in corso.** Obiettivo della prima beta è osservare uno o due host reali e poter rimuovere Pilot senza interrompere i servizi gestiti. Le procedure disponibili oggi sono nel [README](../README.md#avvio-locale). Il [piano operativo](PIANO_OPERATIVO.md#b17--preparazione-alla-produzione) elenca le consegne da verificare.
 
 ## Punto di partenza
 
 Sul commit `b1e255f` sono stati verificati build standard, test Go con PostgreSQL isolato, 75 test frontend e `go vet`. Su un’istanza temporanea sono riusciti il login, la registrazione di un agent e il ripristino di un dump PostgreSQL con il contenuto originale di `/state`. Dopo il ripristino il server ha aperto il vault, il riferimento al secret di prova era presente e l’agent si è ricollegato con la stessa identità. Restano da provare il recupero su una macchina diversa, la risoluzione di un secret ripristinato e il funzionamento prolungato su infrastruttura reale.
 
-Oggi Compose richiede `POSTGRES_PASSWORD` e `PILOT_ADMIN_PASSWORD`. La seconda inizializza il primo amministratore e non cambia la password di un account esistente. HTTP e gRPC sono pubblicati su loopback. Il profilo di produzione e la procedura guidata descritti sotto sono requisiti B17.
+La procedura per una nuova installazione locale è nel [README](../README.md#avvio-locale). HTTP e gRPC restano su loopback. Il wizard salva stato e impostazioni in PostgreSQL, protegge il secondo fattore con la chiave del vault e riutilizza le API di inventario. La configurazione amministrativa avanzata, il profilo HTTPS, l’installazione systemd e il ripristino completo sono attività successive. Le sezioni seguenti descrivono il traguardo di produzione.
 
 ## Bootstrap iniziale
 
@@ -26,14 +26,14 @@ AvelStudio apre direttamente il primo passo. La barra di avanzamento mostra il p
 | --- | --- | --- |
 | 1 · Amministratore | Inserisce il codice, crea il primo amministratore, sceglie la password, configura il secondo fattore e salva i codici di recupero. | Creazione dell’account e consumo del codice sono atomici. Una seconda richiesta concorrente non crea un altro amministratore. I passi successivi richiedono una sessione autenticata. |
 | 2 · Provider | Sceglie fra Nginx Proxy Manager, Cloudflare e Gitea. Per ciascuno inserisce solo i dati pertinenti, seleziona **Verifica connessione** e può aggiungere un altro provider. | Distingue connessione riuscita, credenziali respinte, permessi insufficienti e destinazione irraggiungibile. Mostra quali risorse si possono leggere. Nessuna scrittura sul provider durante la prova. |
-| 3 · Agent | Conferma l’indirizzo gRPC proposto, genera un invito e segue le istruzioni per installare l’agent. Può ripetere **Aggiungi agent** per ogni altro host senza uscire dalla schermata. | Aggiorna lo stato di ciascun host in diretta. Mostra il conteggio degli agent connessi e abilita **Continua** al primo collegamento verificato. È possibile uscire e riprendere da qui. |
+| 3 · Agent | Inserisce l’indirizzo gRPC, sceglie le opzioni ed esegue il comando con pilot-agent. Può ripetere **Aggiungi host** per ogni altro host senza uscire dalla schermata. | Aggiorna lo stato di ciascun host in diretta. Abilita **Continua** al primo collegamento verificato. È possibile uscire e riprendere da qui. |
 | 4 · Monitoraggio e notifiche | Conferma nome dell’istanza, URL pubblico e fuso orario. Sceglie i servizi da osservare e, se desiderato, Telegram, Gotify o Webhook. | Mostra l’esito di ogni controllo. **Invia prova** richiede un’azione esplicita e indica il destinatario. Il pannello resta disponibile senza canali esterni. |
 | 5 · Assistente e integrazioni facoltative | Può scegliere OpenAI o Ollama, modello e limiti di costo, oppure proseguire senza AI. Può rimandare MCP e telemetria esterna. | Verifica la configurazione e anticipa eventuali costi prima di una prova. La chat parte in Lettura e il bootstrap non concede Full Access. |
 | 6 · Riepilogo | Rivede provider, host connessi, servizi, canali e passaggi rimandati. Con **Modifica** torna al passo scelto. Con **Apri dashboard** conclude la procedura. | Rilegge lo stato corrente e distingue i controlli riusciti, falliti e saltati. Le attività rimandate restano raggiungibili da Impostazioni senza riaprire il bootstrap. |
 
 ### Indicatore di connessione degli agent
 
-Ogni invito ha una riga indipendente. Prima del collegamento mostra il nome scelto per riconoscere l’host e la scadenza. Dopo la registrazione mostra hostname effettivo, ID, versione, capacità e ora dell’ultimo heartbeat. L’indicatore usa icona e testo oltre al colore.
+Ogni host segue lo stesso flusso, anche se ospita Pilot. Il comando Bash include il token monouso e le opzioni selezionate. Il pannello si chiude alla registrazione dell’invito corrispondente. Rimangono hostname, IP visto da Pilot, disponibilità Docker e stato.
 
 - **In attesa** indica che l’invito è valido e non è stato usato.
 - **Registrato** indica che l’agent ha ricevuto l’identità e Pilot attende il primo heartbeat autenticato.
@@ -41,7 +41,7 @@ Ogni invito ha una riga indipendente. Prima del collegamento mostra il nome scel
 - **Disconnesso** indica che l’agent ha superato la soglia di 30 secondi senza heartbeat. Alla riconnessione si aggiorna la stessa riga. L’assenza di Docker va indicata separatamente e non rende offline l’host.
 - **Invito scaduto** o **Errore di registrazione** spiegano cosa correggere. Si può rigenerare il solo invito interessato, invalidando il precedente e conservando gli altri collegamenti.
 
-**Prova di accettazione.** Generare due inviti. Connettere il secondo host per primo e verificare che il contatore mostri “1 di 2 connessi”. Ricaricare la pagina, rigenerare il primo invito scaduto e collegare il primo host. Verificare “2 di 2 connessi”. Scollegare e ricollegare un agent e controllare che il riepilogo mostri due identità distinte, senza duplicati.
+**Prova di accettazione.** Registrare un host, verificare la scomparsa del comando e attendere il badge verde. Selezionare **Aggiungi host** e registrare il secondo. Scollegare e ricollegare un agent e controllare che le due righe restino distinte.
 
 ### Ripresa e chiusura
 

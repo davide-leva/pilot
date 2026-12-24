@@ -2,7 +2,7 @@
 
 [Architettura](docs/ARCHITECTURE.md) · [Piano operativo](docs/PIANO_OPERATIVO.md) · [OpenAPI](api/openapi/pilot.yaml)
 
-La [prima installazione in produzione e il bootstrap guidato](docs/PRODUCTION.md) sono pianificati per B17. Le istruzioni seguenti descrivono la versione attuale.
+Il setup guidato è disponibile per le nuove installazioni locali. Il [piano per la produzione](docs/PRODUCTION.md) descrive anche le fasi successive.
 
 ## Avvio locale
 
@@ -10,18 +10,27 @@ Servono Docker Compose, Go compatibile con `go.mod`, Node.js con npm, Make e Ope
 
 ```sh
 npm ci --prefix frontend
-if [ ! -e .env ]; then
-  (umask 077
-   printf 'POSTGRES_PASSWORD=%s\nPILOT_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 12)" > .env)
-fi
 make up
 curl -fsS http://127.0.0.1:8090/api/health
 ```
 
 Aprire [Pilot](http://127.0.0.1:8090). Per modificare il frontend con aggiornamento automatico eseguire anche `npm run dev --prefix frontend` e aprire [Vite](http://127.0.0.1:5173). Vite inoltra le richieste API alla porta 8090. È possibile cambiare destinazione con `PILOT_API`.
 
-- **Demo locale** apre il login del server reale. Il primo utente è `admin`. La password iniziale è il valore di `PILOT_ADMIN_PASSWORD` in `.env`. Cambiare questa variabile dopo l’inizializzazione lascia invariata la password già salvata.
-- **Server reale** riporta alla demo. La scelta vale per la scheda corrente. Il cambio di modalità ricarica la pagina e conserva i dati demo salvati nel browser. Il file HTML offline resta in modalità demo.
+Se manca `.env`, `make up` crea un file privato con una password PostgreSQL casuale. Su un database vuoto senza `PILOT_ADMIN_PASSWORD`, apri il server reale e segui la procedura.
+
+1. Dalla cartella del progetto esegui `make setup-code`. Incolla il codice entro dieci minuti. Rieseguire il comando invalida il codice precedente. Scegli la password di `admin`, scansiona il QR con un’app TOTP e conserva separatamente gli otto codici di recupero monouso. Ogni codice di recupero sostituisce il secondo fattore per un accesso.
+2. Apri i provider che vuoi collegare oppure rimanda.
+   - **Cloudflare** richiede il nome della zona DNS (es. `example.com`) e il token API con Zone Read e DNS Read sulla zona indicata.
+   - **Nginx Proxy Manager** richiede l’URL del pannello se non è già configurato, email e password. Pilot salva nel vault solo il token ricevuto. Alla scadenza ripeti l’accesso.
+   - **Gitea** richiede URL e token di lettura. Configura i singoli progetti separatamente.
+3. In **Agent** inserisci l’indirizzo gRPC raggiungibile dagli host, scegli le opzioni e premi **Genera comando**. Copia il comando in Bash sull’host con `pilot-agent` installato. Lo stesso flusso vale per la macchina che ospita Pilot. Attendi **Connesso** per continuare oppure scegli **Aggiungi host**.
+4. Conferma nome, URL e fuso orario. Aggiungi eventuali servizi e canali. Solo **Invia prova** invia una notifica di test. Le sonde HTTP richiedono ancora l’elenco autorizzato `PILOT_MONITOR_URLS`.
+5. Imposta l’assistente facoltativo in lettura o rimanda. La verifica del modello interroga solo i metadati.
+6. Rivedi il riepilogo e scegli **Apri dashboard**. Le integrazioni restano disponibili in **Operazioni → Impostazioni**.
+
+Dopo la creazione di `admin` puoi uscire e riprendere dal passo salvato. Le installazioni già inizializzate conservano il login precedente. Per l’avvio non interattivo su un database nuovo, impostare esplicitamente `PILOT_ADMIN_PASSWORD` crea l’account legacy e salta il wizard. Cambiare la variabile in seguito lascia invariata la password salvata.
+
+- **Server reale** passa alla demo, **Demo locale** torna al server. La scelta vale per la scheda corrente. Il file HTML offline resta in modalità demo.
 - La sessione dura 12 ore. Esci e il ritorno alla demo richiedono la revoca al server e rimuovono il token locale. Se il server è irraggiungibile il token può restare valido sul server fino alla scadenza.
 - La versione reale mostra agent, rete, host e Docker e permette di confermare operazioni sui container. I dati demo rimangono separati.
 
@@ -31,14 +40,24 @@ Aprire [Pilot](http://127.0.0.1:8090). Per modificare il frontend con aggiorname
 
 `make test` compila il progetto, esegue i test Go su un PostgreSQL temporaneo isolato e avvia i test del frontend. Il test di integrazione verifica anche doppia inizializzazione, credenziali errate, scadenza e revoca delle sessioni.
 
-## Collegare un agent locale
+## Pubblicazione dei servizi esterni
 
-1. Eseguire `make up` e accedere al server reale. **Collega agent** genera un codice valido dieci minuti per una sola registrazione. Trattarlo come una credenziale. Nascondere il codice lo rimuove dalla vista, ma rimane valido fino all’uso o alla scadenza.
-2. Dalla root del progetto eseguire `./deploy/pilot-agent -register`. Incollare il codice su richiesta. Il processo resta in primo piano. Per leggere Docker usa il socket locale già accessibile al processo. Senza socket continua a raccogliere le metriche dell’host.
-3. Per interromperlo usare Ctrl+C. Per riconnettersi eseguire `./deploy/pilot-agent` dalla stessa directory. Proteggere il file `.pilot-agent/identity.json` e non copiarlo su altri host. Per un percorso diverso usare `-identity /percorso/identity.json`.
-4. L’interfaccia aggiorna la lista ogni 5 secondi. Il server considera offline un agent dopo 30 secondi senza heartbeat. L’agent invia un heartbeat ogni 10 secondi e ritenta dopo un’interruzione.
+In **Infrastruttura → Servizi** scegli **Nuovo servizio → Destinazione esterna**. Dopo il salvataggio Pilot prepara il proxy NPM e il record Cloudflare. **Solo catalogo** lascia il servizio salvato senza pubblicarlo. **Conferma DNS e proxy** applica il piano entro cinque minuti. Per un servizio già salvato usa **Configura DNS e proxy** nel dettaglio.
 
-La porta gRPC 8091 è esposta su loopback. Per gli host remoti occorre predisporre un percorso di rete verso il server e specificare `-server indirizzo:8091`. Il codice contiene il certificato pubblico della CA e il token. Il primo scambio usa TLS con verifica del server. La connessione operativa usa anche il certificato individuale dell’agent. Il volume Docker `agentca` conserva la CA privata e va preservato insieme a `pgdata`. I certificati degli agent durano un anno. Rinnovo automatico, revoca da interfaccia e installazione come servizio non sono inclusi in B02.
+- Per abilitare solo questa operazione imposta `PILOT_SERVICE_PUBLISH_ORIGIN` sull’origine esatta del pannello NPM configurato, ad esempio `https://proxy.example.com`, e ricrea il server. Per HTTP usa esclusivamente una rete fidata. Le scritture generali restano soggette a `PILOT_PROVIDER_WRITES`. Servono permessi di creazione dei proxy in NPM e di modifica dei record DNS nella zona Cloudflare.
+- Verifica la destinazione proposta. Il record A, AAAA o CNAME punta all’host del pannello NPM senza la porta, in modalità Solo DNS. Usa questo flusso quando il proxy riceve il traffico web su quello stesso host. Un IP privato richiede connettività alla rete privata. TLS richiede un certificato NPM valido per il dominio, anche wildcard di un livello.
+- Pilot verifica prima i conflitti, crea il proxy, poi crea il DNS e associa le risorse. Una risorsa esterna identica viene verificata e resta esterna. Una risorsa statica in conflitto blocca la pubblicazione. Se il secondo passaggio fallisce, il proxy può essere già raggiungibile. Controlla l’esito e ricalcola il piano. La rimozione dal catalogo non cancella le risorse remote.
+- Da terminale locale, `docker compose exec -T server /pilot-server publish-service ID_SERVIZIO` prepara l’anteprima. Ripetere il comando aggiungendo l’identificativo del piano conferma l’operazione come amministratore.
+
+## Collegare un agent
+
+1. Installa il binario aggiornato nel PATH di ciascun host Linux. Ad esempio, dopo aver copiato il binario prodotto da `make build`, usa `install -Dm755 deploy/pilot-agent ~/.local/bin/pilot-agent` se `~/.local/bin` è nel PATH.
+2. In Compose la porta gRPC 8091 resta su loopback per impostazione predefinita. Per raggiungerla dalla rete di gestione, imposta `PILOT_AGENT_BIND_IP` in `.env` sull’IP privato del server e riesegui `make up`, oppure usa un tunnel. Non esporre la porta su Internet.
+3. Dal setup, dalle impostazioni o dalla dashboard scegli l’indirizzo gRPC con porta e le opzioni. Copia il comando generato in Bash sull’host. Il token monouso scade dopo dieci minuti. La sintassi `<<<` lo passa su stdin, ma la cronologia della shell può conservare il comando. Proteggila. Chiudere il pannello non revoca un invito.
+4. L’agent resta in primo piano e invia il nome host automaticamente. L’IP è quello visto dal server e può riflettere NAT o tunnel. Senza accesso al socket Docker l’agent continua a raccogliere le metriche dell’host.
+5. Per interromperlo usa Ctrl+C. Per riconnetterti esegui `pilot-agent --server pilot.example.com:8091` dalla stessa directory, con il tuo indirizzo e le opzioni già selezionate, omettendo la registrazione e il token. Proteggi `.pilot-agent/identity.json` o il file selezionato con `--identity`. Ogni host deve avere un’identità distinta.
+
+Il codice contiene l’impronta SHA-256 della CA e il token. Prima di inviare il token, l’agent verifica l’impronta e il certificato TLS del server. La connessione operativa usa anche il certificato individuale dell’agent. Il volume Docker `agentca` conserva la CA privata e va preservato insieme a `pgdata`. I certificati degli agent durano un anno. Rinnovo automatico, revoca da interfaccia e installazione come servizio non sono inclusi in B02.
 
 Il [protocollo v1](api/proto/agent.proto) trasporta anche gli snapshot B03. Gli agent B02 possono continuare a inviare il solo heartbeat. I file Go generati sono inclusi nel progetto. Per rigenerarli con `protoc`, `protoc-gen-go` e `protoc-gen-go-grpc` nel PATH usare il comando seguente.
 
@@ -114,7 +133,7 @@ Pilot è uno strumento di amministrazione per una rete privata. Non esporlo su I
 L’agent 0.7.1 offre la console solo se avviato con `--console`. Per un host già registrato riavviare l’agent conservando la stessa identità e gli eventuali parametri `--server` e `--identity`.
 
 ```sh
-./deploy/pilot-agent --console
+pilot-agent --server pilot.example.com:8091 --console
 ```
 
 Da **Rete** o **Docker** aprire il dettaglio dell’host e premere **Console**. CPU e RAM mostrano gli ultimi 15 minuti. L’aggiornamento delle metriche mantiene la sessione interattiva. Con un agent non privilegiato il terminale indica l’account locale dell’agent e usa `su --login`. Al prompt Password inserire la password Linux di quell’account. Se l’agent gira come root, il programma di sistema `login` richiede il nome utente e applica l’autenticazione locale. Sono necessari un PTY e il programma di accesso del sistema. Non serve un demone SSH.
@@ -133,10 +152,10 @@ La ricreazione riprende la configurazione corrente di Docker. Non rilegge i file
 
 Da **Infrastruttura → Servizi** registrare un dominio, un upstream HTTP o HTTPS e, se necessario, un container Docker. Una porta TCP pubblicata in Docker permette di precompilare il servizio. Il dettaglio mostra il container, il collegamento ai log e il numero di risorse associate. «Container attivo» descrive lo stato Docker. La disponibilità applicativa si consulta in Monitoraggio.
 
-1. In **Deployment → Secrets** creare un riferimento per ciascun token Bearer. Inserire solo il valore del token, senza prefisso. Usare credenziali con permessi di lettura.
-2. In **Risorse → Provider** scegliere **Collega**. Per Cloudflare inserire il nome della zona, per esempio `example.com`, e selezionare il secret con permessi di lettura **Zone Read** e **DNS Read**. Al salvataggio Pilot cerca il nome esatto e conserva l’ID in PostgreSQL. Le verifiche successive riutilizzano l’ID anche dopo un riavvio o una rotazione del token. Per Nginx Proxy Manager impostare prima `PILOT_NPM_URL` in `.env` con l’origine raggiungibile dal server, per esempio `https://npm.example.internal`, senza `/api`. Ricreare il server con `docker compose up -d --wait server` e scegliere il secret del token API. Preferire HTTPS. Su HTTP il token viaggia in chiaro. Compose monta il bundle CA dell’host Linux in sola lettura.
+1. In **Risorse → Provider** scegliere **Collega** per aprire il modulo del provider. Per Cloudflare inserire il nome della zona, per esempio `example.com`, e il token API con permessi **Zone Read** e **DNS Read**. Pilot cerca il nome esatto e conserva l’ID per le letture successive.
+2. Per Nginx Proxy Manager inserire l’URL del pannello senza `/api`, email e password. Sono accettati HTTP e HTTPS. Su HTTP le credenziali viaggiano in chiaro. Pilot conserva nel vault solo il token ricevuto dal pannello. Alla scadenza ripetere l’accesso. Le scritture generali sui proxy richiedono HTTPS. La pubblicazione dei servizi esterni può usare il pannello HTTP autorizzato esplicitamente.
 3. Premere **Verifica** sul provider. La lettura è manuale. Un inventario scaduto dopo 15 minuti, un token ruotato o una lettura fallita lasciano lo stato sconosciuto. La dashboard continua a mostrare le altre fonti.
-4. In **Risorse** aprire un record DNS, un proxy o un certificato. Le risorse osservate nascono esterne. Per registrare una configurazione indipendente scegliere **Statica**. Per associarla a un servizio compatibile scegliere **Gestita**. La scelta modifica il catalogo locale. La sola associazione lascia invariate le risorse remote.
+4. Da **Risorse** scegli record DNS, proxy, percorsi, redirect, stream TCP/UDP o certificati. Gli elementi creati a mano in Pilot sono **Statici**, quelli creati dal servizio sono **Gestiti** e gli elementi preesistenti sul provider sono **Esterni**. La provenienza è automatica. Solo le risorse statiche consentono interventi manuali. Un percorso richiede un proxy statico. Per le gestite apri il servizio associato. Per le esterne usa il pannello del provider.
 
 Pilot supporta una zona Cloudflare e un’istanza Nginx Proxy Manager. Per cambiare zona o destinazione scollegare il provider e configurarlo nuovamente. Lo scollegamento elimina anche le associazioni locali di quel provider. La rotazione del secret le conserva.
 
@@ -157,7 +176,7 @@ Il server compilato con il tag `pilotlab` usa l’API Cloudflare simulata da [Lo
 
 ### Confrontare gli inventari
 
-In **Risorse → Riconciliazione** premere **Verifica inventari** per rileggere i provider. Il confronto include solo risorse statiche o associate a un servizio. Per iniziare nel laboratorio, aprire **Record DNS**, scegliere `studio.pilot.test` e impostare la gestione **Statica**. Tornare in **Riconciliazione**, premere **Modifica** e salvare `192.0.2.33`. Il valore osservato rimane `192.0.2.10`. Per annullare la differenza, reinserire il valore osservato.
+In **Risorse → Riconciliazione** premere **Verifica inventari** per rileggere i provider. Il confronto include solo risorse statiche o associate a un servizio. Per una prova crea un record statico in laboratorio, apri **Modifica** e salva un nuovo valore atteso. In **Riconciliazione** verifica la differenza e conferma l’eventuale applicazione sul provider.
 
 I proxy gestiti ereditano dal servizio destinazione, TLS e WebSocket. Per i certificati viene verificata la presenza dell’associazione nell’inventario. I record DNS gestiti conservano come riferimento i dati della prima associazione. Il salvataggio aggiorna solo il valore atteso in Pilot. Per applicare le differenze nella versione standard abilitare le [scritture sui provider](#scritture-sui-provider-configurati).
 
@@ -340,11 +359,13 @@ Ogni elenco contiene stringhe. Usare `"*"` solo per delegare tutte le risorse de
 
 ### Scritture sui provider configurati
 
-La configurazione standard parte in lettura. Per consentire i piani con conferma impostare `PILOT_PROVIDER_WRITES=1` e usare un token limitato alla zona Cloudflare oppure configurare `PILOT_NPM_URL` con l’origine HTTPS dell’API NPM. Pilot verifica la catena TLS di gestione. I controlli delle rotte usano lo stesso hostname sulle porte 80 e 443 con il nome del dominio nel campo Host e in SNI. Il laboratorio usa i propri endpoint isolati.
+La configurazione standard parte in lettura. Per abilitare solo le operazioni manuali sulle risorse statiche imposta `PILOT_STATIC_WRITES=1` in `.env` e riavvia con `make up`. Per NPM usa HTTPS. Su una rete privata fidata, un pannello HTTP richiede anche `PILOT_STATIC_NPM_ORIGIN` uguale all’origine esatta configurata. Il token del provider deve avere i permessi necessari. Questo interruttore non abilita le scritture generali.
+
+Per consentire i piani con conferma impostare `PILOT_PROVIDER_WRITES=1` e usare un token limitato alla zona Cloudflare oppure configurare `PILOT_NPM_URL` con l’origine HTTPS dell’API NPM. Pilot verifica la catena TLS di gestione. I controlli delle rotte usano lo stesso hostname sulle porte 80 e 443 con il nome del dominio nel campo Host e in SNI. Il laboratorio usa i propri endpoint isolati.
 
 Per gli stream su NPM 2.17.1 eseguire il feed sul nodo Linux che ospita Docker e NPM, in una directory privata. Impostare `PILOT_NPM_CONTAINER` sul nome del container, `PILOT_INVENTORY_SOCKET` su un path che termina in `/live` in quella directory e avviare `python3 deploy/lab/listeners.py`. Avviare il server con `PILOT_INVENTORY_DIR` impostata sulla directory e `docker compose -f compose.yaml -f deploy/compose.streams.yaml up -d --build`. Il feed espone esclusivamente l’inventario, senza trasferire il socket Docker. NPM ascolta nel proprio namespace e non gestisce il binding su uno specifico IP dell’host. Le pubblicazioni Docker restano a carico dell’amministratore.
 
-Con l’inventario aggiornato, **Nuova risorsa** apre il dialog di creazione. Controlla l’anteprima e conferma entro cinque minuti. Per rimuovere una risorsa statica aprila e scegli **Elimina sul provider**. Per rinnovare un certificato associato scegli **Rinnova certificato**. Un certificato pubblico richiede che NPM possa completare la validazione HTTP del dominio. In Riconciliazione, quando ci sono almeno due differenze applicabili, **Anteprima di gruppo** mostra le scritture in ordine. Il primo errore interrompe il gruppo e lascia attive le modifiche già verificate.
+Con l’inventario aggiornato, il pulsante di creazione indica il tipo di risorsa selezionato. Controlla l’anteprima e conferma entro cinque minuti. Per rimuovere una risorsa statica aprila e scegli **Elimina sul provider**. Per rinnovare un certificato statico scegli **Rinnova certificato**. Un certificato pubblico richiede che NPM possa completare la validazione HTTP del dominio. In Riconciliazione, quando ci sono almeno due differenze applicabili, **Anteprima di gruppo** mostra le scritture in ordine. Il primo errore interrompe il gruppo e lascia attive le modifiche già verificate.
 
 ### Notifiche esterne
 
