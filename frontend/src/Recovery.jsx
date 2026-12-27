@@ -1,3 +1,4 @@
+import { serverText, tr, locale } from './i18n.js'
 import React, { useEffect, useState } from 'react'
 import {
   Alert,
@@ -14,10 +15,10 @@ import { recoverySnapshot, recoveryChange } from './api'
 import { Picker } from './Picker'
 
 const outcomes = {
-  recovered: 'Disponibilità confermata',
-  failed: 'Riavvio non completato',
-  cancelled: 'Annullato',
-  unverified: 'Disponibilità da verificare',
+  recovered: tr('Confirmed availability'),
+  failed: tr('Uncompleted startup'),
+  cancelled: tr('Canceled'),
+  unverified: tr('Availability to check'),
 }
 function Incident({ run }) {
   const { samples, host, logs, deployment, operation } = run.evidence
@@ -26,52 +27,57 @@ function Incident({ run }) {
   return (
     <details>
       <summary>
-        Servizio #{run.service_id} ·{' '}
-        {new Date(run.created_at).toLocaleString('it-IT')} ·{' '}
-        {outcomes[run.result] || 'Verifica in corso'}
+        {tr('Service #')}
+        {run.service_id} · {new Date(run.created_at).toLocaleString(locale)} ·{' '}
+        {outcomes[run.result] || tr('Verification in progress')}
       </summary>
       <p>
         {failures === samples.length
-          ? 'Il servizio non risponde. Controlla la rete e il processo nel container.'
+          ? tr(
+              'The service does not respond. Check the network and process in the container.',
+            )
           : failures
-            ? 'Le risposte del servizio sono intermittenti.'
-            : 'Il servizio risponde con errori del server. Controlla l’applicazione e le sue dipendenze.'}
+            ? tr('Service responses are intermittent.')
+            : tr(
+                'The service responds with server errors. Check the application and its dependencies.',
+              )}
       </p>
       <p>
-        Controlli HTTP ·{' '}
+        {tr('HTTP Controls ·')}{' '}
         {samples
           .map((s) =>
-            s.code ? s.code + ' (' + s.ms + ' ms)' : 'nessuna risposta',
+            s.code ? s.code + ' (' + s.ms + ' ms)' : tr('no answer'),
           )
           .join(' → ')}
       </p>
       <p>
-        Host #{run.host_id} · CPU {percent(host?.cpu)} · RAM{' '}
-        {percent(host?.memory)} · Disco {percent(host?.disk)}
+        {tr('Host #')}
+        {run.host_id} · CPU {percent(host?.cpu)} · RAM {percent(host?.memory)}{' '}
+        {tr('· Disk')} {percent(host?.disk)}
       </p>
       <p>
-        Log host degli ultimi 10 minuti (fino a 100 eventi) ·{' '}
+        {tr('Host logs of the last 10 minutes (up to 100 events) ·')}{' '}
         {logs
           ? Object.entries(logs)
               .map(([k, v]) => k + ' × ' + v)
-              .join(', ') || 'Nessun evento'
-          : 'Archivio non disponibile'}
+              .join(', ') || tr('No event')
+          : tr('Archive not available')}
       </p>
       <p>
-        Modifiche nei 30 minuti precedenti ·{' '}
+        {tr('Changes in the previous 30 minutes ·')}{' '}
         {deployment
           ? 'Deploy ' +
             deployment.state +
-            ' alle ' +
-            new Date(deployment.at).toLocaleTimeString('it-IT')
-          : 'Nessun deploy correlato'}{' '}
+            (' ' + tr('at') + ' ') +
+            new Date(deployment.at).toLocaleTimeString(locale)
+          : tr('No related deployment')}{' '}
         ·{' '}
         {operation
           ? operation.action + ' ' + operation.state
-          : 'Nessuna operazione diretta'}
+          : tr('No direct operation')}
       </p>
       <p>
-        Piano {run.operation_id} · {run.state}
+        {tr('Plan')} {run.operation_id} · {run.state}
       </p>
     </details>
   )
@@ -147,7 +153,11 @@ export function Recovery() {
       cooldown < 15 ||
       cooldown > 1440
     ) {
-      setError('Indica da 3 a 10 errori e un intervallo da 15 a 1440 minuti.')
+      setError(
+        tr(
+          'Indicates from 3 to 10 errors and a range from 15 to 1440 minutes.',
+        ),
+      )
       return
     }
     if (!chosen) return
@@ -168,7 +178,7 @@ export function Recovery() {
       <div className="plan-row">
         <h2>
           <ShieldCheck />
-          Ripristino automatico
+          {tr('Automatic recovery')}
         </h2>
         <Button
           disabled={!data || busy}
@@ -178,34 +188,34 @@ export function Recovery() {
             setOpen(true)
           }}
         >
-          Configura ripristino
+          {tr('Configure Recovery')}
         </Button>
       </div>
       {!open && error && <Alert>{error}</Alert>}
       {data && !data.rules.length && (
-        <p>
-          Nessun riavvio autorizzato. Pilot continua a monitorare i servizi.
-        </p>
+        <p>{tr('Pilot continues to monitor the services.')}</p>
       )}
       {data?.rules.map((r) => (
         <div key={r.id} className="plan-row">
           <div>
             <strong>
-              {r.name || 'Servizio #' + r.service_id} ·{' '}
+              {r.name || tr('Service #') + r.service_id} ·{' '}
               {r.eligible && data.targets.some((t) => matches(r, t))
-                ? 'Attiva'
-                : 'Destinazione non disponibile'}
+                ? tr('Active [feminine]')
+                : tr('Destination not available')}
             </strong>
             <p>
-              Host #{r.host_id} · {r.container.slice(0, 12)} · {r.failures}{' '}
-              errori · attesa minima {r.cooldown} min · {r.channel}
+              {tr('Host #')}
+              {r.host_id} · {r.container.slice(0, 12)} · {r.failures}{' '}
+              {tr('errors · minimum wait')} {r.cooldown} min ·{' '}
+              {serverText(r.channel)}
             </p>
           </div>
           <Button
             disabled={busy}
             onClick={() => save({ action: 'pause', id: r.id })}
           >
-            Sospendi
+            {tr('Suspend')}
           </Button>
         </div>
       ))}
@@ -220,62 +230,62 @@ export function Recovery() {
           }}
         >
           <DialogContent>
-            <DialogTitle>Autorizza un riavvio automatico</DialogTitle>
+            <DialogTitle>{tr('Authorizes automatic reboot')}</DialogTitle>
             <DialogDescription>
-              Pilot può riavviare un solo container per incidente se i controlli
-              HTTP falliscono per problemi di connessione o errori 5xx. Dopo il
-              riavvio attende due controlli riusciti e registra l’esito nelle
-              notifiche.
+              {tr(
+                'Pilot can restart only one container by accident if HTTP controls fail due to connection problems or 5xx errors. After reboot awaits two successful controls and records the outcome in notifications.',
+              )}
             </DialogDescription>
             {!chosen ? (
               <>
                 <p>
-                  Nessuna nuova destinazione disponibile. Associa il servizio a
-                  un container locale in esecuzione e verifica che sia fuori
-                  manutenzione.
+                  {tr(
+                    'No new destination available. Associates the service to a local container running and verify that it is out of maintenance.',
+                  )}
                 </p>
                 <p>
-                  Il server deve autorizzare l’URL in{' '}
-                  <code>PILOT_MONITOR_URLS</code> e la coppia host/ID completo
-                  del container in <code>PILOT_AUTONOMOUS_TARGETS</code>.
+                  {tr('The server must authorize the URL in')}{' '}
+                  <code>PILOT_MONITOR_URLS</code>{' '}
+                  {tr('and the full host/ID pair of the container in')}{' '}
+                  <code>PILOT_AUTONOMOUS_TARGETS</code>.
                 </p>
-                <Button onClick={() => setOpen(false)}>Chiudi</Button>
+                <Button onClick={() => setOpen(false)}>{tr('Close')}</Button>
               </>
             ) : (
               <form className="plan" noValidate onSubmit={submit}>
-                <FormField label="Servizio">
+                <FormField label={tr('Service')}>
                   <Picker
                     value={selection}
                     onValueChange={select}
                     options={targets.map((t) => [
                       String(t.service_id),
-                      t.name + ' · host #' + t.host_id,
+                      t.name + (' ' + tr('· host #')) + t.host_id,
                     ])}
                   />
                 </FormField>
                 <code>{chosen.container}</code>
-                <FormField label="Errori consecutivi (3–10)">
+                <FormField label={tr('Consecutive errors (3–10)')}>
                   <Input name="failures" inputMode="numeric" defaultValue="3" />
                 </FormField>
-                <FormField label="Intervallo minimo in minuti (15–1440)">
+                <FormField label={tr('Minimum interval in minutes (15–1440)')}>
                   <Input
                     name="cooldown"
                     inputMode="numeric"
                     defaultValue="60"
                   />
                 </FormField>
-                <FormField label="Canale per l’esito">
+                <FormField label={tr('Channel for the outcome')}>
                   <Picker
                     name="channel"
                     options={['Pannello', 'Telegram', 'Gotify', 'Webhook'].map(
-                      (c) => [c, c],
+                      (c) => [c, serverText(c)],
                     )}
                   />
                 </FormField>
                 <p>
-                  Il riavvio interrompe le connessioni e non è reversibile. Puoi
-                  sospendere la regola fino all’invio del comando. Escludi i
-                  servizi di accesso amministrativo.
+                  {tr(
+                    'The reboot stops connections and is not reversible. You can suspend the rule until you send the command.',
+                  )}
                 </p>
                 {error && <Alert>{error}</Alert>}
                 <div className="plan-row">
@@ -284,10 +294,10 @@ export function Recovery() {
                     disabled={busy}
                     onClick={() => setOpen(false)}
                   >
-                    Annulla
+                    {tr('Cancel')}
                   </Button>
                   <Button disabled={busy} type="submit">
-                    Autorizza riavvio
+                    {tr('Authorize restart')}
                   </Button>
                 </div>
               </form>

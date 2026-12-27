@@ -1,3 +1,4 @@
+import { serverText, tr } from './i18n.js'
 import { Confirm } from './Overview'
 import { Picker } from './Picker'
 import React, { useState } from 'react'
@@ -24,7 +25,6 @@ import {
   blank,
   condition,
   notificationPreview,
-  matches,
 } from './rules'
 const icons = {
   service: Globe,
@@ -60,7 +60,6 @@ export function Rules({
   rules,
   save,
   resources,
-  server = false,
   telegram = false,
   gotify = false,
   webhook = false,
@@ -73,14 +72,22 @@ export function Rules({
   const original = rules.find((r) => r.id === draft.id)
   const targets = resources[draft.group]
   const patch = (next) => {
-    set({ ...draft, ...next })
+    set({
+      ...draft,
+      ...next,
+    })
     tell('')
     ask(false)
   }
   const change = (i, next) =>
     patch({
       conditions: draft.conditions.map((c, j) =>
-        i === j ? { ...c, ...next } : c,
+        i === j
+          ? {
+              ...c,
+              ...next,
+            }
+          : c,
       ),
     })
   function select(rule) {
@@ -105,10 +112,10 @@ export function Rules({
   async function submit(e) {
     e.preventDefault()
     if (!e.currentTarget.checkValidity())
-      return tell('Verifica il nome, le soglie e la durata della regola.')
-    if (!draft.name.trim()) return tell('Inserisci il nome della regola.')
+      return tell(tr('Check the name, thresholds and duration of the rule.'))
+    if (!draft.name.trim()) return tell(tr('Enter the rule name.'))
     const rule = {
-      ...(server ? { duration: 0 } : {}),
+      duration: 0,
       ...draft,
       name: draft.name.trim(),
       id: draft.id || crypto.getRandomValues(new Uint32Array(4)).join('-'),
@@ -124,16 +131,16 @@ export function Rules({
       return
     }
     set(rule)
-    tell('Regola salvata')
+    tell(tr('Saved rule'))
     ask(false)
   }
   return (
     <div className="rules-layout">
       {pending && (
         <Confirm
-          title="Scartare le modifiche?"
-          description="Le modifiche non salvate alla regola andranno perse."
-          action="Scarta modifiche"
+          title={tr('Discard the changes?')}
+          description={tr('Changes not saved to the rule will be lost.')}
+          action={tr('No changes')}
           close={() => discard(null)}
           run={() => openRule(pending)}
         />
@@ -141,20 +148,16 @@ export function Rules({
       <aside className="panel rule-list">
         <div className="rule-heading">
           <h2>
-            Regole <small>{rules.length}</small>
+            {tr('Rules')} <small>{rules.length}</small>
           </h2>
           <Button onClick={() => select(blank())}>
             <Plus />
-            Nuova regola
+            {tr('New rule')}
           </Button>
         </div>
         {rules.map((r) => {
           const Icon = icons[r.group],
-            n = server
-              ? Object.values(states[r.id] || {}).filter((x) => x.active).length
-              : r.enabled
-                ? matches(r, resources).length
-                : 0
+            n = Object.values(states[r.id] || {}).filter((x) => x.active).length
           return (
             <button
               key={r.id}
@@ -168,7 +171,7 @@ export function Rules({
               <span>
                 <b>{r.name}</b>
                 <small>
-                  {groups[r.group]} · {r.severity}
+                  {groups[r.group]} · {serverText(r.severity)}
                 </small>
               </span>
               {n ? (
@@ -176,7 +179,7 @@ export function Rules({
               ) : (
                 <i
                   className={r.enabled ? 'on' : ''}
-                  title={r.enabled ? 'Attiva' : 'In pausa'}
+                  title={r.enabled ? tr('Active [feminine]') : tr('Paused')}
                 />
               )}
               <ChevronRight />
@@ -184,38 +187,48 @@ export function Rules({
           )
         })}
         <p>
-          {server
-            ? 'I numeri indicano gli allarmi aperti. Il server valuta le regole anche a browser chiuso.'
-            : 'I numeri indicano quante risorse soddisfano ogni regola attiva. Le verifiche avvengono con Monitoraggio aperto.'}
+          {tr(
+            'The numbers indicate open alarms. The server evaluates the rules even in closed browsers.',
+          )}
         </p>
       </aside>
       <form noValidate className="panel rule-form" onSubmit={submit}>
         <div className="rule-heading">
-          <h2>{original ? 'Modifica regola' : 'Nuova regola'}</h2>
+          <h2>{original ? tr('Edit rule') : tr('New rule')}</h2>
           <div className="line">
-            <small>{draft.enabled ? 'Attiva' : 'In pausa'}</small>
+            <small>
+              {draft.enabled ? tr('Active [feminine]') : tr('Paused')}
+            </small>
             <Toggle
               value={draft.enabled}
-              label="Regola attiva"
-              change={(enabled) => patch({ enabled })}
+              label={tr('Active rule')}
+              change={(enabled) =>
+                patch({
+                  enabled,
+                })
+              }
             />
           </div>
         </div>
         <div className="rule-body">
           <label>
-            Nome della regola
+            {tr('Rule name')}
             <input
               required
               maxLength={90}
               className="avel-input"
               value={draft.name}
-              onChange={(e) => patch({ name: e.target.value })}
-              placeholder="Es. Memoria elevata in produzione"
+              onChange={(e) =>
+                patch({
+                  name: e.target.value,
+                })
+              }
+              placeholder={tr('E.g. High memory in production')}
             />
           </label>
           <h3>
             <Radio />
-            Risorsa
+            {tr('Resource')}
           </h3>
           <div className="rule-types">
             {Object.entries(groups).map(([key, title]) => {
@@ -241,28 +254,41 @@ export function Rules({
             })}
           </div>
           <Select
-            label="Risorsa specifica"
+            label={tr('Specific resource')}
             value={draft.target}
-            change={(target) => patch({ target })}
+            change={(target) =>
+              patch({
+                target,
+              })
+            }
             options={{
               ...Object.fromEntries(targets.map((r) => [r.id, r.name])),
               ...(draft.target && !targets.some((r) => r.id === draft.target)
-                ? { [draft.target]: 'Risorsa non disponibile' }
+                ? {
+                    [draft.target]: tr('Resource not available'),
+                  }
                 : {}),
-              '': 'Tutte le risorse del gruppo',
+              '': tr('All Group Resources'),
             }}
           />
           <div className="rule-heading">
             <h3>
               <SlidersHorizontal />
-              Condizioni
+              {tr('Conditions')}
             </h3>
             {draft.conditions.length > 1 && (
               <Select
-                label="Combinazione"
+                label={tr('Combination')}
                 value={draft.join}
-                change={(join) => patch({ join })}
-                options={{ all: 'Tutte vere', any: 'Almeno una vera' }}
+                change={(join) =>
+                  patch({
+                    join,
+                  })
+                }
+                options={{
+                  all: tr('All true'),
+                  any: tr('At least one true'),
+                }}
               />
             )}
           </div>
@@ -271,7 +297,7 @@ export function Rules({
             return (
               <div key={`${draft.group}-${c.key}-${i}`} className="clause">
                 <Select
-                  label={'Metrica ' + (i + 1)}
+                  label={tr('Metric') + ' ' + (i + 1)}
                   options={Object.fromEntries(
                     Object.entries(fields[draft.group]).map(([k, v]) => [
                       k,
@@ -282,18 +308,27 @@ export function Rules({
                   change={(key) => change(i, condition(draft.group, key))}
                 />
                 <Select
-                  label={'Operatore ' + (i + 1)}
+                  label={tr('Operator') + ' ' + (i + 1)}
                   options={
-                    initial == null ? { eq: 'è', ne: 'non è' } : operators
+                    initial == null
+                      ? {
+                          eq: tr('is'),
+                          ne: tr('is not'),
+                        }
+                      : operators
                   }
                   value={c.op}
-                  change={(op) => change(i, { op })}
+                  change={(op) =>
+                    change(i, {
+                      op,
+                    })
+                  }
                 />
                 {initial == null ? (
                   <Select
-                    label={'Valore ' + (i + 1)}
+                    label={tr('Value') + ' ' + (i + 1)}
                     options={
-                      server && c.key === 'status'
+                      c.key === 'status'
                         ? Object.fromEntries(
                             Object.entries(options).filter(
                               ([k]) => k !== 'conflict',
@@ -302,12 +337,16 @@ export function Rules({
                         : options
                     }
                     value={c.value}
-                    change={(value) => change(i, { value })}
+                    change={(value) =>
+                      change(i, {
+                        value,
+                      })
+                    }
                   />
                 ) : (
                   <div className="rule-number">
                     <input
-                      aria-label={'Soglia ' + (i + 1)}
+                      aria-label={tr('Threshold') + ' ' + (i + 1)}
                       className="avel-input"
                       type="number"
                       step="any"
@@ -332,7 +371,7 @@ export function Rules({
                 {draft.conditions.length > 1 && (
                   <button
                     type="button"
-                    aria-label={'Rimuovi condizione ' + (i + 1)}
+                    aria-label={tr('Remove condition') + ' ' + (i + 1)}
                     onClick={() =>
                       patch({
                         conditions: draft.conditions.filter((_, j) => i !== j),
@@ -355,77 +394,80 @@ export function Rules({
             }
           >
             <Plus />
-            Aggiungi condizione
+            {tr('Add condition')}
           </button>
-          {server && (
-            <label>
-              Durata minima in secondi
-              <input
-                type="number"
-                className="avel-input"
-                min="0"
-                max="86400"
-                required
-                value={draft.duration ?? 0}
-                onChange={(e) =>
-                  patch({
-                    duration:
-                      e.target.value === '' ? '' : Number(e.target.value),
-                  })
-                }
-              />
-              <small>
-                Zero per avvisare al primo campione. Una lettura mancante
-                interrompe il conteggio.
-              </small>
-            </label>
-          )}
+          <label>
+            {tr('Minimum duration in seconds')}
+            <input
+              type="number"
+              className="avel-input"
+              min="0"
+              max="86400"
+              required
+              value={draft.duration ?? 0}
+              onChange={(e) =>
+                patch({
+                  duration: e.target.value === '' ? '' : Number(e.target.value),
+                })
+              }
+            />
+            <small>
+              {tr(
+                'Zero to warn the first sample. A missing reading interrupts the count.',
+              )}
+            </small>
+          </label>
           <h3>
             <Bell />
-            Notifica
+            {tr('Notification')}
           </h3>
           <div className="rule-pair">
             <label>
-              Gravità
+              {tr('Severity')}
               <Select
-                label="Gravità"
+                label={tr('Severity')}
                 options={{
-                  Bassa: 'Bassa',
-                  Media: 'Media',
-                  Alta: 'Alta',
-                  Critica: 'Critica',
+                  Bassa: tr('Low'),
+                  Media: tr('Medium'),
+                  Alta: tr('High'),
+                  Critica: tr('Critical'),
                 }}
                 value={draft.severity}
-                change={(severity) => patch({ severity })}
+                change={(severity) =>
+                  patch({
+                    severity,
+                  })
+                }
               />
             </label>
             <label>
-              Canale
+              {tr('Channel')}
               <Select
-                label="Canale"
-                options={
-                  server
+                label={tr('Channel')}
+                options={{
+                  Pannello: tr('Panel'),
+                  ...(gotify || draft.channel === 'Gotify'
                     ? {
-                        Pannello: 'Pannello',
-                        ...(gotify || draft.channel === 'Gotify'
-                          ? { Gotify: 'Gotify' }
-                          : {}),
-                        ...(webhook || draft.channel === 'Webhook'
-                          ? { Webhook: 'Webhook' }
-                          : {}),
-                        ...(telegram || draft.channel === 'Telegram'
-                          ? { Telegram: 'Telegram' }
-                          : {}),
+                        Gotify: 'Gotify',
                       }
-                    : {
-                        Pannello: 'Pannello',
-                        Telegram: 'Telegram · demo',
-                        Gotify: 'Gotify · demo',
-                        Webhook: 'Webhook · demo',
+                    : {}),
+                  ...(webhook || draft.channel === 'Webhook'
+                    ? {
+                        Webhook: 'Webhook',
                       }
-                }
+                    : {}),
+                  ...(telegram || draft.channel === 'Telegram'
+                    ? {
+                        Telegram: 'Telegram',
+                      }
+                    : {}),
+                }}
                 value={draft.channel}
-                change={(channel) => patch({ channel })}
+                change={(channel) =>
+                  patch({
+                    channel,
+                  })
+                }
               />
             </label>
           </div>
@@ -434,7 +476,7 @@ export function Rules({
               <Bell />
             </span>
             <div>
-              <b>Anteprima della notifica</b>
+              <b>{tr('Preview of the notification')}</b>
               <p>
                 {notificationPreview(draft)
                   .split(/(\{(?:service|host|container|domain|rule)\})/)
@@ -442,20 +484,18 @@ export function Rules({
                     index % 2 ? <code key={index}>{text}</code> : text,
                   )}
               </p>
-              {server && !telegram && !webhook && !gotify && (
+              {!telegram && !webhook && !gotify && (
                 <small>
-                  Nessun canale esterno configurato. Gli avvisi restano nel
-                  pannello.
+                  {tr(
+                    'No external channel configured. Alerts remain in the panel.',
+                  )}
                 </small>
-              )}
-              {!server && draft.channel !== 'Pannello' && (
-                <small>Invio simulato, nessun messaggio esterno.</small>
               )}
             </div>
           </div>
         </div>
         {message && (
-          <Alert tone={message === 'Regola salvata' ? 'success' : 'warning'}>
+          <Alert tone={message === tr('Saved rule') ? 'success' : 'warning'}>
             {message}
           </Alert>
         )}
@@ -465,12 +505,12 @@ export function Rules({
               <Button
                 variant="ghost"
                 type="button"
-                aria-label="Duplica regola"
-                title="Duplica regola"
+                aria-label={tr('Duplicate rule')}
+                title={tr('Duplicate rule')}
                 onClick={() => {
                   patch({
                     id: '',
-                    name: (draft.name + ' · copia').slice(0, 90),
+                    name: (draft.name + (' ' + tr('· copy'))).slice(0, 90),
                   })
                 }}
               >
@@ -479,8 +519,8 @@ export function Rules({
               <Button
                 variant="ghost"
                 type="button"
-                aria-label="Elimina regola"
-                title="Elimina regola"
+                aria-label={tr('Delete rule')}
+                title={tr('Delete rule')}
                 onClick={() => ask(!remove)}
               >
                 <Trash2 />
@@ -494,7 +534,7 @@ export function Rules({
                 type="button"
                 onClick={() => ask(false)}
               >
-                Annulla
+                {tr('Cancel')}
               </Button>
               <Button
                 type="button"
@@ -511,13 +551,13 @@ export function Rules({
                   tell('')
                 }}
               >
-                Conferma eliminazione
+                {tr('Confirm deletion')}
               </Button>
             </>
           ) : (
             <Button type="submit">
               <Check />
-              Salva regola
+              {tr('Save rule')}
             </Button>
           )}
         </footer>

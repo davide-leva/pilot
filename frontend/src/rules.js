@@ -1,46 +1,60 @@
+import {
+  serverText,
+  tr,
+  language,
+  languages,
+  translate,
+  resolveLanguage,
+} from './i18n.js'
 import phrases from '../../internal/monitor/phrases.json' with { type: 'json' }
 
 export const groups = {
-  service: 'Servizi',
-  host: 'Host Docker',
+  service: tr('Services'),
+  host: tr('Docker hosts'),
   container: 'Container',
-  cert: 'Certificati TLS',
+  cert: tr('TLS Certificates'),
 }
 export const fields = {
   service: {
     status: [
-      'Stato',
-      { down: 'Offline', up: 'Online', error: 'Errore', conflict: 'Conflitto' },
+      tr('Status'),
+      {
+        down: 'Offline',
+        up: 'Online',
+        error: tr('Error'),
+        degraded: tr('Degraded'),
+        conflict: tr('Conflict'),
+      },
     ],
-    tls: ['HTTPS', { yes: 'Attivo', no: 'Disattivato' }],
+    tls: ['HTTPS', { yes: tr('Active'), no: tr('Disabled') }],
   },
   host: {
-    online: ['Stato', { down: 'Offline', up: 'Online' }],
+    online: [tr('Status'), { down: 'Offline', up: 'Online' }],
     cpu: ['CPU', '%', 90],
-    memory: ['Memoria', '%', 90],
-    disk: ['Disco', '%', 90],
-    offline: ['Tempo offline', 'min', 2],
+    memory: [tr('Memory'), '%', 90],
+    disk: [tr('Disk'), '%', 90],
+    offline: [tr('Time Offline'), 'min', 2],
   },
   container: {
     state: [
-      'Stato',
+      tr('Status'),
       {
-        running: 'Attivo',
-        exited: 'Terminato',
-        paused: 'In pausa',
-        restarting: 'In riavvio',
-        dead: 'Errore',
+        running: tr('Active'),
+        exited: tr('Exited'),
+        paused: tr('Paused'),
+        restarting: tr('Restarting'),
+        dead: tr('Error'),
       },
     ],
-    image: ['Aggiornamento', { yes: 'Disponibile', no: 'Assente' }],
+    image: [tr('Update'), { yes: tr('Available'), no: tr('Absent') }],
     cpu: ['CPU', '%', 85],
-    ram: ['Memoria', 'MiB', 512],
+    ram: [tr('Memory'), 'MiB', 512],
   },
-  cert: { expiry: ['Scadenza', 'giorni', 15] },
+  cert: { expiry: [tr('Expiration'), tr('days'), 15] },
 }
 export const operators = {
-  eq: 'è',
-  ne: 'non è',
+  eq: tr('is'),
+  ne: tr('is not'),
   gte: '≥',
   gt: '>',
   lte: '≤',
@@ -68,14 +82,14 @@ export function blank() {
   }
 }
 const legacy = {
-  service: ['service', 'status', 'Servizio offline'],
-  host: ['host', 'offline', 'Host irraggiungibile'],
-  disk: ['host', 'disk', 'Disco quasi pieno'],
-  cpu: ['host', 'cpu', 'CPU elevata'],
-  memory: ['host', 'memory', 'Memoria elevata'],
-  restart: ['container', 'state', 'Container in riavvio'],
-  expiry: ['cert', 'expiry', 'Certificato in scadenza'],
-  image: ['container', 'image', 'Nuova immagine disponibile'],
+  service: ['service', 'status', tr('Offline service')],
+  host: ['host', 'offline', tr('Unreachable host')],
+  disk: ['host', 'disk', tr('Almost full disk')],
+  cpu: ['host', 'cpu', tr('High CPU usage')],
+  memory: ['host', 'memory', tr('High memory')],
+  restart: ['container', 'state', tr('Container restarting')],
+  expiry: ['cert', 'expiry', tr('Certificate expiring soon')],
+  image: ['container', 'image', tr('New image available')],
 }
 export function loadRules(saved) {
   return (
@@ -179,57 +193,88 @@ export function matches(rule, resources) {
   })
 }
 
-function quantity(n, singular, plural) {
-  return n === 1
-    ? '1 ' + singular
-    : (n === '' ? '…' : String(n).replace('.', ',')) + plural
-}
-
-function describeCondition({ key, op, value }) {
-  if (['status', 'online', 'state', 'tls', 'image'].includes(key)) {
-    const binary = key === 'tls' || key === 'image'
-    const negative = (op === 'ne') !== (binary && value === 'no')
-    return phrases.states[binary ? key : value][Number(negative)]
+export function notificationPreview(rule, code = language) {
+  const { locale } = languages[resolveLanguage(code)]
+  const tr = (message) => translate(code, message)
+  const phrase = (text) => serverText(text, code)
+  function quantity(n, singular, plural) {
+    return n === 1
+      ? '1 ' + singular
+      : (n === ''
+          ? '…'
+          : n.toLocaleString(locale, {
+              useGrouping: false,
+              maximumFractionDigits: 20,
+            })) + plural
   }
-  const n = value === '' ? '' : Number(value)
-  if (key === 'expiry') {
-    if (n < 0)
-      return phrases.expired[op] + ' ' + quantity(-n, 'giorno', ' giorni')
-    if (n === 0 && op === 'lt') return 'è scaduto'
-    if (n === 0 && op === 'lte') return 'è scaduto o scade in questo momento'
-    return phrases.expiry[op] + ' ' + quantity(n, 'giorno', ' giorni')
-  }
-  if (key === 'offline')
-    return (
-      'risulta offline da ' +
-      phrases.amounts[op] +
-      ' ' +
-      quantity(n, 'minuto', ' minuti')
-    )
-  if (key === 'ram')
-    return (
-      'usa ' +
-      phrases.amounts[op] +
-      ' ' +
-      quantity(n, 'MiB', ' MiB') +
-      ' di memoria'
-    )
-  const percent = (n === '' ? '…' : String(n).replace('.', ',')) + '%'
-  const article = Number(/^(8|11?[%,])/.test(percent))
-  return (
-    'usa ' + phrases.percent[op][article] + percent + ' ' + phrases.metrics[key]
-  )
-}
 
-export function notificationPreview(rule) {
+  function describeCondition({ key, op, value }) {
+    if (['status', 'online', 'state', 'tls', 'image'].includes(key)) {
+      const binary = key === 'tls' || key === 'image'
+      const negative = (op === 'ne') !== (binary && value === 'no')
+      return phrase(phrases.states[binary ? key : value][Number(negative)])
+    }
+    const n = value === '' ? '' : Number(value)
+    if (key === 'expiry') {
+      if (n < 0)
+        return (
+          phrase(phrases.expired[op]) +
+          ' ' +
+          quantity(-n, tr('day'), ' ' + tr('days'))
+        )
+      if (n === 0 && op === 'lt') return tr('has expired')
+      if (n === 0 && op === 'lte') return tr('has expired or expires now')
+      return (
+        phrase(phrases.expiry[op]) +
+        ' ' +
+        quantity(n, tr('day'), ' ' + tr('days'))
+      )
+    }
+    if (key === 'offline')
+      return (
+        tr('has been offline for') +
+        ' ' +
+        phrase(phrases.amounts[op]) +
+        ' ' +
+        quantity(n, tr('minute'), ' ' + tr('minutes'))
+      )
+    if (key === 'ram')
+      return (
+        tr('uses') +
+        ' ' +
+        phrase(phrases.amounts[op]) +
+        ' ' +
+        quantity(n, 'MiB', ' MiB') +
+        (' ' + tr('of memory'))
+      )
+    const percent =
+      (n === ''
+        ? '…'
+        : n.toLocaleString(locale, {
+            useGrouping: false,
+            maximumFractionDigits: 20,
+          })) + '%'
+    const article = Number(/^(8|11?[%,])/.test(percent))
+    return (
+      tr('uses') +
+      ' ' +
+      phrase(phrases.percent[op][article]) +
+      percent +
+      ' ' +
+      phrase(phrases.metrics[key])
+    )
+  }
+
   const resource = rule.group === 'cert' ? '{domain}' : '{' + rule.group + '}'
   const parts = rule.conditions.map(describeCondition)
   let message =
-    phrases.subjects[rule.group] +
+    phrase(phrases.subjects[rule.group]) +
     ' ' +
     resource +
     ' ' +
-    parts.join(rule.join === 'any' ? ' oppure ' : ' e ')
+    parts.join(
+      rule.join === 'any' ? ' ' + tr('or') + ' ' : ' ' + tr('and') + ' ',
+    )
   const seconds = Number(rule.duration)
   if (seconds > 0) {
     if (
@@ -237,14 +282,16 @@ export function notificationPreview(rule) {
       rule.conditions[0].key === 'offline' ||
       rule.group === 'cert'
     )
-      message += '. La situazione persiste'
+      message += tr('. The issue persists')
     message +=
-      ' da almeno ' +
+      ' ' +
+      tr('for at least') +
+      ' ' +
       (seconds % 60 === 0
-        ? quantity(seconds / 60, 'minuto', ' minuti')
-        : quantity(seconds, 'secondo', ' secondi'))
+        ? quantity(seconds / 60, tr('minute'), ' ' + tr('minutes'))
+        : quantity(seconds, tr('second'), ' ' + tr('seconds')))
   }
   return (
-    message + '. È scattata la regola «' + (rule.name.trim() || '{rule}') + '».'
+    message + tr('. Rule triggered «') + (rule.name.trim() || '{rule}') + '».'
   )
 }

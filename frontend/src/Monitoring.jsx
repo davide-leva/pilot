@@ -1,3 +1,5 @@
+import { serverText, tr, locale } from './i18n.js'
+import { Recovery } from './Recovery'
 import React, { useEffect, useState } from 'react'
 import {
   Button,
@@ -11,20 +13,18 @@ import {
   Input,
 } from '@avel/ui'
 import { RefreshCw } from 'lucide-react'
-import { list, demo, containers, monitorSnapshot, monitorChange } from './api'
+import { monitorSnapshot, monitorChange } from './api'
 import { serviceState } from './operations'
 import { percent } from './dockerData'
 import { Tabs } from './NetworkTools'
-import { observe, availability, demoSeries, day } from './monitor'
-import { loadRules, sources, matches } from './rules'
+import { availability, day } from './monitor'
 import { Rules } from './Rules'
-const prefix = demo ? 'pilot.demo.monitor.' : 'pilot.monitor.'
-const date = (t) => new Date(t).toLocaleString('it')
+const date = (t) => new Date(t).toLocaleString(locale)
 function Status({ s }) {
   const [label, tone] = serviceState(s)
   return <Badge tone={tone}>{label}</Badge>
 }
-function Services({ services, history, now, maintain }) {
+function Services({ services, history, now }) {
   const [days, range] = useState(1),
     [query, search] = useState('')
   const from = now - days * day
@@ -33,28 +33,33 @@ function Services({ services, history, now, maintain }) {
       <div className="p-row">
         <input
           className="avel-input p-select"
-          placeholder="Cerca servizio"
+          placeholder={tr('Search for service')}
           value={query}
           onChange={(e) => search(e.target.value)}
         />
         <Tabs
-          items={{ 1: '24 ore', 7: '7 giorni', 30: '30 giorni' }}
+          items={{
+            1: tr('24 hours'),
+            7: tr('7 days'),
+            30: tr('30 days'),
+          }}
           value={String(days)}
           select={(v) => range(+v)}
         />
       </div>
       <p>
-        Disponibilità sui campioni osservati · Verde online, arancio
-        interruzioni, grigio senza dati.{' '}
-        {demo
-          ? 'Storico e latenze simulati.'
-          : 'Il server esclude manutenzione e dati mancanti dal calcolo.'}
+        {tr(
+          'Availability on the observed samples · Green online, orange breaks, gray without data.',
+        )}{' '}
+        {tr(
+          'The server excludes maintenance and data missing from the calculation.',
+        )}
       </p>
       {!services.length && (
         <p>
-          Nessun servizio nel catalogo.{' '}
+          {tr('No service in the catalog.')}{' '}
           <a className="host-link" href="#/services">
-            Apri servizi
+            {tr('Open services')}
           </a>
         </p>
       )}
@@ -73,47 +78,55 @@ function Services({ services, history, now, maintain }) {
                   {s.tls ? 'HTTPS' : 'HTTP'} ·{' '}
                   {s.status?.response_ms != null
                     ? s.status.response_ms + ' ms'
-                    : demo && s.status?.code === 'up'
-                      ? 18 + Number(s.id) * 7 + ' ms'
-                      : '—'}
+                    : '—'}
                 </small>
               </a>
               <div className="p-bars">
-                {Array.from({ length: 48 }, (_, i) => {
-                  const t = from + (i * days * day) / 48,
-                    v = availability(
-                      items,
-                      t,
-                      t + (days * day) / 48 + (i === 47 ? 1 : 0),
+                {Array.from(
+                  {
+                    length: 48,
+                  },
+                  (_, i) => {
+                    const t = from + (i * days * day) / 48,
+                      v = availability(
+                        items,
+                        t,
+                        t + (days * day) / 48 + (i === 47 ? 1 : 0),
+                      )
+                    return (
+                      <i
+                        key={i}
+                        title={date(t) + ' · ' + percent(v)}
+                        className={
+                          v == null ? '' : v < 99.99999 ? 'loss' : 'good'
+                        }
+                      />
                     )
-                  return (
-                    <i
-                      key={i}
-                      title={date(t) + ' · ' + percent(v)}
-                      className={
-                        v == null ? '' : v < 99.99999 ? 'loss' : 'good'
-                      }
-                    />
-                  )
-                })}
+                  },
+                )}
               </div>
               <b>
                 {value == null
                   ? '—'
-                  : value.toLocaleString('it', { maximumFractionDigits: 3 }) +
-                    '%'}
+                  : value.toLocaleString(locale, {
+                      maximumFractionDigits: 3,
+                    }) + '%'}
               </b>
               <div>
                 <Status s={s} />
-                {maintain && (
-                  <div>
-                    {s.maintenance && (
-                      <small>Fino al {date(s.maintenance_until)}</small>
-                    )}
-                    <button className="host-link" onClick={() => maintain(s)}>
-                      {s.maintenance ? 'Termina' : 'Manutenzione'}
-                    </button>
-                  </div>
+                {!s.maintenance && s.status?.message && (
+                  <small>{serverText(s.status.message)}</small>
+                )}
+                {s.maintenance_manual && (
+                  <small>
+                    {tr('Up to')} {date(s.maintenance_until)}
+                  </small>
+                )}
+                {s.maintenance_auto && (
+                  <small>{maintenanceReasons[s.maintenance_auto]}</small>
+                )}
+                {s.maintenance_page === 'error' && (
+                  <small>{tr('Check the NPM Proxy')}</small>
                 )}
               </div>
             </div>
@@ -122,156 +135,30 @@ function Services({ services, history, now, maintain }) {
     </section>
   )
 }
-
-export function Monitoring() {
-  return demo ? <DemoMonitoring /> : <ServerMonitoring />
-}
-function DemoMonitoring() {
-  const [tab, choose] = useState('services'),
-    [rules, setRules] = useState(() =>
-      loadRules(JSON.parse(localStorage.getItem(prefix + 'rules'))),
-    ),
-    [snapshot, set] = useState(null),
-    [version, reload] = useState(0),
-    [busy, load] = useState(true),
-    [live, toggle] = useState(true)
-  function save(next) {
-    localStorage.setItem(prefix + 'rules', JSON.stringify(next))
-    setRules(next)
-  }
-  useEffect(() => {
-    let active = true,
-      timer
-    async function read() {
-      load(true)
-      const data = {},
-        errors = []
-      await Promise.all(
-        ['services', 'docker', 'certs'].map(async (k) => {
-          try {
-            data[k] = await list(k)
-          } catch (e) {
-            errors.push(k + ' · ' + e.message)
-          }
-        }),
-      )
-      await Promise.all(
-        (data.docker || []).map(async (h) => {
-          try {
-            h.containers = await containers(h)
-          } catch (e) {
-            errors.push(h.name + ' · ' + e.message)
-          }
-        }),
-      )
-      if (!active) return
-      const now = Date.now(),
-        key = prefix + 'samples'
-      const prev = JSON.parse(localStorage.getItem(key) || '{}')
-      const offline = now - prev.lastRead < 90000 ? { ...prev.offline } : {}
-      for (const h of data.docker || [])
-        if (h.stats?.reachable === false) offline[h.id] ??= now
-        else delete offline[h.id]
-      const history = observe(prev.history || {}, data.services || [], now)
-
-      const record = { lastRead: now, offline, history }
-      try {
-        localStorage.setItem(key, JSON.stringify(record))
-      } catch {
-        errors.push('Spazio locale insufficiente per lo storico.')
-      }
-      if (demo)
-        for (const s of data.services || [])
-          history[s.id] = [
-            ...demoSeries(s, history[s.id][0].start),
-            ...history[s.id],
-          ]
-      set({ data, now, errors, ...record })
-      load(false)
-      if (live) timer = setTimeout(read, 30000)
-    }
-    read()
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [version, live])
-  if (!snapshot) return <p>Caricamento monitoraggio…</p>
-
-  const { data, now, history, offline, errors } = snapshot
-  const services = data.services || [],
-    resources = sources(data, now, offline)
-  const count = rules.filter(
-    (r) => r.enabled && matches(r, resources).length,
-  ).length
-  return (
-    <>
-      <div className="heading">
-        <div>
-          <h1>Monitoraggio</h1>
-          <p>Ultima lettura · {date(now)}</p>
-        </div>
-        <div className="actions">
-          <label>
-            <input
-              type="checkbox"
-              checked={live}
-              onChange={(e) => toggle(e.target.checked)}
-            />{' '}
-            Ogni 30 s
-          </label>
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={() => reload((v) => v + 1)}
-          >
-            <RefreshCw className={busy ? 'spin' : ''} />
-            Aggiorna
-          </Button>
-        </div>
-      </div>
-      {errors.map((e, i) => (
-        <Alert key={i} tone="warning">
-          {e}
-        </Alert>
-      ))}
-
-      <Tabs
-        value={tab}
-        select={choose}
-        items={{ services: 'Servizi', rules: 'Notifiche' }}
-      />
-      {tab === 'services' ? (
-        <>
-          {count > 0 && (
-            <button className="notice-link" onClick={() => choose('rules')}>
-              <span />
-              {count === 1 ? '1 regola attivata' : count + ' regole attivate'} ·
-              Vedi notifiche →
-            </button>
-          )}
-          <Services {...{ services, history, now }} />
-        </>
-      ) : (
-        <Rules {...{ resources, rules, save }} />
-      )}
-    </>
-  )
-}
-
 const delivery = {
-  panel: 'Pannello',
-  queued: 'Notifica in coda',
-  sending: 'Invio in corso',
-  sent: 'Notifica inviata',
-  failed: 'Invio fallito',
-  uncertain: 'Esito incerto',
+  panel: tr('Panel'),
+  queued: tr('Notification in queue'),
+  sending: tr('Send in progress'),
+  sent: tr('Notification sent'),
+  failed: tr('Send failed'),
+  uncertain: tr('Uncertainty outcome'),
 }
-function MaintenanceDialog({ service, apply, close }) {
+export const maintenanceReasons = {
+  'docker.restart': tr('Reboot Docker'),
+  'docker.update': tr('Docker Update'),
+  'docker.stop': tr('Stop Docker'),
+  deploy: 'Deploy',
+  rollback: tr('Restore of the release'),
+}
+export function MaintenanceDialog({ service, apply, close }) {
   const [minutes, setMinutes] = useState('30')
+  const [countdown, setCountdown] = useState(
+    String(service.maintenance_countdown ?? 10),
+  )
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
-  const ending = service.maintenance
+  const ending = service.maintenance_manual ?? service.maintenance
+  const live = !ending && service.maintenance_managed
   async function submit(event) {
     event.preventDefault()
     if (busy) return
@@ -279,13 +166,22 @@ function MaintenanceDialog({ service, apply, close }) {
       !ending &&
       (!/^\d+$/.test(minutes) || +minutes < 1 || +minutes > 10080)
     ) {
-      fail('Inserisci un numero intero da 1 a 10080 minuti.')
+      fail(tr('Enter a full number from 1 to 10080 minutes.'))
+      return
+    }
+    if (live && (!/^\d+$/.test(countdown) || Number(countdown) > 120)) {
+      fail(tr('Insert a countdown from 0 to 120 seconds.'))
       return
     }
     wait(true)
     try {
       await apply({
         service_id: service.id,
+        ...(live
+          ? {
+              maintenance_countdown: Number(countdown),
+            }
+          : {}),
         minutes: ending ? 0 : Number(minutes),
       })
       close()
@@ -303,21 +199,52 @@ function MaintenanceDialog({ service, apply, close }) {
     >
       <DialogContent>
         <DialogTitle>
-          {ending ? 'Termina manutenzione' : 'Avvia manutenzione'}
+          {ending ? tr('End maintenance') : tr('Start maintenance')}
         </DialogTitle>
         <DialogDescription>
-          {ending
-            ? 'Pilot riprenderà subito i controlli su ' +
-              service.name +
-              '. La durata delle soglie ripartirà dal primo campione valido.'
-            : 'Pilot sospenderà i controlli e gli avvisi per ' +
-              service.name +
-              '. Questo intervallo sarà escluso dal calcolo della disponibilità.'}
+          {ending && service.maintenance_auto
+            ? tr(
+                'Automatic maintenance will continue until the end of the operation.',
+              )
+            : ending
+              ? tr('Pilot will take over the controls on') +
+                ' ' +
+                service.name +
+                tr(
+                  '. Threshold timers will restart with the first valid sample.',
+                )
+              : tr('Pilot will suspend controls and alerts for') +
+                ' ' +
+                service.name +
+                tr(
+                  '. This interval will be excluded from availability calculations.',
+                )}
         </DialogDescription>
+        {!ending &&
+          (service.maintenance_managed ? (
+            <p>
+              {tr('Proxy will show a')}{' '}
+              <a
+                className="host-link"
+                href="/api/maintenance/preview"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {tr('maintenance page')}
+              </a>{' '}
+              {tr('on the service domain.')}
+            </p>
+          ) : (
+            <Alert tone="warning">
+              {tr(
+                'No proxy operated by Pilot. Maintenance will only concern monitoring.',
+              )}
+            </Alert>
+          ))}
         <form noValidate onSubmit={submit}>
           {!ending && (
             <>
-              <FormField label="Durata in minuti">
+              <FormField label={tr('Duration in minutes')}>
                 <Input
                   autoFocus
                   required
@@ -334,14 +261,14 @@ function MaintenanceDialog({ service, apply, close }) {
               <div
                 className="maintenance-times"
                 role="group"
-                aria-label="Durate rapide"
+                aria-label={tr('Fast durations')}
               >
                 {[
                   [15, '15 min'],
                   [30, '30 min'],
-                  [60, '1 ora'],
-                  [240, '4 ore'],
-                  [1440, '1 giorno'],
+                  [60, tr('1 hour')],
+                  [240, tr('4 hours')],
+                  [1440, tr('1 day')],
                 ].map(([value, label]) => (
                   <button
                     type="button"
@@ -357,9 +284,30 @@ function MaintenanceDialog({ service, apply, close }) {
                 ))}
               </div>
               <small>
-                Da 1 minuto a 7 giorni. Puoi terminare la manutenzione in
-                anticipo.
+                {tr(
+                  'From 1 minute to 7 days. You can finish maintenance in advance.',
+                )}
               </small>
+              {live && (
+                <>
+                  <FormField label={tr('Countdown in seconds')}>
+                    <Input
+                      name="countdown"
+                      inputMode="numeric"
+                      value={countdown}
+                      onValueChange={(value) => {
+                        setCountdown(value)
+                        fail('')
+                      }}
+                    />
+                  </FormField>
+                  <small>
+                    {tr(
+                      'From 0 to 120 seconds, even for automatic interventions. Proxy immediately comes into maintenance. Open tabs show warning before charging.',
+                    )}
+                  </small>
+                </>
+              )}
             </>
           )}
           {error && <Alert tone="danger">{error}</Alert>}
@@ -370,14 +318,14 @@ function MaintenanceDialog({ service, apply, close }) {
               disabled={busy}
               onClick={close}
             >
-              Annulla
+              {tr('Cancel')}
             </Button>
             <Button type="submit" disabled={busy}>
               {busy
-                ? 'Salvataggio…'
+                ? tr('Saving…')
                 : ending
-                  ? 'Riprendi controlli'
-                  : 'Avvia manutenzione'}
+                  ? tr('End maintenance')
+                  : tr('Start maintenance')}
             </Button>
           </footer>
         </form>
@@ -385,10 +333,10 @@ function MaintenanceDialog({ service, apply, close }) {
     </Dialog>
   )
 }
-function ServerMonitoring() {
+export function Monitoring({ section }) {
   const [snapshot, set] = useState(null),
     [error, fail] = useState(''),
-    [tab, choose] = useState('services'),
+    [tab, choose] = useState(section === 'events' ? 'events' : 'services'),
     [version, reload] = useState(0),
     [busy, wait] = useState(false)
   const refresh = () => reload((v) => v + 1)
@@ -415,22 +363,24 @@ function ServerMonitoring() {
       clearTimeout(timer)
     }
   }, [version])
-  async function apply(data) {
-    if (busy) throw Error('Salvataggio in corso')
+  async function saveRules(rules) {
+    if (busy) throw Error(tr('Saving'))
     wait(true)
     try {
-      const res = await monitorChange({ revision: snapshot.revision, ...data })
+      const res = await monitorChange({
+        revision: snapshot.revision,
+        rules,
+      })
       set((s) => ({
         ...s,
         revision: res.revision,
-        rules: data.rules || s.rules,
+        rules,
       }))
       refresh()
     } finally {
       wait(false)
     }
   }
-  const [maintenance, maintain] = useState(null)
   const resources = {
     host: [],
     container: [],
@@ -445,17 +395,17 @@ function ServerMonitoring() {
     <>
       <div className="heading">
         <div>
-          <h1>Monitoraggio</h1>
+          <h1>{tr('Monitoring')}</h1>
           <p>
             {snapshot?.sampled_at
-              ? 'Ultimo campione · ' + date(snapshot.sampled_at)
-              : 'In attesa del primo campione'}{' '}
-            · {active} allarmi aperti
+              ? tr('Last sample ·') + ' ' + date(snapshot.sampled_at)
+              : tr('Waiting for the first sample')}{' '}
+            · {active} {tr('alarms open')}
           </p>
         </div>
         <Button variant="secondary" disabled={busy} onClick={refresh}>
           <RefreshCw />
-          Aggiorna
+          {tr('Refresh')}
         </Button>
       </div>
       {error && <Alert tone="danger">{error}</Alert>}
@@ -463,18 +413,18 @@ function ServerMonitoring() {
         <>
           {!snapshot.resources.service && (
             <Alert tone="warning">
-              Campionamento non aggiornato. Gli allarmi aperti attendono nuove
-              letture.
+              {tr('Open alarms await new readings.')}
             </Alert>
           )}
           <Tabs
             value={tab}
             select={choose}
             items={{
-              services: 'Servizi',
-              hosts: 'Host e traffico',
-              rules: 'Regole',
-              events: 'Notifiche',
+              services: tr('Services'),
+              hosts: tr('Host and traffic'),
+              rules: tr('Rules'),
+              events: tr('Notifications'),
+              recovery: tr('Recovery'),
             }}
           />
           {tab === 'services' && (
@@ -482,28 +432,17 @@ function ServerMonitoring() {
               services={snapshot.services}
               history={snapshot.history}
               now={Date.now()}
-              maintain={(service) =>
-                maintain({ service, revision: snapshot.revision })
-              }
-            />
-          )}
-          {maintenance && (
-            <MaintenanceDialog
-              service={maintenance.service}
-              apply={(data) =>
-                apply({ ...data, revision: maintenance.revision })
-              }
-              close={() => maintain(null)}
             />
           )}
           {tab === 'hosts' && (
             <section className="panel p-card">
-              <h2>Host e traffico per interfaccia</h2>
+              <h2>{tr('Host and traffic by interface')}</h2>
               <p>
-                Apri un host per scegliere l’interfaccia e consultare le ultime
-                due ore.
+                {tr(
+                  'Open a host to choose the interface and consult the last two hours.',
+                )}
               </p>
-              {!resources.host.length && <p>Nessun host disponibile.</p>}
+              {!resources.host.length && <p>{tr('No hosts available.')}</p>}
               {resources.host.map((h) => (
                 <a
                   key={h.id}
@@ -511,32 +450,32 @@ function ServerMonitoring() {
                   href={'#/network/host/' + h.id}
                 >
                   {h.name} · {h.online === 'up' ? 'Online' : 'Offline'} · CPU{' '}
-                  {percent(h.cpu)} · Memoria {percent(h.memory)} · Disco{' '}
-                  {percent(h.disk)}
+                  {percent(h.cpu)} {tr('· Memory')} {percent(h.memory)}{' '}
+                  {tr('· Disk')} {percent(h.disk)}
                 </a>
               ))}
             </section>
           )}
+          {tab === 'recovery' && <Recovery />}
           {tab === 'rules' && (
             <Rules
-              server
               telegram={snapshot.telegram}
               gotify={snapshot.gotify}
               webhook={snapshot.webhook}
               states={snapshot.states}
               resources={resources}
               rules={snapshot.rules}
-              save={(rules) => apply({ rules })}
+              save={saveRules}
             />
           )}
           {tab === 'events' && (
             <section className="panel p-card">
-              <h2>Notifiche e attività</h2>
+              <h2>{tr('Notifications and activities')}</h2>
               {!snapshot.events.length && (
                 <p>
-                  Non ci sono ancora eventi.{' '}
+                  {tr('There are no events yet.')}{' '}
                   <button className="host-link" onClick={() => choose('rules')}>
-                    Configura una regola
+                    {tr('Set up a rule')}
                   </button>
                 </p>
               )}
@@ -562,10 +501,10 @@ function ServerMonitoring() {
                     }
                   >
                     {e.kind === 'alert'
-                      ? 'Allarme · ' + e.severity
+                      ? tr('Alert ·') + ' ' + serverText(e.severity)
                       : e.kind === 'recovery'
-                        ? 'Rientro'
-                        : 'Configurazione'}
+                        ? tr('Return')
+                        : tr('Configuration')}
                   </Badge>
                 </div>
               ))}
