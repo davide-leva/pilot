@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"pilot/internal/agents"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -17,6 +18,8 @@ const fresh = `coalesce(s.received_at>now()-interval '30 seconds' AND s.collecte
 const sample = `SELECT h.id node_id, h.hostname,a.id agent_id,10 interval_seconds,s.collected_at,s.metrics `
 
 func (a api) inventory(r chi.Router) {
+	r.Get("/network/topology", a.authorized(a.topology))
+	r.Put("/network/topology", a.admin(a.topology))
 	list := func(path, query string) {
 		r.Get(path, a.authorized(func(w http.ResponseWriter, r *http.Request) {
 			var args []any
@@ -37,11 +40,11 @@ func (a api) inventory(r chi.Router) {
 			w.Write(data)
 		}))
 	}
-	list("/network/nodes", `SELECT h.id,h.hostname AS name,'host' AS kind,s.address,s.collected_at,`+online+` AS online,`+fresh+` AS fresh`+latest+` ORDER BY h.id`)
+	list("/network/nodes", `SELECT h.id,h.hostname AS name,'host' AS kind,a.id AS agent_id,a.version,a.capabilities,`+agents.UpdateFields+`,s.address,s.collected_at,`+online+` AS online,`+fresh+` AS fresh`+latest+` ORDER BY h.id`)
 	list("/agents/metrics", sample+latest+` WHERE s.collected_at IS NOT NULL ORDER BY h.id`)
 	list("/network/nodes/{id}/metrics/history", sample+`FROM hosts h JOIN agents a ON a.host_id=h.id JOIN host_samples s ON s.host_id=h.id
  WHERE h.id=$1 AND s.collected_at >= now()-interval '2 hours' ORDER BY s.collected_at`)
-	list("/docker-envs", `SELECT d.id,h.id AS "hostNodeId",h.hostname AS name,s.address AS "ipAddr",d.collected_at,'docker.update.v1'=ANY(a.capabilities) AS can_scan,
+	list("/docker-envs", `SELECT d.id,h.id AS "hostNodeId",h.hostname AS name,s.address AS "ipAddr",d.collected_at,'docker.update.v1'=ANY(a.capabilities) AS can_scan,'docker.volumes.v1'=ANY(a.capabilities) AND d.local_id='local' AS can_volumes,
  (d.scan_requested>d.scan_completed AND d.scan_requested_at>now()-interval '2 minutes') IS TRUE AS scanning,`+online+` AS online,
  json_build_object('reachable',d.available AND `+online+` AND `+fresh+` AND d.collected_at>now()-interval '60 seconds',
  'num_containers',jsonb_array_length(d.containers),'cpu_usage',s.metrics#>'{cpu,usage_percent}',
@@ -73,7 +76,9 @@ func (a api) containers(w http.ResponseWriter, r *http.Request) {
 		err = a.db.QueryRowContext(r.Context(), `SELECT c->'inspection' FROM docker_environments d,
  jsonb_array_elements(d.containers) c WHERE d.id=$1 AND c->>'id'=$2`, id, container).Scan(&data)
 	} else {
-		err = a.db.QueryRowContext(r.Context(), `SELECT (SELECT coalesce(jsonb_agg(c-'inspection'),'[]') FROM jsonb_array_elements(d.containers) c)
+		err = a.db.QueryRowContext(r.Context(), `SELECT (SELECT coalesce(jsonb_agg((c-'inspection') ||
+ CASE WHEN c#>>'{image_update,latest_version}' IS NULL AND d.last_image_checks ? (c->>'id')
+ THEN jsonb_build_object('last_image_update',d.last_image_checks->(c->>'id')) ELSE '{}'::jsonb END),'[]') FROM jsonb_array_elements(d.containers) c)
  FROM docker_environments d WHERE id=$1 AND containers IS NOT NULL`, id).Scan(&data)
 	}
 	if errors.Is(err, sql.ErrNoRows) || err == nil && len(data) == 0 {

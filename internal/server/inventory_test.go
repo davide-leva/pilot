@@ -48,7 +48,7 @@ func TestInventory(t *testing.T) {
 	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('host'); INSERT INTO agents(id,host_id,certificate_hash,last_seen) VALUES('agent',1,'hash',now())`)
 	check(err)
 	id := strings.Repeat("b", 64)
-	env := &pb.DockerEnvironment{LocalId: "local", Available: true, ContainersJson: []byte(fmt.Sprintf(`[{"id":"%s","inspection":{"Id":"%s","Config":{"Env":["PRIVATE"]}}}]`, id, id))}
+	env := &pb.DockerEnvironment{LocalId: "local", Available: true, ContainersJson: []byte(fmt.Sprintf(`[{"id":"%s","inspection":{"Id":"%s","Mounts":[{"Type":"volume","Name":"test"}],"Config":{"Env":["PRIVATE"]}}}]`, id, id))}
 	snap := &pb.Snapshot{CollectedUnixMs: time.Now().Add(-10 * time.Second).UnixMilli(), Interfaces: []*pb.NetworkInterface{{Name: "eth0", Addresses: []string{"192.0.2.1/24"}}, {Name: "eth1", Addresses: []string{"192.0.2.2/24"}}}, DockerEnvironments: []*pb.DockerEnvironment{env}}
 	check(inventory.Save(ctx, db, 1, snap))
 	nodes := list("network/nodes")
@@ -56,6 +56,9 @@ func TestInventory(t *testing.T) {
 		t.Fatal("host duplicated")
 	}
 	first := list("docker-envs")[0]
+	if rows := list("docker-envs/1/volumes"); len(rows) != 1 || !strings.Contains(fmt.Sprint(rows[0]["mounts"]), "test") || strings.Contains(fmt.Sprint(rows), "PRIVATE") {
+		t.Fatal(rows)
+	}
 	call(t, h, "POST", "docker-envs/scan", "{}", "", 401)
 	_, err = db.Exec("UPDATE agents SET capabilities=ARRAY['docker.update.v1']")
 	check(err)
