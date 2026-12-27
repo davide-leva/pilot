@@ -1,3 +1,4 @@
+import { tr, locale } from './i18n.js'
 import React, { useEffect, useState } from 'react'
 import {
   Alert,
@@ -10,6 +11,9 @@ import {
 } from '@avel/ui'
 import {
   KeyRound,
+  Search,
+  Check,
+  ChevronRight,
   Plus,
   RefreshCw,
   Copy,
@@ -22,22 +26,22 @@ import { secretList, secretTargets, changeSecret } from './api'
 import './secrets.css'
 
 const labels = {
-  create: 'Nuovo secret',
-  rotate: 'Ruota secret',
-  bind: 'Associa secret',
-  unbind: 'Rimuovi associazione',
-  delete: 'Elimina secret',
+  create: tr('New secret'),
+  rotate: tr('Rotate secret'),
+  bind: tr('Link secret'),
+  unbind: tr('Remove association'),
+  delete: tr('Delete secret'),
 }
 const events = {
-  create: 'Creazione',
-  rotate: 'Rotazione',
-  bind: 'Associazione',
-  unbind: 'Rimozione associazione',
-  delete: 'Eliminazione',
+  create: tr('Creation'),
+  rotate: tr('Rotation'),
+  bind: tr('Association'),
+  unbind: tr('Removing association'),
+  delete: tr('Deletion'),
 }
-const date = (v) => new Date(v).toLocaleString('it-IT')
+const date = (v) => new Date(v).toLocaleString(locale)
 const targetName = (b) =>
-  [b.hostname + ' #' + b.env_id, b.stack, b.service || 'Intero stack'].join(
+  [b.hostname + ' #' + b.env_id, b.stack, b.service || tr('Full stack')].join(
     ' · ',
   )
 const destination = ({ env_id, stack, service, variable }) => ({
@@ -89,7 +93,7 @@ export function SecretEditor({
     if (busy) return
     const form = e.currentTarget
     if (!form.checkValidity())
-      return setError('Verifica i campi richiesti e il formato dei dati.')
+      return setError(tr('Check the required fields and data format.'))
     const data = new FormData(form)
     const fields = {}
     if (action === 'create')
@@ -127,7 +131,9 @@ export function SecretEditor({
         <DialogTitle>{labels[action]}</DialogTitle>
         <DialogDescription>
           {action === 'create'
-            ? 'Il riferimento è visibile nei manifest. Inserisci dati sensibili solo nel campo Valore.'
+            ? tr(
+                'The reference is visible in the posters. Enter sensitive data only in the Value field.',
+              )
             : item.ref + ' · v' + item.version}
         </DialogDescription>
         <form
@@ -140,7 +146,7 @@ export function SecretEditor({
           {action === 'create' && !fixedRef && (
             <>
               <label>
-                Ambito
+                {tr('Scope')}
                 <input
                   className="avel-input"
                   required
@@ -151,7 +157,7 @@ export function SecretEditor({
                 />
               </label>
               <label>
-                Nome
+                {tr('Name')}
                 <input
                   className="avel-input"
                   required
@@ -166,8 +172,9 @@ export function SecretEditor({
           {action === 'rotate' && (
             <>
               <p>
-                La versione precedente verrà sostituita. Le associazioni restano
-                valide e i container in esecuzione non cambiano.
+                {tr(
+                  'The previous version will be replaced. Associations remain valid and containers running do not change.',
+                )}
               </p>
               {item.bindings.map((b) => (
                 <small key={JSON.stringify(b)}>
@@ -178,7 +185,7 @@ export function SecretEditor({
           )}
           {writes && (
             <label>
-              {action === 'create' ? 'Valore' : 'Nuovo valore'}
+              {action === 'create' ? tr('Value') : tr('New value')}
               <input
                 className="avel-input"
                 required
@@ -192,15 +199,14 @@ export function SecretEditor({
           {action === 'bind' && (
             <>
               <p>
-                Associa il riferimento a una variabile Compose. Il collegamento
-                sarà utilizzabile dai futuri deploy.
+                {tr('The connection will be usable by future deployments.')}
               </p>
               {targets?.length ? (
                 <>
                   <label>
-                    Destinazione
+                    {tr('Destination')}
                     <Picker
-                      aria-label="Destinazione"
+                      aria-label={tr('Destination')}
                       value={selected}
                       onValueChange={select}
                       options={targets.map((b, i) => [
@@ -210,7 +216,7 @@ export function SecretEditor({
                     />
                   </label>
                   <label>
-                    Variabile
+                    {tr('Variable')}
                     <input
                       className="avel-input"
                       name="variable"
@@ -224,22 +230,23 @@ export function SecretEditor({
               ) : (
                 <p>
                   {targets
-                    ? 'Nessuno stack disponibile. Controlla l’inventario Docker.'
-                    : 'Caricamento destinazioni…'}
+                    ? tr('No stack available. Check the Docker inventory.')
+                    : tr('Loading destinations…')}
                 </p>
               )}
             </>
           )}
           {action === 'unbind' && (
             <p>
-              Rimuovere il collegamento a {binding.variable} per{' '}
+              {tr('Remove the link to')} {binding.variable} {tr('for')}{' '}
               {targetName(binding)}?
             </p>
           )}
           {action === 'delete' && (
             <p>
-              Il valore cifrato sarà eliminato definitivamente. Rimarranno solo
-              i metadati di audit.
+              {tr(
+                'The encrypted value will be eliminated definitively. Only audit metadata will remain.',
+              )}
             </p>
           )}
           {error && <Alert tone="danger">{error}</Alert>}
@@ -250,22 +257,41 @@ export function SecretEditor({
               disabled={busy}
               onClick={close}
             >
-              Annulla
+              {tr('Cancel')}
             </Button>
             <Button
               type="submit"
               disabled={busy || (action === 'bind' && selected === '')}
             >
               {action === 'create'
-                ? 'Salva secret'
+                ? tr('Save secret')
                 : action === 'rotate'
-                  ? 'Conferma rotazione'
+                  ? tr('Confirm rotation')
                   : labels[action]}
             </Button>
           </footer>
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const systemSecrets = {
+  'secret://pilot/gitea': { name: 'Gitea', href: '#/settings/gitea' },
+  'secret://pilot/openai': { name: 'OpenAI', href: '#/settings/assistant' },
+}
+
+function integration(item) {
+  if (item.providers?.includes('pve'))
+    return { name: 'Proxmox VE', href: '#/settings/pve' }
+  return systemSecrets[item.ref]
+}
+
+function providerNames(item) {
+  const system = integration(item)
+  if (system) return [system.name]
+  return (item.providers || []).map((kind) =>
+    kind === 'npm' ? 'Nginx Proxy Manager' : 'Cloudflare',
   )
 }
 
@@ -276,6 +302,23 @@ export function ServerSecrets({ embedded = false }) {
   const [editing, edit] = useState(null)
   const [error, setError] = useState('')
   const [copied, copy] = useState('')
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(null)
+  const term = query.trim().toLowerCase()
+  const visible = (items || []).filter(
+    (item) =>
+      !term ||
+      [
+        item.ref,
+        ...providerNames(item),
+        ...item.bindings.map((b) => targetName(b) + ' ' + b.variable),
+      ].some((value) => value.toLowerCase().includes(term)),
+  )
+  useEffect(() => {
+    if (!copied) return
+    const reset = setTimeout(() => copy(''), 1800)
+    return () => clearTimeout(reset)
+  }, [copied])
   useEffect(() => {
     let active = true
     setError('')
@@ -296,123 +339,212 @@ export function ServerSecrets({ embedded = false }) {
       await navigator.clipboard.writeText(item.ref)
       copy(item.id)
     } catch {
-      setError('Copia il riferimento selezionando il testo.')
+      setError(tr('Copy the reference by selecting the text.'))
     }
   }
   return (
     <Wrapper className={embedded ? 'secret-page' : 'wrap secret-page'}>
+      {!embedded && <h1>Secrets</h1>}
       <div className="heading">
-        <div>
-          {embedded ? <h2>Secrets</h2> : <h1>Secrets</h1>}
-          <p>
-            Valori cifrati sul server. Dopo il salvataggio puoi consultare solo
-            i riferimenti.
-          </p>
+        <div className="secret-tools">
+          <label>
+            <Search />
+            <input
+              type="search"
+              aria-label={tr('Search secrets')}
+              placeholder={tr('Search for secret, host or service')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          {!!items?.length && (
+            <small>
+              {visible.length} {tr('of')} {items.length}
+            </small>
+          )}
         </div>
         <div className="actions">
           <Button
             variant="secondary"
-            aria-label="Aggiorna elenco"
+            aria-label={tr('Refresh list')}
             onClick={reload}
           >
             <RefreshCw />
           </Button>
           <Button onClick={() => edit({ action: 'create' })}>
             <Plus />
-            Nuovo secret
+            {tr('New secret')}
           </Button>
         </div>
       </div>
       {error && <Alert tone="danger">{error}</Alert>}
-      {!items && !error && <p>Caricamento…</p>}
+      {!items && !error && <p>{tr('Loading…')}</p>}
       {items?.length === 0 && (
         <section className="panel secret-card">
           <h2>
             <KeyRound />
-            Nessun secret
+            {tr('No secret.')}
           </h2>
           <p>
-            Crea un riferimento come <code>secret://studio/database</code> e
-            associalo a uno stack o a un servizio Compose.
+            {tr('Create a reference as')} <code>secret://studio/database</code>{' '}
+            {tr('and associate it with a stack or a Compose service.')}
           </p>
         </section>
       )}
-      {items?.map((item) => (
-        <article key={item.id} className="panel secret-card">
-          <div className="mg-title">
-            <h2>
-              <KeyRound />
-              <code>{item.ref}</code>
-              <Badge tone="neutral">v{item.version}</Badge>
-            </h2>
-            <Button variant="ghost" onClick={() => copyRef(item)}>
-              <Copy />
-              {copied === item.id ? 'Copiato' : 'Copia riferimento'}
-            </Button>
+      {!!items?.length && (
+        <section className="panel secret-list" aria-label={tr('Secret list')}>
+          <div className="secret-row secret-columns" aria-hidden="true">
+            <span>{tr('Reference')}</span>
+            <span>{tr('Destination')}</span>
+            <span>{tr('Modified')}</span>
+            <span>{tr('Actions')}</span>
           </div>
-          <strong>
-            Associazioni ·{' '}
-            {item.bindings.length + (item.providers?.length || 0)}
-          </strong>
-          {item.providers?.map((kind) => (
-            <a key={kind} href="#/providers" className="host-link">
-              {kind === 'npm' ? 'Nginx Proxy Manager' : 'Cloudflare'} · Gestisci
-              provider
-            </a>
-          ))}
-          {item.bindings.map((b) => (
-            <div className="secret-binding" key={JSON.stringify(b)}>
-              <span>
-                {targetName(b)} · <code>{b.variable}</code>
-              </span>
-              <Button
-                variant="ghost"
-                onClick={() => edit({ action: 'unbind', item, binding: b })}
-              >
-                Scollega
-              </Button>
-            </div>
-          ))}
-          <details>
-            <summary>Cronologia</summary>
-            {item.events.map((ev, i) => (
-              <p key={i}>
-                {events[ev.action]} · v{ev.version} · {ev.username} ·{' '}
-                {date(ev.occurred_at)}
-              </p>
-            ))}
-          </details>
-          <div className="mg-buttons">
-            <Button
-              variant="ghost"
-              disabled={!!item.bindings.length || !!item.providers?.length}
-              title={
-                item.bindings.length || item.providers?.length
-                  ? 'Scollega prima tutte le destinazioni'
-                  : 'Elimina secret'
-              }
-              onClick={() => edit({ action: 'delete', item })}
-            >
-              <Trash2 />
-              Elimina
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => edit({ action: 'bind', item })}
-            >
-              <Link2 />
-              Associa
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => edit({ action: 'rotate', item })}
-            >
-              <RotateCw />
-              Ruota
-            </Button>
-          </div>
-        </article>
-      ))}
+          {!visible.length && (
+            <p className="secret-empty">
+              {tr('No secret matches the search.')}
+            </p>
+          )}
+          {visible.map((item) => {
+            const expanded = open === item.id
+            const providers = providerNames(item)
+            const destinations = [
+              ...providers,
+              ...item.bindings.map((b) =>
+                [b.stack, b.service].filter(Boolean).join(' / '),
+              ),
+            ]
+            const bound = !!(item.bindings.length || item.providers?.length)
+            const system = integration(item)
+            const ref = item.ref.replace(/^secret:\/\//, '')
+            return (
+              <article key={item.id}>
+                <div className="secret-row">
+                  <button
+                    className="secret-reference"
+                    aria-expanded={expanded}
+                    aria-controls={'secret-' + item.id}
+                    onClick={() => setOpen(expanded ? null : item.id)}
+                    title={item.ref}
+                  >
+                    <ChevronRight />
+                    <code>{ref}</code>
+                    <Badge tone="neutral">v{item.version}</Badge>
+                  </button>
+                  <span className="secret-target">
+                    {destinations[0] || <small>{tr('No association')}</small>}
+                    {destinations.length > 1 && (
+                      <Badge tone="neutral">+{destinations.length - 1}</Badge>
+                    )}
+                  </span>
+                  <time
+                    dateTime={item.updated_at}
+                    title={date(item.updated_at)}
+                  >
+                    {new Date(item.updated_at).toLocaleDateString(locale)}
+                  </time>
+                  <div className="secret-actions">
+                    <Button
+                      variant="ghost"
+                      title={
+                        copied === item.id ? tr('Copied') : tr('Reference copy')
+                      }
+                      aria-label={tr('Reference copy') + ' ' + ref}
+                      onClick={() => copyRef(item)}
+                    >
+                      {copied === item.id ? <Check /> : <Copy />}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      title={tr('Rotate secret')}
+                      aria-label={tr('Rotate') + ' ' + ref}
+                      onClick={() => edit({ action: 'rotate', item })}
+                    >
+                      <RotateCw />
+                    </Button>
+                    {!system && (
+                      <Button
+                        variant="ghost"
+                        aria-label={tr('Link') + ' ' + ref}
+                        title={tr('Link')}
+                        onClick={() => edit({ action: 'bind', item })}
+                      >
+                        <Link2 />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div id={'secret-' + item.id} hidden={!expanded}>
+                  {expanded && (
+                    <div className="secret-detail">
+                      <div>
+                        <h3>
+                          <code>{item.ref}</code>
+                        </h3>
+                        {providers.map((name) => (
+                          <a
+                            key={name}
+                            href={system?.href || '#/settings'}
+                            className="host-link"
+                          >
+                            {name} ·{' '}
+                            {system
+                              ? tr('Open Settings')
+                              : tr('Manage providers')}
+                          </a>
+                        ))}
+                        {item.bindings.map((b) => (
+                          <div
+                            className="secret-destination"
+                            key={JSON.stringify(b)}
+                          >
+                            <span>
+                              {targetName(b)} · <code>{b.variable}</code>
+                            </span>
+                            <Button
+                              variant="ghost"
+                              onClick={() =>
+                                edit({ action: 'unbind', item, binding: b })
+                              }
+                            >
+                              {tr('Disconnect')}
+                            </Button>
+                          </div>
+                        ))}
+                        {!destinations.length && (
+                          <p>{tr('No associated destination.')}</p>
+                        )}
+                      </div>
+                      <div>
+                        <h3>{tr('History [timeline]')}</h3>
+                        {item.events.map((ev, i) => (
+                          <p key={i}>
+                            {events[ev.action]} · v{ev.version} · {ev.username}{' '}
+                            · {date(ev.occurred_at)}
+                          </p>
+                        ))}
+                        {!item.events.length && <p>{tr('No event.')}</p>}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        disabled={bound}
+                        title={
+                          bound
+                            ? tr('Disconnect all destinations first')
+                            : tr('Delete secret')
+                        }
+                        onClick={() => edit({ action: 'delete', item })}
+                      >
+                        <Trash2 />
+                        {tr('Delete')}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </article>
+            )
+          })}
+        </section>
+      )}
       {editing && (
         <SecretEditor
           {...editing}
