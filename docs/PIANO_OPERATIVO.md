@@ -4,7 +4,7 @@ Proposta di sviluppo per una singola infrastruttura con più host. Le sigle iden
 
 ## Stato attuale
 
-B01–B16 coprono inventario, operazioni, provider, monitoraggio, progetti, deploy, assistente e ripristino automatico circoscritto. La [verifica della demo](AUDIT_DEMO.md) e il [collaudo della build standard](PRODUCTION.md#punto-di-partenza) descrivono le prove già eseguite e i limiti riscontrati. B17 è in corso.
+B01–B16 coprono inventario, operazioni, provider, monitoraggio, progetti, deploy, assistente e ripristino automatico circoscritto. La [verifica del frontend](AUDIT_FRONTEND.md) e il [collaudo della build standard](PRODUCTION.md#punto-di-partenza) descrivono le prove già eseguite e i limiti riscontrati. B17 è in corso.
 
 **Primo traguardo** — Installare Pilot, accedere da AvelStudio e vedere un host reale con le sue interfacce e i container. Scollegare l’agent, osservare il passaggio a offline e ricollegarlo senza duplicare l’host. Questo prova il percorso completo senza concedere ancora comandi Docker.
 
@@ -78,15 +78,15 @@ Per B10 provare prima una singola regola HTTPS. Poi modificare un percorso di St
 - [x] **B02.1** Definire in Protobuf registrazione, identità, capacità, heartbeat e snapshot. Provare due agent con nomi host uguali e certificati distinti.
 - [x] **B02.2** Collegare un agent di prova, interrompere lo stream e verificare riconnessione e scadenza dello stato online.
 - [x] **B03.1** Collegare le letture di `/api/network/nodes`, `/api/agents/metrics`, `/api/docker-envs` e dei relativi container. Confrontare il risultato con l’host di prova.
-- [x] **B03.2** Eseguire il percorso da browser con demo disabilitata. Provare anche inventario vuoto, Docker indisponibile e host disconnesso.
+- [x] **B03.2** Eseguire il percorso da browser sul server. Provare anche inventario vuoto, Docker indisponibile e host disconnesso.
 
 ## Criterio di completamento comune
 
-Per ogni blocco aggiornare i contratti interessati, verificare permessi e gestione degli errori, eseguire test di integrazione e provare il flusso in AvelStudio senza dati simulati. Per le scritture controllare anche lo stato effettivo dopo l’operazione e correlarlo a richiesta, autore e job. Conservare la demo separata. Aggiornare le caselle della [roadmap](./IDEAS.md) solo dopo queste verifiche.
+Per ogni blocco aggiornare i contratti interessati, verificare permessi e gestione degli errori, eseguire test di integrazione e provare il flusso in AvelStudio senza dati simulati. Per le scritture controllare anche lo stato effettivo dopo l’operazione e correlarlo a richiesta, autore e job. Aggiornare le caselle della [roadmap](./IDEAS.md) solo dopo queste verifiche.
 
 ## Perimetro rinviato
 
-B17 include il backup di Pilot, le impostazioni, la gestione degli accessi e il ciclo di vita degli agent. Restano nel [backlog](IDEAS.md#idee-senza-priorità-assegnata) i backup generalizzati dei carichi applicativi, le automazioni visuali, lo storage, la cronologia unificata, il catalogo e la gestione avanzata di più provider. Il rollback di una release applicativa B13 e il ripristino di Pilot B17 sono procedure distinte.
+B17 include il backup di Pilot, le impostazioni, la gestione degli accessi e il ciclo di vita degli agent. Il rollback di una release applicativa B13 e il ripristino di Pilot B17 sono procedure distinte.
 
 ## Verifica del primo ciclo
 
@@ -138,7 +138,7 @@ Da B09 i filtri includono i servizi Pilot collegati a un container. I servizi Co
 
 - [x] Integrare l’accesso dal dettaglio host in Rete e Docker mantenendo intestazione e due indicatori compatti a 15 minuti.
 - [x] Abilitare la console per host con `--console` e riutilizzare il canale mTLS dell’agent. Riservare il terminale all’amministratore e delegare l’accesso al sistema operativo.
-- [x] Verificare la modalità disabilitata, l’accesso interattivo su Linux isolato, il ridimensionamento del PTY, l’esclusività per host e la revoca della sessione. Mantenere la demo simulata.
+- [x] Verificare la modalità disabilitata, l’accesso interattivo su Linux isolato, il ridimensionamento del PTY, l’esclusività per host e la revoca della sessione.
 
 La console è un’estensione fuori dalla numerazione iniziale.
 
@@ -201,7 +201,7 @@ Il collaudo usa PostgreSQL e risposte simulate dei provider, senza credenziali d
 - [x] Console delegata con privilegi distinti, revoca, esecuzione controllata e rilettura dell’esito.
 - [x] Diagnosi per servizio, ripristino mirato del container fermo e resoconto persistente.
 
-Il [confronto con la demo](AUDIT_DEMO.md) distingue le verifiche di navigazione dalle prove operative e dalle validazioni ancora necessarie fuori dal lab.
+Il [resoconto del collaudo](AUDIT_FRONTEND.md) distingue le verifiche di navigazione dalle prove operative e dalle validazioni ancora necessarie fuori dal lab.
 
 ## B16 · Ripristino automatico circoscritto
 

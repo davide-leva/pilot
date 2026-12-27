@@ -1,52 +1,44 @@
 # AvelStudio · Idee per Pilot
 
-## P2 — Log e aggiornamenti Docker
+## Proxmox VE
 
-- [x] **Log centralizzati** — Consultare in tempo reale journal, container e servizi Compose, con ricerca e filtri. Il filtro include i servizi Pilot collegati a Docker.
-- [x] **Aggiornamenti Docker** — Riunire gli aggiornamenti Docker in una vista unica, confrontare le versioni installate con quelle disponibili e scegliere quali container aggiornare.
+Inventario, topologia e metriche richiedono solo lettura. La gestione di VM e LXC è facoltativa. Pilot verifica i permessi del token per ciascuna operazione.
 
-## P3 — GitOps, Secrets e reti avanzate
+- [x] **[Provider PVE e inventario](../README.md#proxmox-ve)** — Inventario in sola lettura di nodi, VM, LXC e storage per origine. Token cifrati nel vault, sincronizzazione manuale e periodica, identificazione tramite origine e VMID e indicazione dei dati obsoleti.
+- [x] **[Topologia](../README.md#apparati-e-collegamenti-nella-topologia)** — Pilot collega VM e LXC al nodo PVE, riconosce gli host con agent e lascia all’amministratore le associazioni ambigue. Dopo una migrazione aggiorna la mappa mantenendo i collegamenti manuali.
+- [x] **[Panoramica e metriche](../README.md#metriche-pve-in-panoramica)** — Tre pannelli ridimensionabili con filtri indipendenti per nodo e origine. Stato, CPU e RAM dei nodi, risorse assegnate e utilizzo degli ospiti, capacità e utilizzo degli storage.
+- [x] **[Gestione minima delle VM](../README.md#gestione-delle-vm-pve)** — Avvio, spegnimento ordinato e riavvio dal dettaglio VM con lo stesso token dell’inventario, conferma di nome, nodo e VMID ed esito in Attività.
 
-Pilot gestisce una sola infrastruttura con più host, reti, interfacce e provider.
+### Estensioni PVE
 
-Nella demo locale, **Deployment** contiene **Progetti** e **Secrets**. Le reti condivise si trovano in **Rete**. Le regole avanzate e gli stream si trovano in **Risorse → Proxy e stream**. Le caselle indicano il completamento operativo, inclusa l’integrazione con il backend. Gli eventi Gitea, i manifest e i deploy sono simulati e i controlli di rete usano l’inventario di esempio. L’archivio cifrato locale serve solo per valori di prova.
+1. [x] **Gestione LXC** — Avvio, arresto ordinato e riavvio.
+2. [x] **Snapshot** — Cronologia, creazione, rimozione e ripristino con conferma.
+3. [x] **Impatto** — Host, stack, container, servizi e domini coinvolti.
+4. [x] **Backup** — Avvio, ultima copia visibile e stato di protezione.
+5. [x] **Storico e ottimizzazione** — CPU e RAM con indicazioni basate sui campioni raccolti.
+6. [x] **Risorse e avvio** — CPU, RAM e avvio automatico.
+7. [x] **Manutenzione orchestrata** — Finestra sui servizi, snapshot, riavvio e controlli di rientro.
+8. [x] **Reti interne** — Collegamenti tra porte, bond, bridge, VLAN, reti SDN e interfacce di VM e LXC nella topologia.
 
-- [ ] **Progetti (GitOps)** — Collegare le build di Gitea Actions ai manifest in `.pilot/` e ai digest delle immagini. Verificare autorizzazioni, secret e dipendenze di rete prima del deploy, registrare gli esiti e ripristinare l’ultima release sana quando consentito.
-- [ ] **Secrets** — Cifrare i segreti, associarli a stack e servizi tramite riferimenti e consentirne la rotazione senza esporre i valori in Git, anteprime, log o cronologia.
-- [ ] **Reti condivise** — Mostrare in Docker e Rete i container che condividono la rete di Gluetun, le porte pubblicate e le applicazioni che le utilizzano. Evidenziare le dipendenze prima di aggiornamenti o ricreazioni.
-- [x] **Proxy e stream** (laboratorio, regole esistenti) — Gestire più regole per servizio, instradamento per percorso, redirect e stream TCP/UDP. Selezionare l’indirizzo di ascolto e verificare i conflitti con le porte dell’host prima di applicare modifiche.
+## Funzionalità già disponibili
 
-Vedi i [casi di verifica per Gluetun, Studio e Gitea](./ARCHITECTURE.md#reti-condivise-proxy-e-stream).
+### Panoramica e navigazione
 
-## Assistente AI
+- **Panoramica personalizzata** — Ogni utente può scegliere indicatori e pannelli, filtrare le singole card, trascinarle tra colonne e inserire separatori orizzontali. I bordi consentono di ridimensionare le card fino a quattro colonne. Stato degli host e Monitoraggio hanno un minimo di due colonne quando lo spazio lo consente.
+- **Header e ricerca** — La chip prima di Cerca mostra il tag Git della release oppure DEV in giallo. La ricerca globale con Ctrl+K trova pagine e risorse.
+- **Attività e notifiche** — Pilot raccoglie operazioni recenti, avvisi e ripristini. Ogni utente gestisce lo stato di lettura delle notifiche.
 
-- [x] Chat accessibile da tutte le pagine della demo, con domande sullo stato della rete e proposte di modifica da rivedere nell’editor.
-- [x] Risposte guidate con i dati locali e collegamento opzionale a Ollama per lo sviluppo.
-- [ ] Integrare l’assistente con il server Pilot, limitare le letture ai dati autorizzati e registrare le approvazioni delle modifiche.
+### Infrastruttura e servizi
 
-## Idee senza priorità assegnata
+- **Topologia di rete** — Pilot rileva reti e host. La topologia integra l’inventario PVE e supporta anche apparati e collegamenti manuali.
+- **Docker** — Pilot mostra aggiornamenti, reti condivise, dipendenze tra container, porte pubblicate, volumi e bind mount. Le dipendenze sono consultabili prima di intervenire sui container.
+- **Log e monitoraggio** — Log in diretta di host, container e servizi Compose, storico opzionale con VictoriaLogs, controlli di disponibilità e finestre di manutenzione.
+- **Provider e pubblicazione** — Inventario e riconciliazione per Cloudflare e Nginx Proxy Manager, gestione di DNS, proxy e certificati. Il laboratorio include i [casi di verifica per percorsi, redirect e stream](./ARCHITECTURE.md#reti-condivise-proxy-e-stream).
 
-Il [piano B17](PRODUCTION.md) comprende bootstrap, impostazioni generali, utenti e permessi, ciclo di vita degli agent, backup e aggiornamento di Pilot. Le idee seguenti riguardano le estensioni successive.
+### Deployment e assistente
 
-- [ ] **Backup delle applicazioni gestite** — Pianificare i backup, scegliere le destinazioni, definire i tempi di conservazione, consultare lo storico e ripristinare i dati.
-- [ ] **Automazioni** — Creare flussi di lavoro con un editor visuale per eventi di avvio, condizioni e azioni.
-- [ ] **Storage** — Gestire volumi Docker e bind mount, controllare lo spazio occupato e individuare i volumi inutilizzati.
-- [ ] **Eventi** — Consultare in un’unica cronologia le operazioni eseguite sull’infrastruttura.
-- [ ] **Provider** — Configurare più account Cloudflare, istanze di Nginx Proxy Manager e ambienti Docker.
-- [ ] Creare un catalogo di applicazioni self-hosted.
-- [ ] Automatizzare gli aggiornamenti delle applicazioni gestite con rollback in caso di errore.
+- **Progetti GitOps** — Importazione da Gitea, pipeline, manifest in `.pilot/`, verifica delle immagini e delle dipendenze, cronologia dei deploy e rollback delle release compatibili.
+- **Secrets** — Archivio cifrato, riferimenti per stack e servizi, rotazione dei valori e applicazione delle variabili al deploy confermato.
+- **Assistente e MCP** — Chat integrata nel server, consultazione dei dati autorizzati e preparazione di piani con conferma e tracciamento delle operazioni.
 
-## Idee future
-
-Proposte da rivalutare in futuro, senza priorità o scadenze assegnate.
-
-- [ ] **Analisi dell’impatto** — Mostrare prima di una modifica o di un riavvio quali container, reti e servizi dipendono dalla risorsa interessata, ad esempio da Gluetun.
-- [ ] **Diagnostica end-to-end** — Verificare da host diversi ogni passaggio della richiesta, dal DNS e dal TLS al reverse proxy, al servizio a monte e allo stato del container.
-- [ ] **Gestione IP e porte** — Tenere un inventario degli indirizzi assegnati, riservati e liberi per interfaccia e segnalare conflitti sulle porte TCP e UDP.
-- [ ] **Ricerca globale e comandi rapidi** — Aprire con `Ctrl + K` una ricerca per trovare risorse e avviare azioni contestuali.
-- [ ] **Importazione dell’infrastruttura esistente** — Rilevare in sola lettura le risorse Docker, Compose, Cloudflare e Nginx Proxy Manager e i certificati. Proporre i collegamenti da confermare manualmente.
-- [ ] **Versionamento delle configurazioni** — Confrontare le revisioni di una singola risorsa e ripristinare manualmente una versione precedente.
-- [ ] **Consumi e capacità** — Confrontare i consumi prima e dopo un deploy, valutare la distribuzione dei carichi e stimare quando le risorse potrebbero saturarsi.
-- [ ] **DNS interno ed esterno (split DNS)** — Gestire risposte diverse per lo stesso dominio a seconda della rete di origine, con possibili integrazioni per Pi-hole, AdGuard Home o Technitium.
-- [ ] **Documentazione automatica** — Esportare mappe, inventario, dipendenze e procedure in Markdown o PDF escludendo i valori dei secret.
-- [ ] **Pagina di stato** — Mostrare disponibilità, latenze e manutenzioni programmate dei soli servizi selezionati, con pubblicazione facoltativa.
+Per le procedure operative vedi il [README](../README.md). Il [piano B17](PRODUCTION.md) resta separato dalle idee per PVE.
