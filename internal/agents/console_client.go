@@ -62,7 +62,12 @@ func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bo
 	}
 	var accountName string
 	cmd := exec.Command(login("login"))
-	if first.Assistant {
+	if first.Assistant && first.PromptId != "" {
+		cmd, accountName = interactiveAssistant(shell, first.PromptId)
+		if cmd == nil {
+			return
+		}
+	} else if first.Assistant {
 		if !assistant {
 			return
 		}
@@ -83,7 +88,9 @@ func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bo
 		cmd = exec.Command(login("su"), "--login", "--", accountName)
 	}
 	cmd.Dir = "/"
-	cmd.Env = []string{"TERM=xterm-256color", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	if cmd.Env == nil {
+		cmd.Env = []string{"TERM=xterm-256color", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	}
 	tty, err := pty.StartWithSize(cmd, window(first))
 	if err != nil {
 		stream.Send(&pb.TerminalOutput{Failed: true})
@@ -115,7 +122,7 @@ func runLogin(parent context.Context, conn *grpc.ClientConn, human, assistant bo
 				return
 			}
 			if len(in.Input) > 0 {
-				if first.Assistant && (!validAssistantInput(string(in.Input)) || !consoleProgram(strings.TrimSuffix(string(in.Input), "\n"))) {
+				if first.Assistant && first.PromptId == "" && (!validAssistantInput(string(in.Input)) || !consoleProgram(strings.TrimSuffix(string(in.Input), "\n"))) {
 					return
 				}
 				if len(in.Input) > 16384 {

@@ -81,3 +81,31 @@ func runShell(parent context.Context, stream grpc.BidiStreamingClient[pb.Termina
 	stream.Send(executeShell(ctx, u, line))
 	<-ctx.Done()
 }
+
+// Both participants use the same PTY under the account selected on this host.
+// Bash expands PS0 after reading a complete command and PS1 at the next prompt.
+// Private OSC sequences delimit the command output independently of read sizes.
+func interactiveAssistant(account, id string) (*exec.Cmd, string) {
+	if len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" {
+		return nil, ""
+	}
+	u, err := shellAccount(account)
+	if err != nil {
+		return nil, ""
+	}
+	uid, e1 := strconv.ParseUint(u.Uid, 10, 32)
+	gid, e2 := strconv.ParseUint(u.Gid, 10, 32)
+	if e1 != nil || e2 != nil {
+		return nil, ""
+	}
+	cmd := exec.Command("/bin/bash", "--noprofile", "--norc", "-i")
+	if os.Geteuid() == 0 {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	}
+	prefix := "\x1b]777;" + id + ";"
+	cmd.Env = []string{"TERM=xterm-256color", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8", "HOME=" + u.HomeDir, "USER=" + u.Username, "HISTFILE=/dev/null", "INPUTRC=/dev/null",
+		"PS0=" + prefix + "start\a",
+		"PS1=" + `\[` + prefix + "$?\a" + `\]\[\e[32m\]\u@\h\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ `,
+	}
+	return cmd, u.Username
+}

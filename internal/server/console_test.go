@@ -71,7 +71,7 @@ func TestConsole(t *testing.T) {
 		ws, _, err := dial(srv.URL)
 		check(err)
 		t.Cleanup(func() { ws.CloseNow() })
-		data, _ := json.Marshal(consoleHello{auth, 100, 30})
+		data, _ := json.Marshal(consoleHello{Token: auth, Cols: 100, Rows: 30})
 		check(ws.Write(ctx, websocket.MessageText, data))
 		return ws
 	}

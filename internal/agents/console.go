@@ -55,6 +55,8 @@ func (h *Hub) Console(stream grpc.BidiStreamingServer[pb.TerminalOutput, pb.Term
 	if leaf == nil {
 		return denied
 	}
+	ctx, release := h.streams.watch(ctx, leaf.Subject.CommonName)
+	defer release()
 	hash := sha256.Sum256(leaf.Raw)
 	var host int64
 	if h.db.QueryRowContext(ctx, "SELECT host_id FROM agents WHERE id=$1 AND certificate_hash=$2", leaf.Subject.CommonName, hash[:]).Scan(&host) != nil {

@@ -20,14 +20,15 @@ import (
 )
 
 type consoleHello struct {
-	Token string `json:"token"`
-	Cols  uint32 `json:"cols"`
-	Rows  uint32 `json:"rows"`
+	Conversation, View, Grant, Terminal string
+	Token                               string `json:"token"`
+	Cols                                uint32 `json:"cols"`
+	Rows                                uint32 `json:"rows"`
 }
 
 func size(cols, rows uint32) bool { return cols >= 2 && cols <= 1000 && rows >= 1 && rows <= 500 }
 
-func (a api) console(hub *agents.Hub) http.HandlerFunc {
+func (a api) console(hub *agents.Hub, chats *consoleRegistry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		host, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 		if err != nil || host <= 0 {
@@ -76,33 +77,48 @@ func (a api) console(hub *agents.Hub) http.HandlerFunc {
 			notify("expired", true)
 			return
 		}
-		var enabled bool
-		err = a.db.QueryRowContext(ctx, `SELECT 'console.v1'=ANY(capabilities) FROM agents WHERE host_id=$1 AND last_seen>now()-interval '30 seconds'`, host).Scan(&enabled)
-		if errors.Is(err, sql.ErrNoRows) {
-			notify("error", "Host offline o non disponibile.")
-			return
-		}
-		if err != nil {
-			notify("error", "Impossibile verificare l’host.")
-			return
-		}
-		if !enabled {
-			notify("error", "Console disabilitata. Avvia l’agent sull’host con --console.")
-			return
-		}
-		terminal, err := hub.OpenConsole(ctx, host)
-		// An enabled agent may still be reconnecting after a server restart.
-		for i := 0; i < 30 && errors.Is(err, agents.ErrConsolePending); i++ {
-			select {
-			case <-ctx.Done():
+		var terminal *agents.Terminal
+		if hello.Terminal != "" {
+			p := principal{client: "chat", conversation: hello.Conversation, view: hello.View, user: user, session: digest}
+			g := chats.lookup(p)
+			if g == nil || g.id != hello.Grant || !g.valid(p) {
+				notify("error", "Sessione AI non disponibile.")
 				return
-			case <-time.After(200 * time.Millisecond):
+			}
+			terminal, err = g.attach(ctx, host, hello.Terminal)
+			if err != nil {
+				notify("error", "La console AI è stata chiusa.")
+				return
+			}
+		} else {
+			var enabled bool
+			err = a.db.QueryRowContext(ctx, `SELECT 'console.v1'=ANY(capabilities) FROM agents WHERE host_id=$1 AND last_seen>now()-interval '30 seconds'`, host).Scan(&enabled)
+			if errors.Is(err, sql.ErrNoRows) {
+				notify("error", "Host offline o non disponibile.")
+				return
+			}
+			if err != nil {
+				notify("error", "Impossibile verificare l’host.")
+				return
+			}
+			if !enabled {
+				notify("error", "Console disabilitata. Avvia l’agent sull’host con --console.")
+				return
 			}
 			terminal, err = hub.OpenConsole(ctx, host)
-		}
-		if err != nil {
-			notify("error", err.Error())
-			return
+			// An enabled agent may still be reconnecting after a server restart.
+			for i := 0; i < 30 && errors.Is(err, agents.ErrConsolePending); i++ {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(200 * time.Millisecond):
+				}
+				terminal, err = hub.OpenConsole(ctx, host)
+			}
+			if err != nil {
+				notify("error", err.Error())
+				return
+			}
 		}
 		if !valid() {
 			notify("expired", true)
