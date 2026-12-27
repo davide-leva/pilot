@@ -17,6 +17,10 @@
   padding: 18px 20px;
   font-weight: 600;
 }
+.summary-cards a:focus-visible {
+  outline: 2px solid var(--avel-focus);
+  outline-offset: 3px;
+}
 .summary-cards a:hover {
   border-color: var(--accent);
 }
@@ -35,6 +39,7 @@
   display: block;
 }
 .summary-cards strong {
+  font-variant-numeric: tabular-nums;
   font-size: 28px;
   letter-spacing: -0.7px;
   margin: 9px 0 4px;
@@ -149,8 +154,12 @@ a.summary-line:hover,
 .service-intro .line {
   flex-wrap: wrap;
 }
+.catalog > .service-intro:first-child {
+  margin-top: 0;
+}
 .service-intro .host-link {
-  margin-top: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dependencies {
   margin-bottom: 16px;
@@ -211,7 +220,6 @@ a.summary-line:hover,
 .audit-list .toolbar {
   flex-wrap: wrap;
 }
-.audit-list .periods,
 .stack-detail .line {
   flex-wrap: wrap;
 }
@@ -241,9 +249,6 @@ a.summary-line:hover,
   color: var(--blue);
   text-decoration: none;
 }
-.audit-link {
-  margin-top: 12px;
-}
 .confirm-list {
   max-height: 36vh;
   overflow: auto;
@@ -254,6 +259,7 @@ a.summary-line:hover,
   padding: 6px 0;
 }
 .docker-mode {
+  flex-wrap: wrap;
   justify-content: space-between;
   margin: 0 0 16px;
 }
@@ -406,4 +412,21 @@ a.summary-line:hover,
   .audit-list td:last-child:before {
     content: 'Rilevato';
   }
+}
+.service-card-title {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 8px;
+}
+.service-card-title > svg,
+.catalog .service-intro .host-link > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--blue);
+}
+.health-check .service-card-title > svg {
+  width: 16px;
+  height: 16px;
 }

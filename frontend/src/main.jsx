@@ -1,12 +1,19 @@
+import { tr, locale, language, languages } from './i18n.js'
+import { PVE } from './PVE'
 import { Setup } from './Setup'
 import { Picker } from './Picker'
 import React, { useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Button, Badge, Input, EmptyState, Alert } from '@avel/ui'
 import {
-  GitCompareArrows,
+  Button,
+  Badge,
+  Input,
+  EmptyState,
+  Alert,
+  ThemeProvider,
+} from '@avel/ui'
+import {
   RefreshCw,
-  Plus,
   ChevronLeft,
   ChevronRight,
   ArrowDownUp,
@@ -25,15 +32,17 @@ import {
 } from 'lucide-react'
 import '@avel/ui/styles.css'
 import './styles.css'
-import { origins, certificates } from './resources'
+import { origins, proxyTabs, resourceGroup } from './resources'
 import { Operations } from './Operations'
 import { Catalog, Reconciliation } from './Catalog'
 import { ServerHome } from './ServerHome'
 import { ServerDeployment } from './ServerProjects'
-import { demo, list, endSession, readSetup } from './api'
-import { ResourceDialog, Login, labels, provider } from './Dialogs'
+import { list, endSession, readSetup } from './api'
+import { Login, labels, provider } from './Dialogs'
+import { Volumes } from './Volumes'
+import { ServerNetworks } from './DockerControls'
 import { Docker, dockerCell } from './Docker'
-import { Overview, Status } from './Overview'
+import { Status } from './Overview'
 import { serviceState } from './operations'
 import { HostPage } from './HostPage'
 import { Fleet } from './Fleet'
@@ -41,34 +50,26 @@ import { Header } from './Header'
 import { Monitoring } from './Monitoring'
 import './p1.css'
 import { NetworkPage } from './Network'
-import { Deployment, ProxyRules } from './Management'
 import { Tabs } from './NetworkTools'
-import { Artwork } from './Artwork'
 const categories = {
-  ...(!demo
-    ? {
-        locations: 'Percorsi',
-        redirects: 'Redirect',
-        streams: 'Stream TCP/UDP',
-      }
-    : {}),
-  records: 'Record DNS',
-  routes: 'Record proxy',
-  certs: 'Certificati',
+  records: tr('DNS records'),
+  ...proxyTabs,
+  certs: tr('Certificates'),
 }
 const pages = {
-  dashboard: 'Panoramica',
-  ...(!demo ? { providers: 'Provider', settings: 'Impostazioni' } : {}),
-  resources: 'Risorse',
-  services: 'Servizi',
+  dashboard: tr('Overview'),
+  pve: 'Proxmox VE',
+  settings: tr('Settings'),
+  resources: tr('Resources'),
+  services: tr('Services'),
   docker: 'Docker',
-  network: 'Rete',
-  monitor: 'Monitoraggio',
-  logs: 'Log',
-  updates: 'Aggiornamenti',
-  reconcile: 'Riconciliazione',
-  deployment: 'Deployment',
-  ...(!demo ? { operations: 'Piani e job' } : {}),
+  network: tr('Network'),
+  monitor: tr('Monitoring'),
+  logs: tr('Log'),
+  updates: tr('Updates'),
+  reconcile: tr('Reconciliation'),
+  deployment: tr('Deployment'),
+  operations: tr('Activity'),
 }
 const icons = {
   records: Globe,
@@ -80,60 +81,60 @@ const icons = {
 }
 const columns = {
   locations: {
-    domain: 'Dominio',
-    path: 'Percorso',
-    upstream: 'Destinazione',
+    domain: tr('Domain'),
+    path: tr('Path'),
+    upstream: tr('Destination'),
     tls: 'TLS',
     websocket: 'WebSocket',
-    custom: 'Direttive personalizzate',
-    type: 'Gestione',
+    custom: tr('Personalized directives'),
+    type: tr('Management'),
   },
   redirects: {
-    domain: 'Dominio',
+    domain: tr('Domain'),
     code: 'HTTP',
-    upstream: 'Destinazione',
-    preserve: 'Percorso e query',
-    type: 'Gestione',
+    upstream: tr('Destination'),
+    preserve: tr('Path and query'),
+    type: tr('Management'),
   },
   streams: {
-    protocol: 'Protocollo',
-    listen: 'Ascolto NPM',
-    upstream: 'Destinazione',
-    type: 'Gestione',
+    protocol: tr('Protocol'),
+    listen: tr('Listening to NPM'),
+    upstream: tr('Destination'),
+    type: tr('Management'),
   },
   records: {
-    name: 'Nome',
-    record_type: 'Tipo',
-    value: 'Valore',
+    name: tr('Name'),
+    record_type: tr('Type'),
+    value: tr('Value'),
     ttl: 'TTL',
-    type: 'Gestione',
+    type: tr('Management'),
   },
   routes: {
-    domain: 'Dominio',
-    upstream: 'Destinazione',
+    domain: tr('Domain'),
+    upstream: tr('Destination'),
     tls: 'TLS',
     websocket: 'WebSocket',
-    type: 'Gestione',
+    type: tr('Management'),
   },
   certs: {
-    domain: 'Dominio',
-    expires_at: 'Scadenza',
-    validity: 'Validità',
-    type: 'Gestione',
+    domain: tr('Domain'),
+    expires_at: tr('Expiration'),
+    validity: tr('Validity'),
+    type: tr('Management'),
   },
   services: {
-    name: 'Servizio',
-    domain: 'Dominio',
-    upstream: 'Destinazione',
-    status: 'Stato',
+    name: tr('Service'),
+    domain: tr('Domain'),
+    upstream: tr('Destination'),
+    status: tr('Status'),
   },
   docker: {
     name: 'Container',
     stack: 'Stack',
-    published: 'Porte pubblicate',
+    published: tr('Published ports'),
     cpu: 'CPU',
     ram: 'RAM',
-    state: 'Stato',
+    state: tr('Status'),
   },
 }
 function cell(k, r) {
@@ -148,16 +149,16 @@ function cell(k, r) {
       </Badge>
     )
   }
-  if (k === 'preserve' || k === 'custom') return v ? 'Sì' : 'No'
+  if (k === 'preserve' || k === 'custom') return v ? tr('Yes') : tr('No')
   if (k === 'record_type') return <span className={'code ' + v}>{v}</span>
   if (k === 'ttl') return v === 1 ? 'Auto' : v + ' s'
   if (
     ['expires_at', 'validity'].includes(k) &&
     !Number.isFinite(Date.parse(r.expires_at))
   )
-    return 'Sconosciuta'
+    return tr('Unknown [feminine]')
   if (k === 'expires_at')
-    return new Date(v).toLocaleDateString('it', {
+    return new Date(v).toLocaleDateString(locale, {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -166,11 +167,11 @@ function cell(k, r) {
     const days = Math.ceil((Date.parse(r.expires_at) - Date.now()) / 86400000)
     return (
       <Badge tone={days <= 0 ? 'danger' : days <= 30 ? 'warning' : 'success'}>
-        {days <= 0 ? 'Scaduto' : days + ' giorni'}
+        {days <= 0 ? tr('Expired') : days + (' ' + tr('days'))}
       </Badge>
     )
   }
-  if (typeof v === 'boolean') return v ? 'Sì' : 'No'
+  if (typeof v === 'boolean') return v ? tr('Yes') : tr('No')
   return v
 }
 function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
@@ -197,7 +198,7 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
               sort.key === 'status' ? serviceState(a)[0] : a[sort.key],
             ).localeCompare(
               String(sort.key === 'status' ? serviceState(b)[0] : b[sort.key]),
-              'it',
+              locale,
               {
                 numeric: true,
               },
@@ -226,9 +227,11 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
             <Search />
             <Input
               type="search"
-              aria-label="Cerca"
+              aria-label={tr('Search')}
               placeholder={
-                kind === 'docker' ? 'Cerca container…' : 'Cerca risorsa…'
+                kind === 'docker'
+                  ? tr('Search containers…')
+                  : tr('Search resources…')
               }
               value={query}
               onValueChange={(v) => {
@@ -240,14 +243,14 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
           {categories[kind] && (
             <div className="filter">
               <Picker
-                aria-label="Gestione"
+                aria-label={tr('Management')}
                 value={origin}
                 onValueChange={(v) => {
                   filter(v)
                   move(0)
                 }}
                 options={[
-                  ['', 'Tutte le gestioni'],
+                  ['', tr('All management')],
                   ...Object.entries(origins),
                 ]}
               />
@@ -271,7 +274,10 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
                   <th key={k}>
                     <button
                       onClick={() => {
-                        order({ key, dir: sort.key === key ? -sort.dir : 1 })
+                        order({
+                          key,
+                          dir: sort.key === key ? -sort.dir : 1,
+                        })
                         move(0)
                       }}
                     >
@@ -281,7 +287,7 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
                   </th>
                 )
               })}
-              <th aria-label="Azioni" />
+              <th aria-label={tr('Actions')} />
             </tr>
           </thead>
           <tbody>
@@ -293,9 +299,9 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
                       <button className="name">
                         {render(k, r)}
                         {r.enabled === false
-                          ? ' · Disabilitata'
+                          ? ' ' + tr('· Disabled [permission]')
                           : r.pending
-                            ? ' · In attesa'
+                            ? ' ' + tr('· Waiting')
                             : ''}
                       </button>
                     ) : (
@@ -307,7 +313,7 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={'Dettagli ' + (r.name || r.domain)}
+                    aria-label={tr('Details') + ' ' + (r.name || r.domain)}
                   >
                     <Ellipsis />
                   </Button>
@@ -319,23 +325,24 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
       </div>
       {!total && (
         <EmptyState
-          title={kind === 'docker' ? 'Nessun container' : 'Nessuna risorsa'}
+          title={kind === 'docker' ? tr('No containers') : tr('No resources')}
           description={
             rows.length
-              ? 'Prova a cambiare ricerca o filtro.'
-              : 'Non ci sono ancora elementi in questa sezione.'
+              ? tr('Try to change search or filter.')
+              : tr('There are no elements in this section yet.')
           }
         />
       )}
       <div className="pagination">
         <span>
-          {total ? start + 1 : 0}–{Math.min(start + size, total)} di {total}
+          {total ? start + 1 : 0}–{Math.min(start + size, total)} {tr('of')}{' '}
+          {total}
         </span>
         <div className="line">
           <Button
             variant="secondary"
             size="sm"
-            aria-label="Precedente"
+            aria-label={tr('Previous')}
             disabled={!current}
             onClick={() => move(current - 1)}
           >
@@ -345,7 +352,7 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
           <Button
             variant="secondary"
             size="sm"
-            aria-label="Successiva"
+            aria-label={tr('Next page')}
             disabled={current === last}
             onClick={() => move(current + 1)}
           >
@@ -358,15 +365,12 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
 }
 function route() {
   const legacy = {
-    '#/manage': '#/deployment/projects',
-    '#/manage/git': '#/deployment/projects',
-    '#/manage/secrets': '#/deployment/secrets',
-    '#/manage/networks': '#/network/shared',
-    '#/manage/proxy': '#/resources/routes/advanced',
+    '#/providers': '#/settings',
+    '#/manage/networks': '#/docker/shared',
+    '#/network/shared': '#/docker/shared',
   }
   const [original, params] = location.hash.split('?')
-  const path =
-    demo && Object.hasOwn(legacy, original) ? legacy[original] : original
+  const path = Object.hasOwn(legacy, original) ? legacy[original] : original
   if (path !== original)
     history.replaceState(null, '', path + (params ? '?' + params : ''))
   const [, section, detail, id, container] = path.split('/')
@@ -376,14 +380,20 @@ function route() {
     tab: page === 'resources' ? id : detail,
     planId: page === 'operations' ? id : null,
     logKey:
-      !demo &&
       page === 'logs' &&
       /^\d+$/.test(detail) &&
       /^(host|[a-f0-9]{64})$/.test(id)
         ? detail + ':' + id
         : '',
     deploymentPath:
-      page === 'deployment' ? { projectId: id, section: container } : null,
+      page === 'deployment'
+        ? {
+            projectId: id,
+            section: container,
+          }
+        : null,
+    focusDevice:
+      page === 'network' ? new URLSearchParams(params).get('device') : null,
     resourceQuery:
       page === 'resources' ? new URLSearchParams(params).get('q') || '' : '',
     serviceId:
@@ -396,16 +406,24 @@ function route() {
         : 'records',
     stacks:
       page === 'docker' && detail === 'stacks' && /^\d+$/.test(id)
-        ? { host: id, name: container }
+        ? {
+            host: id,
+            name: container,
+          }
         : null,
     container:
       page === 'docker' &&
       detail === 'container' &&
       /^[0-9]+$/.test(id) &&
       /^[a-zA-Z0-9_-]+$/.test(container || '')
-        ? { host: id, id: container }
+        ? {
+            host: id,
+            id: container,
+          }
         : null,
+    filesView: detail === 'host' && container === 'files',
     consoleView: detail === 'host' && container === 'console',
+    portHost: page === 'network' && detail === 'ports' ? id : null,
     hostId:
       detail === 'host' &&
       ['network', 'docker'].includes(page) &&
@@ -416,9 +434,18 @@ function route() {
 }
 function App() {
   const [dark, theme] = useState(localStorage.getItem('pilot.theme') === 'dark')
-  const [auth, authorize] = useState(
-    demo || !!sessionStorage.getItem('pilot.session'),
+  return (
+    <ThemeProvider
+      locale={locale}
+      messages={languages[language].messages}
+      theme={dark ? 'dark' : 'light'}
+    >
+      <Pilot dark={dark} toggleTheme={() => theme(!dark)} />
+    </ThemeProvider>
   )
+}
+function Pilot({ dark, toggleTheme }) {
+  const [auth, authorize] = useState(!!sessionStorage.getItem('pilot.session'))
   const [
     {
       page,
@@ -427,19 +454,24 @@ function App() {
       logKey,
       deploymentPath,
       hostId,
+      portHost,
       consoleView,
+      filesView,
       container,
       serviceId,
       resource: category,
       resourceQuery,
+      focusDevice,
       stacks,
     },
     setRoute,
   ] = useState(route)
-  const overviewPage =
-    page === 'dashboard' || page === 'reconcile' || !!serviceId
   const [selectedHost, rememberHost] = useState(() =>
-    hostId || container ? { [page]: hostId || container.host } : {},
+    hostId || container
+      ? {
+          [page]: hostId || container.host,
+        }
+      : {},
   )
   useEffect(() => {
     function changed() {
@@ -449,8 +481,8 @@ function App() {
           ...old,
           [next.page]: next.hostId || next.container.host,
         }))
+      if (next.focusDevice) setSubnet('infrastructure')
       setRoute(next)
-      open(undefined)
       window.scrollTo(0, 0)
     }
     window.addEventListener('hashchange', changed)
@@ -462,7 +494,6 @@ function App() {
   const [setup, setSetup] = useState(null)
   const [setupError, setupFail] = useState('')
   useEffect(() => {
-    if (demo) return
     let live = true
     setSetup(null)
     setupFail('')
@@ -478,33 +509,16 @@ function App() {
       live = false
     }
   }, [auth])
-  const [proposal, setProposal] = useState(null)
-  function inspectProposal(draft) {
-    setProposal(draft)
-    navigate('resources/routes/advanced')
-  }
-  useEffect(() => {
-    if (page !== 'resources' || category !== 'routes' || tab !== 'advanced')
-      setProposal(null)
-  }, [page, category, tab])
-  const [subnet, setSubnet] = useState('')
-  function choose(key) {
-    location.hash = '/resources/' + key
-  }
+  const [subnet, setSubnet] = useState(focusDevice ? 'infrastructure' : '')
   const [data, setData] = useState({}),
     [errors, setErrors] = useState({}),
     [loading, load] = useState(false),
     [version, reload] = useState(0)
-  const [dialog, open] = useState(undefined)
-  const realInventory = !demo && ['docker', 'network'].includes(page)
-  const resources = page === 'resources',
-    kind = resources ? category : page
-  const advanced = demo && kind === 'routes' && tab === 'advanced'
+  const inventoryPage = ['docker', 'network'].includes(page)
   function logout() {
     setSetup(null)
-    if (!demo) endSession().catch(() => {})
+    endSession().catch(() => {})
     authorize(false)
-    open(undefined)
     setData({})
     setErrors({})
   }
@@ -517,30 +531,18 @@ function App() {
     localStorage.setItem('pilot.theme', dark ? 'dark' : 'light')
   }, [dark])
   useEffect(() => {
-    if (
-      (!demo && !realInventory) ||
-      !auth ||
-      overviewPage ||
-      ['monitor', 'logs', 'updates', 'deployment'].includes(page)
-    )
-      return
+    if (!inventoryPage || !auth) return
     let active = true
     load(true)
-    const keys = realInventory
-      ? page === 'network'
+    const keys =
+      page === 'network'
         ? ['network', 'interfaces', 'docker', 'services']
         : hostId
           ? ['network', 'docker', 'services']
           : ['docker', 'services']
-      : resources
-        ? [...Object.keys(categories), ...(demo ? ['docker'] : [])]
-        : page === 'network' && !hostId
-          ? ['network', 'docker', 'services', 'interfaces']
-          : hostId
-            ? ['network', 'docker', 'services']
-            : page === 'docker'
-              ? ['docker', 'services']
-              : [page]
+    if (page === 'network' && !hostId && (!tab || tab === 'map'))
+      keys.push('gateway', 'topology')
+    if (page === 'docker' && tab === 'shared') keys.push('interfaces')
     Promise.allSettled(keys.map(list)).then((results) => {
       if (!active) return
       const next = {},
@@ -549,7 +551,6 @@ function App() {
         if (v.status === 'fulfilled') next[keys[i]] = v.value
         else fail[keys[i]] = v.reason.message
       })
-      if (next.certs) next.certs = certificates(next.certs, next.routes || [])
       setData(next)
       setErrors(fail)
       load(false)
@@ -557,42 +558,40 @@ function App() {
     return () => {
       active = false
     }
-  }, [page, hostId, version, auth, overviewPage])
+  }, [page, tab, hostId, version, auth])
   useEffect(() => {
-    if (!realInventory || !auth) return
+    if (!inventoryPage || !auth) return
     const timer = setInterval(() => {
       if (!document.hidden) reload((v) => v + 1)
     }, 15000)
     return () => clearInterval(timer)
-  }, [realInventory, auth])
+  }, [inventoryPage, auth])
   function refresh() {
     reload((v) => v + 1)
   }
-  const configuring = !demo && (setup?.initial || (auth && setup?.step < 7))
+  const configuring = setup?.initial || (auth && setup?.step < 7)
   return (
     <>
       <Header
-        auth={auth && !configuring && (demo || !!setup)}
+        auth={auth && !configuring && !!setup}
         page={page}
         category={category}
-        tab={tab}
         dark={dark}
-        toggleTheme={() => theme(!dark)}
+        toggleTheme={toggleTheme}
         logout={logout}
-        inspect={inspectProposal}
       />
-      {!demo && !setup ? (
+      {!setup ? (
         <main className="wrap">
           {setupError ? (
             <>
               <Alert tone="danger">{setupError}</Alert>
-              <Button onClick={() => location.reload()}>Riprova</Button>
+              <Button onClick={() => location.reload()}>{tr('Retry')}</Button>
             </>
           ) : (
-            'Caricamento…'
+            tr('Loading…')
           )}
         </main>
-      ) : configuring || (!demo && auth && page === 'settings') ? (
+      ) : configuring || (auth && page === 'settings') ? (
         <Setup
           state={setup}
           update={setSetup}
@@ -604,47 +603,44 @@ function App() {
         />
       ) : !auth ? (
         <Login
-          mfa={setup?.mfa}
           onLogin={() => {
             setSetup(null)
             authorize(true)
           }}
         />
-      ) : !demo && page === 'deployment' ? (
+      ) : page === 'deployment' ? (
         <ServerDeployment tab={tab} {...deploymentPath} />
-      ) : !demo && page === 'reconcile' ? (
+      ) : page === 'pve' ? (
+        <PVE />
+      ) : page === 'reconcile' ? (
         <Reconciliation />
-      ) : !demo && page === 'operations' ? (
+      ) : page === 'operations' ? (
         <Operations key={planId || tab} initialHost={tab} planId={planId} />
-      ) : !demo &&
-        ['dashboard', 'services', 'resources', 'providers'].includes(page) ? (
+      ) : ['dashboard', 'services', 'resources'].includes(page) ? (
         <Catalog
-          agentAddress={setup?.settings?.address}
-          key={[page, category, serviceId, resourceQuery].join('/')}
+          proxyIP={setup?.settings?.PILOT_PROXY_IP}
+          key={[page, resourceGroup(category), serviceId, resourceQuery].join(
+            '/',
+          )}
           page={page}
           kind={category}
           id={serviceId}
           query={resourceQuery}
           Inventory={Inventory}
         />
-      ) : !demo &&
-        !realInventory &&
-        !['logs', 'updates', 'monitor'].includes(page) ? (
+      ) : !inventoryPage && !['logs', 'updates', 'monitor'].includes(page) ? (
         <ServerHome address={setup?.settings?.address} />
       ) : (
         <main className="wrap">
-          {page === 'deployment' ? (
-            <Deployment tab={tab} {...deploymentPath} />
-          ) : page === 'updates' || page === 'logs' ? (
+          {page === 'updates' || page === 'logs' ? (
             <Fleet key={page + logKey} page={page} logKey={logKey} />
           ) : page === 'monitor' ? (
-            <Monitoring />
-          ) : overviewPage ? (
-            <Overview key={page + serviceId} page={page} id={serviceId} />
+            <Monitoring key={tab} section={tab} />
           ) : hostId ? (
             <HostPage
               key={page + hostId}
               source={page}
+              filesView={filesView}
               consoleView={consoleView}
               id={hostId}
               data={data}
@@ -656,126 +652,100 @@ function App() {
             />
           ) : (
             <>
-              <div
-                className="heading"
-                style={container ? { display: 'none' } : undefined}
-              >
-                <div>
-                  <h1>{pages[page]}</h1>
-                  <p>
-                    {resources
-                      ? demo
-                        ? 'Gestisci DNS, proxy, stream e certificati TLS.'
-                        : 'Gestisci i record DNS, i record proxy e i certificati TLS.'
-                      : page === 'docker'
-                        ? demo
-                          ? 'Seleziona un host per gestire container e stack Compose.'
-                          : 'Prepara e conferma operazioni su container e stack Compose.'
+              {!container && (
+                <div className="heading">
+                  <div>
+                    <h1>{pages[page]}</h1>
+                    <p>
+                      {page === 'docker'
+                        ? tab === 'shared'
+                          ? tr(
+                              'Check the ports and containers that share the network of another container.',
+                            )
+                          : tab === 'volumes'
+                            ? tr(
+                                'Explore Docker volumes and container-mounted routes.',
+                              )
+                            : tr(
+                                'Prepare and confirm operations on container and stack Compose.',
+                              )
                         : page === 'network'
-                          ? tab === 'shared'
-                            ? 'Gestisci le porte e le dipendenze dei container che condividono la rete.'
-                            : demo
-                              ? 'Scegli una rete e seleziona un host per vedere collegamenti e servizi.'
-                              : 'Seleziona una rete per consultare interfacce e traffico degli host.'
-                          : 'Servizi esposti tramite Pilot.'}
-                  </p>
-                </div>
-                <div className="actions">
-                  <Button
-                    variant="secondary"
-                    disabled={loading}
-                    onClick={refresh}
-                  >
-                    <RefreshCw className={loading ? 'spin' : ''} />
-                    Aggiorna
-                  </Button>
-                  {resources && !advanced && (
-                    <Button onClick={() => open(null)}>
-                      <Plus />
-                      {kind === 'certs' ? 'Nuovo proxy TLS' : 'Nuovo record'}
-                    </Button>
-                  )}
-                </div>
-              </div>
-              {page === 'docker' && !container && (
-                <a href="#/network/shared" className="host-link audit-link">
-                  <Network />
-                  Reti condivise
-                </a>
-              )}
-              {resources && (
-                <a className="host-link audit-link" href="#/reconcile">
-                  <GitCompareArrows />
-                  Verifica differenze
-                </a>
-              )}
-              {resources && (
-                <div className="cards">
-                  {Object.entries(categories).map(([key, title]) => {
-                    const Icon = icons[key]
-                    return (
-                      <button
-                        key={key}
-                        className={'panel ' + key}
-                        aria-pressed={kind === key}
-                        onClick={() => choose(key)}
+                          ? tab === 'ports'
+                            ? tr(
+                                'Check available ports and listening services on each host.',
+                              )
+                            : tab === 'router'
+                              ? tr(
+                                  'Mobile connection, local network and router devices.',
+                                )
+                              : tr(
+                                  'Select a network to browse host interfaces and traffic.',
+                                )
+                          : tr('Services exposed by Pilot.')}
+                    </p>
+                  </div>
+                  <div className="actions">
+                    {!(page === 'network' && tab === 'router') && (
+                      <Button
+                        variant="secondary"
+                        disabled={loading}
+                        onClick={refresh}
                       >
-                        <Artwork kind={key} />
-                        <span>
-                          <Icon />
-                          {demo && key === 'routes' ? 'Proxy e stream' : title}
-                        </span>
-                        <strong>{data[key]?.length ?? '–'}</strong>
-                      </button>
-                    )
-                  })}
+                        <RefreshCw className={loading ? 'spin' : ''} />
+                        {tr('Refresh')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
-              {demo && kind === 'routes' && (
+              {page === 'docker' && !container && !stacks && (
                 <Tabs
                   items={{
-                    routes: 'Record proxy',
-                    'routes/advanced': 'Regole avanzate e stream',
+                    docker: 'Container',
+                    shared: tr('Network dependencies'),
+                    volumes: tr('Volumes'),
                   }}
-                  value={advanced ? 'routes/advanced' : 'routes'}
-                  select={choose}
+                  value={tab || 'docker'}
+                  select={(k) => navigate(k === 'docker' ? k : 'docker/' + k)}
                 />
               )}
-              {kind === 'certs' && errors.routes && (
-                <Alert tone="warning">
-                  Proxy non disponibili. La classificazione dei certificati
-                  statici potrebbe essere incompleta.
-                </Alert>
-              )}
-              {advanced ? (
+              {page === 'docker' && ['shared', 'volumes'].includes(tab) ? (
                 errors.docker ? (
                   <Alert tone="danger">{errors.docker}</Alert>
-                ) : data.docker ? (
-                  <ProxyRules
-                    key={proposal?.id}
-                    hosts={data.docker}
-                    draft={proposal}
-                  />
+                ) : !data.docker ? (
+                  <p>{tr('Loading…')}</p>
+                ) : tab === 'volumes' ? (
+                  <Volumes hosts={data.docker} version={version} />
                 ) : (
-                  <p>Caricamento…</p>
+                  <ServerNetworks
+                    hosts={data.docker}
+                    samples={data.interfaces}
+                  />
                 )
               ) : page === 'network' &&
-                (data.network || data.docker || data.interfaces) ? (
+                (tab === 'router' ||
+                  data.gateway?.router ||
+                  data.topology ||
+                  data.network ||
+                  data.docker ||
+                  data.interfaces) ? (
                 <NetworkPage
                   tab={tab}
-                  key={page}
-                  initialHost={selectedHost.network}
+                  key={focusDevice || page}
+                  initialHost={focusDevice || selectedHost.network}
+                  portHost={portHost}
                   subnet={subnet}
                   setSubnet={setSubnet}
                   data={data}
                   errors={errors}
                 />
-              ) : errors[kind] ? (
-                <Alert tone="danger" title="Impossibile caricare le risorse">
-                  {errors[kind]}
+              ) : errors[page] ? (
+                <Alert tone="danger" title={tr('Could not load resources')}>
+                  {errors[page]}
                 </Alert>
               ) : page === 'docker' && data.docker ? (
                 <Docker
+                  proxyIP={setup?.settings?.PILOT_PROXY_IP}
                   initialHost={selectedHost.docker}
                   stacks={stacks}
                   detail={container}
@@ -786,28 +756,8 @@ function App() {
                   Inventory={Inventory}
                   open={(s) => navigate('services/' + s.id)}
                 />
-              ) : data[kind] ? (
-                <Inventory
-                  key={kind + resourceQuery}
-                  initialQuery={resourceQuery}
-                  kind={kind}
-                  rows={data[kind]}
-                  open={
-                    kind === 'services'
-                      ? (s) => navigate('services/' + s.id)
-                      : open
-                  }
-                />
               ) : (
-                <p>Caricamento…</p>
-              )}
-              {dialog !== undefined && (
-                <ResourceDialog
-                  kind={!dialog && kind === 'certs' ? 'routes' : kind}
-                  row={dialog}
-                  close={() => open(undefined)}
-                  refresh={refresh}
-                />
+                <p>{tr('Loading…')}</p>
               )}
             </>
           )}
