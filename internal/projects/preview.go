@@ -6,14 +6,19 @@ import (
 	"io"
 	"maps"
 	"strconv"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// Policy is supplied by Pilot, independently of the repository.
+// Policy records the imported snapshot. Deployment grants are scoped separately.
 type Policy struct {
-	HealthPath                                          string `json:"health_path,omitempty"`
-	Environment                                         string `json:"environment,omitempty"`
+	Volumes                                             map[string]map[string]any `json:"volumes,omitempty"`
+	Services                                            map[string]ServiceSpec    `json:"services,omitempty"`
+	Imported                                            bool                      `json:"imported,omitempty"`
+	RegistryPrivate                                     bool                      `json:"registry_private,omitempty"`
+	HealthPath                                          string                    `json:"health_path,omitempty"`
+	Environment                                         string                    `json:"environment,omitempty"`
 	Name, Host, Stack, Workflow, Branch, Image, Service string
 	Secrets                                             map[string]string
 	Domain, Provider                                    string
@@ -31,13 +36,17 @@ func (p Policy) Directory() string {
 	if p.Environment == "" {
 		return ".pilot/"
 	}
+	if p.Imported {
+		return ".pilot/" + p.Environment + "/"
+	}
 	return ".pilot/targets/" + p.Environment + "/"
 }
 
 type manifest struct {
-	Version int
-	Name    string
-	Deploy  struct {
+	PrivateRegistry bool `yaml:"private_registry"`
+	Version         int
+	Name            string
+	Deploy          struct {
 		Host, Stack, Compose string
 		Irreversible         bool
 		Healthcheck          *struct {
@@ -54,12 +63,25 @@ type manifest struct {
 	Resources struct{ Proxy, Monitoring string }
 }
 
+type ServiceSpec struct {
+	Volumes     []any `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+	Image       string
+	Environment map[string]string `yaml:"environment,omitempty"`
+	Ports       []string          `yaml:"ports,omitempty"`
+}
 type compose struct {
-	Services map[string]struct {
-		Image       string
-		Environment map[string]string
-		Ports       []string
+	Services map[string]ServiceSpec
+	Volumes  map[string]map[string]any `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+}
+
+func (s ServiceSpec) Binding() (int, int) {
+	if len(s.Ports) != 1 {
+		return 0, 0
 	}
+	a, b, _ := strings.Cut(s.Ports[0], ":")
+	pub, _ := strconv.Atoi(a)
+	port, _ := strconv.Atoi(b)
+	return pub, port
 }
 
 // Reject aliases, merge keys, custom tags and additional documents before
@@ -97,6 +119,9 @@ func (p Policy) Check(config, stack []byte) string {
 	if !decode(config, &m) || m.Version != 1 || m.Name != p.Name || m.Deploy.Compose != "compose.yml" {
 		return "Il manifest non rispetta lo schema v1 del progetto."
 	}
+	if p.Imported && m.PrivateRegistry != p.RegistryPrivate {
+		return "Opzioni di deploy non autorizzate."
+	}
 	if m.Deploy.Host != p.Host || m.Deploy.Stack != p.Stack {
 		return "Host o stack fuori dai permessi del progetto."
 	}
@@ -120,11 +145,17 @@ func (p Policy) Check(config, stack []byte) string {
 		return "Controllo di salute non autorizzato."
 	}
 	var c compose
-	if !decode(stack, &c) || len(c.Services) != 1 {
+	if p.Imported {
+		if !decodeCompose(stack, &c) || !p.matchesCompose(c) {
+			return "Servizi Compose diversi da quelli importati."
+		}
+		return ""
+	}
+	if !decodeCompose(stack, &c) || len(c.Services) != 1 || len(c.Volumes) > 0 {
 		return "Compose contiene servizi o opzioni non autorizzati."
 	}
 	s, ok := c.Services[p.Service]
-	if !ok || s.Image != p.Image {
+	if !ok || len(s.Volumes) > 0 || s.Image != p.Image {
 		return "Il servizio o l’immagine non sono autorizzati."
 	}
 	if len(s.Environment) != len(p.Secrets) {
@@ -185,7 +216,24 @@ func (p Policy) ResolvedCompose(digest string) string {
 	}
 	return p.compose(p.Image + "@" + digest)
 }
+func (p Policy) StackCompose(digests map[string]string) string {
+	services := maps.Clone(p.Services)
+	for name, s := range services {
+		if digests != nil {
+			if !digestPattern.MatchString(digests[name]) {
+				return ""
+			}
+			s.Image += "@" + digests[name]
+		}
+		services[name] = s
+	}
+	data, _ := yaml.Marshal(compose{Services: services, Volumes: p.Volumes})
+	return string(data)
+}
 func (p Policy) compose(image string) string {
+	if p.Imported {
+		return p.StackCompose(nil)
+	}
 	env := map[string]string{}
 	for name := range p.Secrets {
 		env[name] = "${" + name + "}"
@@ -216,6 +264,9 @@ func (p Policy) Files() map[string]string {
 	type object = map[string]any
 	deploy := object{"host": p.Host, "stack": p.Stack, "compose": "compose.yml", "triggers": []object{{"event": "build.success", "branch": p.Branch, "workflow": p.Workflow}}}
 	root := object{"version": 1, "name": p.Name, "deploy": deploy}
+	if p.RegistryPrivate {
+		root["private_registry"] = true
+	}
 	if len(p.Secrets) > 0 {
 		root["secrets"] = p.Secrets
 	}

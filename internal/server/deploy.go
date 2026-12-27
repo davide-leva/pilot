@@ -14,6 +14,7 @@ import (
 )
 
 type releasePlan struct {
+	Digests map[string]string `json:"digests,omitempty"`
 	injectionPlan
 	Irreversible bool           `json:"irreversible"`
 	Resources    []resourceStep `json:"resources"`
@@ -24,7 +25,7 @@ type releasePlan struct {
 	Scope        string         `json:"scope"`
 }
 
-var stalePlan = errors.New("Il piano è scaduto o le dipendenze sono cambiate. Verifica di nuovo la release.")
+var stalePlan = errors.New("The plan expired or dependencies changed. Verify the release again.")
 
 func (a executor) review(ctx context.Context, c projects.Connector, i injectionPlan) (releasePlan, error) {
 	p := releasePlan{injectionPlan: i, Scope: scopeOf(c), Target: c.Image + "@" + i.Digest}
@@ -41,8 +42,23 @@ func (a executor) review(ctx context.Context, c projects.Connector, i injectionP
 	}
 	p.Before = view["observed_image"].(string)
 	policy, _ := json.Marshal(c.Policy)
-	err = a.db.QueryRowContext(ctx, `SELECT h.id,a.id,b.irreversible FROM hosts h JOIN agents a ON a.host_id=h.id CROSS JOIN project_builds b WHERE h.hostname=$1 AND 'compose.deploy.v1'=ANY(a.capabilities)
- AND b.project=$2 AND origin=$3 AND repo_id=$4 AND run_id=$5 AND attempt=$6 AND sha=$7 AND digest=$8 AND policy=$9::jsonb AND b.status='verified'`, c.Host, c.Name, c.Origin, c.Repository.ID, i.Run, i.Attempt, i.SHA, i.Digest, policy).Scan(&p.HostID, &p.Agent, &p.Irreversible)
+	var pins []byte
+	capability := c.DeployCapability()
+	err = a.db.QueryRowContext(ctx, `SELECT h.id,a.id,b.irreversible,b.digests FROM hosts h JOIN agents a ON a.host_id=h.id CROSS JOIN project_builds b WHERE h.hostname=$1 AND $10=ANY(a.capabilities)
+ AND b.project=$2 AND origin=$3 AND repo_id=$4 AND run_id=$5 AND attempt=$6 AND sha=$7 AND digest=$8 AND policy=$9::jsonb AND b.status='verified'`, c.Host, c.Name, c.Origin, c.Repository.ID, i.Run, i.Attempt, i.SHA, i.Digest, policy, capability).Scan(&p.HostID, &p.Agent, &p.Irreversible, &pins)
+	if c.Imported {
+		if json.Unmarshal(pins, &p.Digests) != nil || p.Digests[c.Service] != i.Digest || c.StackCompose(p.Digests) == "" {
+			return p, stalePlan
+		}
+		if len(c.Services) > 1 {
+			targets := map[string]string{}
+			for name, s := range c.Services {
+				targets[name] = s.Image + "@" + p.Digests[name]
+			}
+			raw, _ := json.Marshal(targets)
+			p.Target = string(raw)
+		}
+	}
 	if err != nil {
 		return p, stalePlan
 	}
@@ -83,32 +99,36 @@ func (a executor) deployPlan(engine *operations.Engine) http.HandlerFunc {
 			json.NewEncoder(w).Encode(map[string]any{"id": id, "plan": p})
 			return
 		}
-		tx, err := a.db.BeginTx(ctx, nil)
-		if err != nil {
-			unavailable(w)
-			return
-		}
-		defer tx.Rollback()
-		var raw []byte
-		if !reviewAllowed(ctx, tx, input.ID) {
-			fail(w, 403, "Delega revocata")
-			return
-		}
-		var saved releasePlan
-		err = tx.QueryRowContext(ctx, `SELECT plan FROM deployments WHERE id=$1 AND project=$2 AND owner_id=$3 AND state='planned' AND created_at>now()-interval '5 minutes' FOR UPDATE`, input.ID, c.Name, user).Scan(&raw)
-		if err != nil || json.Unmarshal(raw, &saved) != nil {
-			fail(w, 409, stalePlan.Error())
-			return
-		}
-		fresh, err := a.review(ctx, c, saved.injectionPlan)
-		if err != nil || !reflect.DeepEqual(fresh, saved) {
-			fail(w, 409, stalePlan.Error())
-			return
-		}
-		if err = engine.QueueDeployment(ctx, tx, input.ID); err != nil || tx.Commit() != nil {
-			fail(w, 409, "Destinazione occupata o coda non disponibile.")
+		status, message := a.queueRelease(ctx, engine, c, user.(int64), input.ID)
+		if status != 200 {
+			fail(w, status, message)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]string{"state": "queued"})
 	}
+}
+
+func (a executor) queueRelease(ctx context.Context, engine *operations.Engine, c projects.Connector, user int64, id string) (int, string) {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 503, "Database non disponibile"
+	}
+	defer tx.Rollback()
+	var raw []byte
+	if !reviewAllowed(ctx, tx, id) {
+		return 403, "Delega revocata"
+	}
+	var saved releasePlan
+	err = tx.QueryRowContext(ctx, `SELECT plan FROM deployments WHERE id=$1 AND project=$2 AND owner_id=$3 AND state='planned' AND created_at>now()-interval '5 minutes' FOR UPDATE`, id, c.Name, user).Scan(&raw)
+	if err != nil || json.Unmarshal(raw, &saved) != nil {
+		return 409, stalePlan.Error()
+	}
+	fresh, err := a.review(ctx, c, saved.injectionPlan)
+	if err != nil || !reflect.DeepEqual(fresh, saved) {
+		return 409, stalePlan.Error()
+	}
+	if err = engine.QueueDeployment(ctx, tx, id); err != nil || tx.Commit() != nil {
+		return 409, "Destinazione occupata o coda non disponibile."
+	}
+	return 200, ""
 }

@@ -23,6 +23,8 @@ type executor struct {
 func ConfigureDeployments(db *sql.DB, e *operations.Engine, h *agents.Hub, v *secrets.Vault) {
 	x := executor{api{db: db}, h, v}
 	e.Deploy = x.execute
+	h.BeforeDocker = x.startMaintenance
+	go x.maintenanceWorker(context.Background())
 	go x.checkServices(context.Background())
 	go x.automatic(context.Background(), e)
 }
@@ -30,7 +32,39 @@ func (x executor) apply(ctx context.Context, id string, c projects.Connector, p 
 	return x.withReleaseEnvironment(ctx, x.vault, c, p.injectionPlan, func(env [][]byte) error {
 		ctx, cancel := context.WithTimeout(ctx, 100*time.Second)
 		defer cancel()
-		return x.hub.Deploy(ctx, p.Agent, &pb.DeployCommand{Id: id, Stack: c.Stack, Service: c.Service, Image: p.Target, Port: int32(c.Port), Publish: int32(c.Publish), Environment: env, Expires: time.Now().Add(90 * time.Second).Unix()})
+		end, err := x.deployMaintenance(ctx, id, c, p.HostID)
+		if err != nil {
+			return err
+		}
+		defer end()
+		cmd := &pb.DeployCommand{Id: id, Stack: c.Stack, Service: c.Service, Image: p.Target, Port: int32(c.Port), Publish: int32(c.Publish), Environment: env, Expires: time.Now().Add(90 * time.Second).Unix()}
+		if c.Imported {
+			if c.StackCompose(p.Digests) == "" || p.Digests == nil {
+				return stalePlan
+			}
+			cmd.Service, cmd.Image = "", ""
+			if len(c.Volumes) > 0 {
+				cmd.VolumesJson, err = json.Marshal(c.Volumes)
+				if err != nil {
+					return stalePlan
+				}
+			}
+			for name, s := range c.Services {
+				pub, port := s.Binding()
+				item := &pb.DeployService{Name: name, Image: s.Image + "@" + p.Digests[name], Port: int32(port), Publish: int32(pub)}
+				if len(s.Volumes) > 0 {
+					item.VolumesJson, err = json.Marshal(s.Volumes)
+					if err != nil {
+						return stalePlan
+					}
+				}
+				for key := range s.Environment {
+					item.Variables = append(item.Variables, key)
+				}
+				cmd.Services = append(cmd.Services, item)
+			}
+		}
+		return x.hub.Deploy(ctx, p.Agent, cmd)
 	})
 }
 func (x executor) progress(ctx context.Context, id, message string) error {
@@ -41,9 +75,9 @@ func (x executor) execute(ctx context.Context, id string) error {
 	var name string
 	var automatic bool
 	var data []byte
-	err := x.db.QueryRowContext(ctx, `UPDATE deployments SET state='running',message='Verifica della destinazione' WHERE id=$1 AND state='queued' RETURNING project,plan,owner_id IS NULL`, id).Scan(&name, &data, &automatic)
+	err := x.db.QueryRowContext(ctx, `UPDATE deployments SET state='running',message='Checking the target' WHERE id=$1 AND state='queued' RETURNING project,plan,owner_id IS NULL`, id).Scan(&name, &data, &automatic)
 	if errors.Is(err, sql.ErrNoRows) {
-		_, err = x.db.ExecContext(ctx, "UPDATE deployments SET state='manual',finished_at=now(),message='Esecuzione interrotta. Verifica lo stack prima di riprovare.' WHERE id=$1 AND state='running'", id)
+		_, err = x.db.ExecContext(ctx, "UPDATE deployments SET state='manual',finished_at=now(),message='Execution interrupted. Check the stack before retrying.' WHERE id=$1 AND state='running'", id)
 		return err
 	}
 	if err != nil {
@@ -62,18 +96,18 @@ func (x executor) execute(ctx context.Context, id string) error {
 			}
 		}
 		if fresh, err := x.review(ctx, c, p.injectionPlan); err == nil && reflect.DeepEqual(fresh, p) {
-			state, message = "manual", "Compose non confermato. Controlla lo stato dello stack sull’host."
-			if err := x.progress(ctx, id, "Invio del Compose e delle variabili autorizzate all’agent."); err != nil {
+			state, message = "manual", "Compose unconfirmed. Check the stack on the host."
+			if err := x.progress(ctx, id, "Sending Compose and authorized variables to the agent."); err != nil {
 				return err
 			}
 			if x.apply(ctx, id, c, p) == nil {
-				if err := x.progress(ctx, id, "Compose avviato. Verifica delle risorse e della salute del servizio."); err != nil {
+				if err := x.progress(ctx, id, "Compose started. Checking resources and service health."); err != nil {
 					return err
 				}
 				if resources, ok := x.reconcileRelease(ctx, c, p); ok {
-					state, message = "healthy", "Compose ha confermato l’avvio del servizio."
+					state, message = "healthy", "Compose confirmed service startup."
 					if c.Healthcheck {
-						message = "Servizio raggiungibile via HTTPS. Verifica di salute superata."
+						message = "Service reachable over HTTPS. Health check passed."
 					}
 				} else {
 					state, message = x.recoverRelease(ctx, id, c, p, resources)
@@ -87,13 +121,13 @@ func (x executor) execute(ctx context.Context, id string) error {
 func rollbackReason(c projects.Connector, p releasePlan, previous *releasePlan) string {
 	switch {
 	case p.Irreversible:
-		return "La release dichiara una migrazione irreversibile. Serve un intervento manuale."
+		return "The release declares an irreversible migration. Manual intervention required."
 	case !c.Rollback:
-		return "Il ripristino automatico è disabilitato."
+		return "Automatic rollback is disabled."
 	case previous == nil:
-		return "Non ci sono release sane da ripristinare."
+		return "No healthy release to restore."
 	case previous.Agent != p.Agent || previous.HostID != p.HostID || previous.Target != p.Before || previous.Scope != p.Scope:
-		return "La destinazione è cambiata rispetto all’ultima release sana."
+		return "The target has changed since the last healthy release."
 	}
 	return ""
 }
@@ -107,31 +141,31 @@ func (x executor) recoverRelease(ctx context.Context, id string, c projects.Conn
 		}
 	}
 	if reason := rollbackReason(c, p, old); reason != "" {
-		return "manual", "Verifica fallita. " + reason
+		return "manual", "Verification failed. " + reason
 	}
 	// Keep the original secret versions. A rotation must not silently change a
 	// known-good release. Recheck the current authorization in apply.
-	if x.progress(ctx, id, "Verifica fallita. Ripristino della release sana e nuovo controllo.") != nil {
-		return "manual", "Storico non disponibile. Controlla la destinazione."
+	if x.progress(ctx, id, "Verification failed. Restoring the healthy release and checking again.") != nil {
+		return "manual", "History unavailable. Check the target."
 	}
 	old.Revision = p.Revision
 	view, err := x.projectView(ctx, c)
 	if err != nil || view["observed_image"] != p.Target || x.apply(ctx, id+"-restore", c, *old) != nil {
-		return "manual", "Verifica fallita. Non è stato possibile confermare il ripristino di Compose."
+		return "manual", "Verification failed. Compose rollback could not be confirmed."
 	}
 	for j := len(r.applied) - 1; j >= 0; j-- {
 		i := r.applied[j]
 		if !r.adapters[i].Restore(ctx, r.changes[i]) {
-			return "manual", "Compose ripristinato. Controlla le risorse del provider."
+			return "manual", "Compose restored. Check provider resources."
 		}
 	}
 	if !r.healthy(ctx, c.Domain, c.ProbePath()) {
-		return "manual", "La release precedente non supera il controllo di salute."
+		return "manual", "The previous release failed the health check."
 	}
 	if _, err = x.db.ExecContext(ctx, "UPDATE deployments SET restored_id=$2 WHERE id=$1", id, oldID); err != nil {
-		return "manual", "Verifica lo storico del ripristino."
+		return "manual", "Check rollback history."
 	}
-	return "rolled_back", "Verifica fallita. Pilot ha ripristinato e verificato l’ultima release sana."
+	return "rolled_back", "Verification failed. Pilot restored and verified the last healthy release."
 }
 func (x executor) finish(ctx context.Context, id, name, state, message string) error {
 	tx, err := x.db.BeginTx(ctx, nil)

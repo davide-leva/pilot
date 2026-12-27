@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"google.golang.org/protobuf/proto"
+	"os"
 	"os/exec"
+	"path/filepath"
 	pb "pilot/api/proto"
 	"regexp"
 	"strings"
@@ -52,7 +54,7 @@ func (h *Hub) Deploy(ctx context.Context, agent string, c *pb.DeployCommand) err
 		return ctx.Err()
 	}
 }
-func (d *dispatch) exchange(agent string, result *pb.DeployResult) *pb.DeployCommand {
+func (d *dispatch) exchange(agent string, result *pb.DeployResult, volumes bool) *pb.DeployCommand {
 	d.Lock()
 	defer d.Unlock()
 	p := d.pending[agent]
@@ -68,16 +70,44 @@ func (d *dispatch) exchange(agent string, result *pb.DeployResult) *pb.DeployCom
 		}
 		return nil
 	}
+	// An agent can reconnect with an older binary between review and dispatch.
+	if !volumes && usesVolumes(p.command) {
+		p.sent = true
+		p.done <- false
+		return nil
+	}
 	p.sent = true
 	return proto.Clone(p.command).(*pb.DeployCommand)
+}
+
+func usesVolumes(c *pb.DeployCommand) bool {
+	if len(c.VolumesJson) > 0 {
+		return true
+	}
+	for _, s := range c.Services {
+		if len(s.GetVolumesJson()) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Compose interpolates even JSON strings. Treat paths and driver options as
+// literals, independently of the environment of the systemd service.
+func volumeJSON(raw []byte, start byte) (json.RawMessage, bool) {
+	if len(raw) == 0 || raw[0] != start || !json.Valid(raw) {
+		return nil, false
+	}
+	return bytes.ReplaceAll(raw, []byte("$"), []byte("$$")), true
 }
 
 var component = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,47}$")
 var pinnedImage = regexp.MustCompile("^[a-z0-9][a-z0-9.-]*(:[0-9]{1,5})?(/[a-z0-9][a-z0-9._-]*)+@sha256:[a-f0-9]{64}$")
 var envKey = regexp.MustCompile("^[A-Z_][A-Z0-9_]{0,127}$")
 
-func composeInput(c *pb.DeployCommand) []byte {
-	if !component.MatchString(c.Stack) || !component.MatchString(c.Service) || !pinnedImage.MatchString(c.Image) || c.Port < 0 || c.Port > 65535 || c.Publish < 0 || c.Publish > 65535 || c.Publish > 0 && c.Port == 0 {
+func composeInput(c *pb.DeployCommand) []byte { return renderCompose(c, false) }
+func renderCompose(c *pb.DeployCommand, template bool) []byte {
+	if !component.MatchString(c.Stack) || len(c.Services) > 32 {
 		return nil
 	}
 	env := map[string]string{}
@@ -86,16 +116,79 @@ func composeInput(c *pb.DeployCommand) []byte {
 		if !ok || !envKey.Match(k) || !utf8.Valid(v) || len(v) == 0 || bytes.IndexByte(v, 0) >= 0 || env[string(k)] != "" {
 			return nil
 		}
-		env[string(k)] = strings.ReplaceAll(string(v), "$", "$$")
+		if template {
+			env[string(k)] = "${" + string(k) + ":?secret richiesto}"
+		} else {
+			env[string(k)] = strings.ReplaceAll(string(v), "$", "$$")
+		}
 	}
-	service := map[string]any{"image": c.Image, "environment": env}
-	if c.Publish != 0 {
-		service["ports"] = []string{fmt.Sprintf("%d:%d", c.Publish, c.Port)}
+	items := c.Services
+	if len(items) == 0 {
+		item := &pb.DeployService{Name: c.Service, Image: c.Image, Port: c.Port, Publish: c.Publish}
+		for key := range env {
+			item.Variables = append(item.Variables, key)
+		}
+		items = []*pb.DeployService{item}
 	}
-	data, _ := json.Marshal(map[string]any{"services": map[string]any{c.Service: service}})
+	services := map[string]any{}
+	for _, s := range items {
+		if s == nil || !component.MatchString(s.Name) || services[s.Name] != nil || !pinnedImage.MatchString(s.Image) || s.Port < 0 || s.Port > 65535 || s.Publish < 0 || s.Publish > 65535 || s.Publish > 0 && s.Port == 0 {
+			return nil
+		}
+		vars := map[string]string{}
+		for _, key := range s.Variables {
+			if env[key] == "" {
+				return nil
+			}
+			vars[key] = env[key]
+		}
+		service := map[string]any{"image": s.Image, "environment": vars}
+		if s.Publish != 0 {
+			service["ports"] = []string{fmt.Sprintf("%d:%d", s.Publish, s.Port)}
+		}
+		if len(s.VolumesJson) > 0 {
+			mounts, ok := volumeJSON(s.VolumesJson, '[')
+			if !ok {
+				return nil
+			}
+			service["volumes"] = mounts
+		}
+		services[s.Name] = service
+	}
+	doc := map[string]any{"services": services}
+	if len(c.VolumesJson) > 0 {
+		defs, ok := volumeJSON(c.VolumesJson, '{')
+		if !ok {
+			return nil
+		}
+		doc["volumes"] = defs
+	}
+	data, _ := json.Marshal(doc)
 	return data
 }
-func compose(ctx context.Context, c *pb.DeployCommand) *pb.DeployResult {
+func ValidDeployRoot(root string) bool {
+	return filepath.IsAbs(root) && root != "/" && filepath.Clean(root) == root && !strings.ContainsAny(root, "\x00\n\r")
+}
+
+func stackDirectory(root, stack string) (string, error) {
+	if root == "" {
+		root = "/docker"
+	}
+	if !ValidDeployRoot(root) || !component.MatchString(stack) {
+		return "", errors.New("percorso non valido")
+	}
+	dir := filepath.Join(root, stack)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	actual, err := filepath.EvalSymlinks(dir)
+	if err != nil || actual != dir {
+		return "", errors.New("directory non valida")
+	}
+	return dir, nil
+}
+
+func compose(ctx context.Context, c *pb.DeployCommand, root string) *pb.DeployResult {
 	defer func() {
 		for _, entry := range c.Environment {
 			clear(entry)
@@ -115,9 +208,35 @@ func compose(ctx context.Context, c *pb.DeployCommand) *pb.DeployResult {
 	defer clear(data)
 	// Compose reads only our reconstructed document. Never inherit a project
 	// .env or inject application variables into the Docker CLI environment.
-	cmd := exec.CommandContext(ctx, "docker", "--host=unix:///var/run/docker.sock", "compose", "--env-file", "/dev/null", "-p", c.Stack, "-f", "-", "up", "--no-build", "--pull", "missing", "--wait", "--wait-timeout", "45", c.Service)
-	cmd.Dir = "/"
+	cmd := exec.CommandContext(ctx, "docker", "--host=unix:///var/run/docker.sock", "compose", "--env-file", "/dev/null", "-p", c.Stack, "-f", "-", "up", "--no-build", "--pull", "missing", "--wait", "--wait-timeout", "45")
+	dir, err := stackDirectory(root, c.Stack)
+	if err != nil {
+		return result
+	}
+	target := filepath.Join(dir, "compose.yml")
+	const header = "# Managed by Pilot\n"
+	if info, e := os.Lstat(target); e == nil {
+		if !info.Mode().IsRegular() || info.Size() > 1<<20 {
+			return result
+		}
+		current, e := os.ReadFile(target)
+		if e != nil || !bytes.HasPrefix(current, []byte(header)) {
+			return result
+		}
+	} else if !os.IsNotExist(e) {
+		return result
+	}
+	f, err := os.CreateTemp(dir, ".pilot-*")
+	if err != nil {
+		return result
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(append([]byte(header), renderCompose(c, true)...))
+	if e := f.Close(); err != nil || e != nil {
+		return result
+	}
+	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(data)
-	result.Success = cmd.Run() == nil
+	result.Success = cmd.Run() == nil && os.Rename(f.Name(), target) == nil
 	return result
 }

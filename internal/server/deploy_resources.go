@@ -39,7 +39,7 @@ func (x executor) adapter(ctx context.Context, kind string) (catalog.Adapter, st
 	}
 	token, err := x.vault.ProviderToken(ctx, user, kind, endpoint, revision, nil)
 	defer clear(token)
-	return catalog.Adapter{Endpoint: endpoint, Token: string(token)}, zone, revision, err
+	return panelAdapter(ctx, x.db, endpoint, string(token)), zone, revision, err
 }
 
 // Only reconcile resources explicitly assigned to this service in the
@@ -65,19 +65,30 @@ func (x executor) resources(ctx context.Context, c projects.Connector) (releaseR
 		if kind == "records" {
 			provider = "cloudflare"
 		}
+		a, zone, rev, err := x.adapter(ctx, provider)
+		if err != nil {
+			return r, resourceConflict
+		}
 		var raw []byte
 		var rule catalog.Binding
-		err := x.db.QueryRowContext(ctx, `SELECT jsonb_agg(desired) FROM resource_bindings WHERE provider=$1 AND kind=$2 AND service_id=$3`, provider, kind, r.service).Scan(&raw)
+		err = x.db.QueryRowContext(ctx, `SELECT jsonb_agg(desired) FROM resource_bindings WHERE provider=$1 AND kind=$2 AND service_id=$3`, provider, kind, r.service).Scan(&raw)
 		var desired []catalog.Resource
-		if err != nil || json.Unmarshal(raw, &desired) != nil || len(desired) != 1 {
+		linked := !catalog.Lab && kind == "certs" && err == nil && len(raw) == 0
+		if linked {
+			var route catalog.Resource
+			if x.db.QueryRowContext(ctx, "SELECT desired FROM resource_bindings WHERE provider='npm' AND kind='routes' AND service_id=$1 AND desired->>'domain'=$2", r.service, c.Domain).Scan(&raw) != nil || json.Unmarshal(raw, &route) != nil {
+				return r, resourceConflict
+			}
+			cert, e := a.AssignedCertificate(ctx, route)
+			if e != nil {
+				return r, resourceConflict
+			}
+			desired = []catalog.Resource{cert}
+		} else if err != nil || json.Unmarshal(raw, &desired) != nil || len(desired) != 1 {
 			return r, resourceConflict
 		}
 		rule = catalog.Binding{Kind: kind, Desired: desired[0], Service: c.Name, Upstream: r.upstream, TLS: true}
-		if kind == "records" && rule.Desired.Name != c.Domain || kind != "records" && rule.Desired.Domain != c.Domain {
-			return r, resourceConflict
-		}
-		a, zone, rev, err := x.adapter(ctx, provider)
-		if err != nil {
+		if kind == "records" && rule.Desired.Name != c.Domain || !linked && kind != "records" && rule.Desired.Domain != c.Domain {
 			return r, resourceConflict
 		}
 		change, err := a.Plan(ctx, zone, rule)
@@ -161,7 +172,7 @@ func (x executor) checkServices(ctx context.Context) {
 		var id int64
 		var domain, path string
 		var started time.Time
-		err := x.db.QueryRowContext(ctx, `UPDATE release_checks SET checked_at=now() WHERE service_id=(SELECT s.id FROM release_checks r JOIN services s ON s.id=r.service_id AND s.domain=r.domain AND s.upstream=r.upstream WHERE checked_at<=now()-interval '60 seconds' AND coalesce(s.maintenance_until,now())<=now() ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING service_id,domain,checked_at,health_path`).Scan(&id, &domain, &started, &path)
+		err := x.db.QueryRowContext(ctx, `UPDATE release_checks SET checked_at=now() WHERE service_id=(SELECT s.id FROM release_checks r JOIN services s ON s.id=r.service_id AND s.domain=r.domain AND s.upstream=r.upstream WHERE checked_at<=now()-interval '60 seconds' AND NOT EXISTS (SELECT FROM service_maintenance sm WHERE sm.id=s.id AND sm.active) ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING service_id,domain,checked_at,health_path`).Scan(&id, &domain, &started, &path)
 		if err != nil {
 			continue
 		}

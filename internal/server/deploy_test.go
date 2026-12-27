@@ -120,3 +120,71 @@ func TestDeploymentOrderingAndQueue(t *testing.T) {
 		t.Fatal("revocation", err, newer)
 	}
 }
+
+func TestAutomaticComposeChange(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t)
+	e, err := operations.New(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := executor{api: api{db: db}}
+	cfg := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: labRepo, RepoID: 21}
+	cfg.Imported = true
+	cfg.Environment = "prod"
+	cfg.Secrets = nil
+	cfg.Services = map[string]projects.ServiceSpec{"studio": {Image: cfg.Image}}
+	raw, _ := json.Marshal(cfg)
+	if _, err = db.Exec("INSERT INTO project_configs(name,config) VALUES('studio',$1)", raw); err != nil {
+		t.Fatal(err)
+	}
+	c, err := x.project(ctx, "studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent');
+ INSERT INTO agents(id,host_id,certificate_hash,last_seen,capabilities) VALUES('agent',1,'hash',now(),ARRAY['compose.deploy.v3']);
+ INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO project_settings(scope,project,allowed,automatic) VALUES($1,'studio',true,true)", scopeOf(c)); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Services["studio"] = projects.ServiceSpec{Image: c.Image, Volumes: []any{"./data:/data"}}
+	digest := "sha256:" + strings.Repeat("b", 64)
+	delivery := func(run int64, policy projects.Policy) {
+		t.Helper()
+		err := x.storeBuild(ctx, c, projects.Run{ID: run, Attempt: 1, SHA: strings.Repeat("a", 40)}, projects.Result{Status: "verified", Digest: digest, Digests: map[string]string{"studio": digest}, Candidate: &policy}, projectSettings{Revision: 1, Allowed: true, Automatic: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	delivery(5, cfg.Policy)
+	if err = x.schedule(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := x.project(ctx, c.Name)
+	if err != nil || len(updated.Services["studio"].Volumes) != 1 {
+		t.Fatal(updated, err)
+	}
+	grants, err := settings(ctx, db, updated)
+	if err != nil || !grants.Automatic || !grants.Allowed {
+		t.Fatal(grants, err)
+	}
+	// A second delivery started verification before the first activation.
+	delivery(6, cfg.Policy)
+	if err = x.schedule(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	if err = x.schedule(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	var state, msg string
+	if err = db.QueryRow("SELECT state,message FROM deployments WHERE project='studio' AND plan->>'run_id'='6'").Scan(&state, &msg); err != nil || state != "queued" {
+		t.Fatal(err, state, msg)
+	}
+	if err = x.schedule(ctx, e); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+}
