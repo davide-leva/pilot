@@ -1,5 +1,9 @@
+import { tr, language, languages, changeLanguage } from './i18n.js'
+import { routerChoices, routerName } from './router'
+import { PVEFields, usePVE } from './PVE'
+import { RouterForm, RouterIcon } from './RouterForm'
 import React, { useEffect, useState } from 'react'
-import { Alert, Button, Input, FormField } from '@avel/ui'
+import { Alert, Button, Input, FormField, OtpField } from '@avel/ui'
 import {
   Check,
   ChevronRight,
@@ -8,25 +12,40 @@ import {
   Cloud,
   Waypoints,
   GitBranch,
+  Save,
+  Server,
 } from 'lucide-react'
-import { readSetup, writeSetup, providerList, monitorSnapshot } from './api'
+import {
+  readSetup,
+  savePVE,
+  writeSetup,
+  providerList,
+  syncProvider,
+  configureProvider,
+  monitorSnapshot,
+  chatPermissionsKey,
+} from './api'
 import { Picker } from './Picker'
+import { Confirm } from './Overview'
 import { ServiceEditor } from './Catalog'
 import { AgentPanel, HostList } from './AgentPanel'
+import { Backup } from './Backup'
 import './setup.css'
 
 const steps = [
-  'Amministratore',
-  'Provider',
-  'Agent',
-  'Monitoraggio',
-  'Assistente',
-  'Riepilogo',
+  tr('Administrator'),
+  tr('Provider'),
+  tr('Agent'),
+  tr('Monitoring'),
+  tr('Assistant'),
+  tr('Summary'),
 ]
 const providers = {
   cloudflare: 'Cloudflare',
   npm: 'Nginx Proxy Manager',
   gitea: 'Gitea',
+  router: 'Router',
+  pve: 'Proxmox VE',
 }
 const channels = {
   Telegram: 'PILOT_TELEGRAM_CHAT_ID',
@@ -53,7 +72,126 @@ function Choice({ label, choices, value, select }) {
     </FormField>
   )
 }
+function FactorEnrollment({ data: key }) {
+  return (
+    <>
+      <p>
+        {tr(
+          'Scan the QR with the authentication app or enter the manual key (TOTP, 30 seconds).',
+        )}
+      </p>
+      <img
+        width="200"
+        height="200"
+        style={{ alignSelf: 'center' }}
+        alt={tr('QR code for the authentication app')}
+        src={'data:image/png;base64,' + key.qr}
+      />
+      <code data-seed>{key.seed}</code>
+      <OtpField label={tr('6-digit code')} />
+      <h2>{tr('Recovery codes')}</h2>
+      <p>
+        {tr(
+          'Store them in a safe place. Each replaces the app code for only one access.',
+        )}
+      </p>
+      <div className="setup-pair">
+        {key.recovery.map((c) => (
+          <code key={c}>{c}</code>
+        ))}
+      </div>
+      <label>
+        <input required type="checkbox" />{' '}
+        {tr('I have saved my recovery codes')}
+      </label>
+    </>
+  )
+}
+
+function Security({ state, update, run }) {
+  const [key, setKey] = useState(null)
+  const [changing, setChanging] = useState(false)
+  const enabled = state.mfa
+  const label = enabled ? tr('Disable OTP') : tr('Enable OTP')
+  function start() {
+    run(async () => {
+      if (!enabled) setKey(await writeSetup('mfa', { action: 'prepare' }))
+      setChanging(true)
+    })
+  }
+  function cancel() {
+    setKey(null)
+    setChanging(false)
+  }
+  function submit(e) {
+    e.preventDefault()
+    const data = values(e)
+    run(
+      async () => {
+        const result = await writeSetup('mfa', {
+          action: enabled ? 'disable' : 'enable',
+          password: data.password,
+          otp: data.otp,
+        })
+        cancel()
+        update(result)
+      },
+      enabled ? tr('OTP deactivated.') : tr('OTP activated.'),
+    )
+  }
+  return (
+    <>
+      <h2>{tr('Two-factor authentication')}</h2>
+      <p>
+        {enabled
+          ? tr(
+              'After you enter your password, Pilot asks for a code from your authenticator app or a recovery code.',
+            )
+          : tr(
+              'OTP deactivated. Username and password are sufficient to access.',
+            )}
+      </p>
+      {!changing ? (
+        <div className="setup-actions">
+          <Button type="button" onClick={start}>
+            {label}
+          </Button>
+        </div>
+      ) : (
+        <form onSubmit={submit}>
+          {enabled ? (
+            <OtpField label={tr('6-digit code')} allowRecovery />
+          ) : (
+            <FactorEnrollment data={key} />
+          )}
+          <Field
+            label={tr('Current password')}
+            name="password"
+            type="password"
+            autoComplete="current-password"
+          />
+          <p>
+            {tr('This change will sign you out of all other sessions.')}
+            {enabled && ' ' + tr('The recovery codes will stop working.')}
+          </p>
+          <div className="setup-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => run(cancel)}
+            >
+              {tr('Cancel')}
+            </Button>
+            <Button type="submit">{label}</Button>
+          </div>
+        </form>
+      )}
+    </>
+  )
+}
+
 function Admin({ run, onLogin }) {
+  const [enabled, setEnabled] = useState(true)
   const [key, setKey] = useState(null)
   const [code, setCode] = useState('')
   function submit(e) {
@@ -65,12 +203,14 @@ function Admin({ run, onLogin }) {
         return
       }
       if (data.password !== data.repeat)
-        throw Error('Le password non coincidono.')
+        throw Error(tr("Passwords don't match."))
       const { token } = await writeSetup('admin', {
         code: code.trim(),
         password: data.password,
         otp: data.otp,
+        skipOTP: !enabled,
       })
+      sessionStorage.removeItem(chatPermissionsKey)
       sessionStorage.setItem('pilot.session', token)
       onLogin()
     })
@@ -80,82 +220,67 @@ function Admin({ run, onLogin }) {
       {!key ? (
         <>
           <p>
-            Apri un terminale nella cartella di Pilot ed esegui il comando. Il
-            codice dura dieci minuti e si può usare una sola volta.
+            {tr(
+              "Open a terminal in Pilot's folder and run the command. The code lasts ten minutes and you can use it once.",
+            )}
           </p>
           <code>make setup-code</code>
           <Field
-            label="Codice di installazione"
+            label={tr('Installation code')}
             name="code"
             type="password"
             autoComplete="off"
             value={code}
             onValueChange={setCode}
           />
-          <Button type="submit">Verifica codice</Button>
+          <Button type="submit">{tr('Check code')}</Button>
         </>
       ) : (
         <>
           <p>
-            Crea la password di <strong>admin</strong>. Usa da 12 a 72 byte.
+            {tr('Create a password for')} <strong>admin</strong>
+            {tr('. Use 12 to 72 bytes.')}
           </p>
           <div className="setup-pair">
             <Field
-              label="Password"
+              label={tr('Password')}
               name="password"
               type="password"
               minLength={12}
               autoComplete="new-password"
             />
             <Field
-              label="Ripeti password"
+              label={tr('Repeat password')}
               name="repeat"
               type="password"
               autoComplete="new-password"
             />
           </div>
-          <h2>Autenticazione a due fattori</h2>
-          <p>
-            Scansiona il QR con l’app di autenticazione oppure inserisci la
-            chiave manuale (TOTP, 30 secondi).
-          </p>
-          <img
-            width="200"
-            height="200"
-            style={{ alignSelf: 'center' }}
-            alt="Codice QR per l’app di autenticazione"
-            src={'data:image/png;base64,' + key.qr}
-          />
-          <code data-seed>{key.seed}</code>
-          <Field
-            label="Codice a 6 cifre"
-            name="otp"
-            inputMode="numeric"
-            pattern="[0-9]{6}"
-            autoComplete="one-time-code"
-          />
-          <h2>Codici di recupero</h2>
-          <p>
-            Conservali in un luogo sicuro. Ciascuno sostituisce il codice
-            dell’app per un solo accesso.
-          </p>
-          <div className="setup-pair">
-            {key.recovery.map((c) => (
-              <code key={c}>{c}</code>
-            ))}
-          </div>
+          <h2>{tr('Two-factor authentication')}</h2>
           <label>
-            <input required type="checkbox" /> Ho salvato i codici di recupero
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+            />{' '}
+            {tr('Require a one-time code at sign-in (recommended)')}
           </label>
+          {enabled ? (
+            <FactorEnrollment data={key} />
+          ) : (
+            <p>
+              {tr('You can enable it later under Settings → Administrator.')}
+            </p>
+          )}
           <div className="setup-actions">
             <Button
               variant="secondary"
               type="button"
               onClick={() => setKey(null)}
             >
-              Indietro
+              {tr('Back')}
             </Button>
-            <Button type="submit">Crea amministratore</Button>
+            <Button type="submit">{tr('Create administrator')}</Button>
           </div>
         </>
       )}
@@ -164,11 +289,99 @@ function Admin({ run, onLogin }) {
 }
 
 const descriptions = {
-  cloudflare: 'Record DNS',
-  npm: 'Proxy, certificati e reindirizzamenti',
+  cloudflare: tr('DNS records'),
+  npm: tr('Proxy, certificates and redirects'),
   gitea: 'Repository Git',
+  router: routerChoices,
+  pve: tr('Nodes, VMs, LXC containers and storage'),
 }
+function PVEForm({ connection, run, editing }) {
+  const { sources, error, refresh } = connection
+  const [selected, select] = useState(null)
+  if (error)
+    return (
+      <Alert tone="warning">
+        {error}{' '}
+        <button type="button" className="host-link" onClick={refresh}>
+          {tr('Retry')}
+        </button>
+      </Alert>
+    )
+  if (!sources) return <p>{tr('Loading sources…')}</p>
+  const source = selected || {}
+  function submit(e) {
+    e.preventDefault()
+    const config = values(e)
+    run(
+      async () => {
+        await savePVE(source, config)
+        select(null)
+        await refresh()
+      },
+      source.id
+        ? tr('Proxmox VE access updated.')
+        : tr('Proxmox VE source connected.'),
+    )
+  }
+  return (
+    <div className="setup-pve">
+      {sources.map((item) => (
+        <div className="setup-row" key={item.id}>
+          <div>
+            <strong>{item.name}</strong>
+            <small>
+              {item.endpoint} · {item.stale ? tr('Stale data') : tr('Linked')}
+            </small>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => select(item)}
+          >
+            {tr('Update access')}
+          </Button>
+        </div>
+      ))}
+      {sources.length > 0 && !selected ? (
+        <div className="setup-actions">
+          <Button type="button" onClick={() => select({})}>
+            {tr('Add source')}
+          </Button>
+          {editing && (
+            <a className="host-link" href="#/pve">
+              {tr('Open inventory')}
+            </a>
+          )}
+        </div>
+      ) : (
+        <form key={source.id || 'new'} onSubmit={submit}>
+          <p>
+            {tr(
+              'Pilot checks the inventory and saves the token in Secret. You can use the same token to enable VM management in Proxmox VE.',
+            )}
+          </p>
+          <PVEFields source={source} />
+          <div className="setup-actions">
+            <Button type="submit">{tr('Verify and save')}</Button>
+            {sources.length > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => select(null)}
+              >
+                {tr('Cancel')}
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}
+
 function Providers(props) {
+  const pve = usePVE()
+  const stale = pve.error || pve.sources?.some((source) => source.stale)
   const [active, pick] = useState(() => {
     const target = location.hash.split('/')[2]
     return props.editing && Object.hasOwn(providers, target) ? target : null
@@ -176,19 +389,28 @@ function Providers(props) {
   return (
     <>
       <p>
-        Apri solo i provider che vuoi collegare. Puoi aggiungere gli altri in
-        seguito da Impostazioni.
+        {tr(
+          'Open only the providers you want to connect. You can add the others later by Settings.',
+        )}
       </p>
       {Object.entries(providers).map(([kind, title]) => {
         const item = props.items.find((p) => p.kind === kind)
         const connected =
-          kind === 'gitea'
-            ? props.config.PILOT_GITEA_URL
-            : item?.status === 'ready'
+          kind === 'pve'
+            ? pve.sources?.length && !stale
+            : kind === 'router'
+              ? props.state.router
+              : kind === 'gitea'
+                ? props.config.PILOT_GITEA_URL
+                : item?.status === 'ready'
         const expanded = active === kind
-        const Icon = { cloudflare: Cloud, npm: Waypoints, gitea: GitBranch }[
-          kind
-        ]
+        const Icon = {
+          cloudflare: Cloud,
+          npm: Waypoints,
+          gitea: GitBranch,
+          router: RouterIcon,
+          pve: Server,
+        }[kind]
         return (
           <section className="setup-provider" key={kind}>
             <button
@@ -197,21 +419,39 @@ function Providers(props) {
               type="button"
               onClick={() => pick(expanded ? null : kind)}
             >
-              <Icon />
+              {kind === 'router' ? <RouterIcon router={connected} /> : <Icon />}
               <span>
                 <strong>{title}</strong>
-                <small>{descriptions[kind]}</small>
+                <small>
+                  {kind === 'npm' && item?.secret_id
+                    ? tr('Proxy IP ·') +
+                      ' ' +
+                      (props.config.PILOT_PROXY_IP || tr('Setup required'))
+                    : kind === 'router' && connected
+                      ? routerName(connected)
+                      : descriptions[kind]}
+                </small>
               </span>
               <span className={connected ? 'setup-ok' : ''}>
                 {connected
-                  ? 'Collegato'
-                  : item?.secret_id
-                    ? 'Da verificare'
-                    : 'Collega'}
+                  ? tr('Linked')
+                  : item?.secret_id || (kind === 'pve' && stale)
+                    ? tr('Needs review')
+                    : tr('Connect')}
               </span>
               <ChevronRight />
             </button>
-            {expanded && (
+            {expanded && kind === 'router' && (
+              <RouterForm {...props} close={() => pick(null)} />
+            )}
+            {expanded && kind === 'pve' && (
+              <PVEForm
+                connection={pve}
+                run={props.run}
+                editing={props.editing}
+              />
+            )}
+            {expanded && kind !== 'router' && kind !== 'pve' && (
               <ProviderForm
                 {...props}
                 kind={kind}
@@ -222,6 +462,25 @@ function Providers(props) {
           </section>
         )
       })}
+    </>
+  )
+}
+function ProxyIP({ value }) {
+  return (
+    <>
+      <Field
+        name="proxyIP"
+        label={tr('Proxy IP')}
+        defaultValue={value || ''}
+        placeholder="192.168.1.10"
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <small>
+        {tr(
+          'Enter the IPv4 or IPv6 on which the proxy receives web traffic. Pilot will use this address for the DNS records of new services.',
+        )}
+      </small>
     </>
   )
 }
@@ -236,6 +495,7 @@ function ProviderForm({
   reload,
   close,
 }) {
+  const [disconnect, confirmDisconnect] = useState(false)
   const [npmURL, setNpmURL] = useState(item?.endpoint || '')
   function submit(e) {
     e.preventDefault()
@@ -255,89 +515,160 @@ function ProviderForm({
       close()
     }, '')
   }
+  const connectedNpm = kind === 'npm' && !!item?.secret_id
   return (
-    <form onSubmit={submit}>
-      {kind === 'cloudflare' ? (
-        <>
-          <Field
-            label="Zona DNS Cloudflare"
-            name="zone"
-            placeholder="example.com"
-            defaultValue={item?.zone || ''}
-            readOnly={!!item?.zone}
-            autoCapitalize="none"
-            spellCheck={false}
-          />
-          <Field
-            label="Token API Cloudflare"
-            name="token"
-            type="password"
-            autoComplete="off"
-          />
-          <small>
-            Inserisci il nome della zona senza https:// e un token API con Zone
-            Read e DNS Read per quella zona.
-          </small>
-        </>
-      ) : kind === 'npm' ? (
-        <>
-          <Field
-            name="url"
-            type="url"
-            label="URL del pannello Nginx Proxy Manager"
-            placeholder="http://192.168.1.10:81"
-            value={item?.secret_id ? item.endpoint : npmURL}
-            readOnly={!!item?.secret_id}
-            onValueChange={setNpmURL}
-          />
-          <Field
-            label="Email Nginx Proxy Manager"
-            name="email"
-            type="email"
-            autoComplete="username"
-          />
-          <Field
-            label="Password Nginx Proxy Manager"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-          />
-          <small>
-            Usa le stesse credenziali del pannello NPM. Pilot non salva la
-            password.
-          </small>
-          {/^http:/i.test(item?.secret_id ? item.endpoint : npmURL) && (
-            <Alert tone="warning">
-              Su HTTP email e password viaggiano in chiaro. Usa una rete fidata.
-            </Alert>
-          )}
-        </>
-      ) : (
-        <>
-          <Field
-            label="URL Gitea"
-            name="url"
-            type="url"
-            defaultValue={config.PILOT_GITEA_URL || ''}
-            placeholder="https://git.example.com"
-          />
-          <Field
-            label="Token di lettura Gitea"
-            name="token"
-            type="password"
-            autoComplete="off"
-          />
-          <small>
-            Pilot verifica l’elenco dei repository. Potrai scegliere i progetti
-            da Deployment.
-          </small>
-        </>
+    <>
+      {state.step === 7 &&
+        item?.secret_id &&
+        (kind === 'npm' || kind === 'cloudflare') && (
+          <>
+            <div className="setup-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() =>
+                  run(async () => {
+                    await syncProvider(kind)
+                    await reload()
+                  }, tr('Inventory updated.'))
+                }
+              >
+                {tr('Verify')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => confirmDisconnect(true)}
+              >
+                {tr('Disconnect')}
+              </Button>
+            </div>
+            {disconnect && (
+              <Confirm
+                title={
+                  tr('Disconnect [question]') + ' ' + providers[kind] + '?'
+                }
+                description={tr(
+                  'Pilot removes the inventory and local associations of the provider. Remote resources remain unchanged.',
+                )}
+                close={() => confirmDisconnect(false)}
+                action={tr('Disconnect')}
+                run={async () => {
+                  await configureProvider(item, null)
+                  await reload()
+                  close()
+                }}
+              />
+            )}
+          </>
+        )}
+      {connectedNpm && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            const { proxyIP } = values(event)
+            run(
+              () => save({ section: 'proxy', address: proxyIP }),
+              tr('Proxy IP saved.'),
+            )
+          }}
+        >
+          <ProxyIP value={config.PILOT_PROXY_IP} />
+          <Button type="submit">{tr('Save proxy IP')}</Button>
+        </form>
       )}
-      <Button type="submit">Verifica e collega</Button>
-    </form>
+      <form onSubmit={submit}>
+        {kind === 'cloudflare' ? (
+          <>
+            <Field
+              label={tr('Cloudflare DNS zone')}
+              name="zone"
+              placeholder="example.com"
+              defaultValue={item?.zone || ''}
+              readOnly={!!item?.zone}
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <Field
+              label={tr('Cloudflare API token')}
+              name="token"
+              type="password"
+              autoComplete="off"
+            />
+            <small>
+              {tr(
+                'Enter the zone name without https:// and an API token with Zone Read, DNS Read and DNS Edit permissions to publish services in this zone.',
+              )}
+            </small>
+          </>
+        ) : kind === 'npm' ? (
+          <>
+            <Field
+              name="url"
+              type="url"
+              label={tr('Nginx Proxy Manager panel URL')}
+              placeholder="http://192.168.1.10:81"
+              value={item?.secret_id ? item.endpoint : npmURL}
+              readOnly={!!item?.secret_id}
+              onValueChange={setNpmURL}
+            />
+            {!connectedNpm && <ProxyIP value={config.PILOT_PROXY_IP} />}
+            <Field
+              label={tr('Nginx Proxy Manager email')}
+              name="email"
+              type="email"
+              autoComplete="username"
+            />
+            <Field
+              label={tr('Nginx Proxy Manager password')}
+              name="password"
+              type="password"
+              autoComplete="current-password"
+            />
+            <small>
+              {tr(
+                'Pilot stores encrypted emails and passwords to automatically reconnect to the NPM panel.',
+              )}
+            </small>
+            {/^http:/i.test(item?.secret_id ? item.endpoint : npmURL) && (
+              <Alert tone="warning">
+                {tr(
+                  'On HTTP emails and passwords travel clear. Use a trusted network.',
+                )}
+              </Alert>
+            )}
+          </>
+        ) : (
+          <>
+            <Field
+              label={tr('Gitea URL')}
+              name="url"
+              type="url"
+              defaultValue={config.PILOT_GITEA_URL || ''}
+              placeholder="https://git.example.com"
+            />
+            <Field
+              label={tr('Gitea provider token')}
+              name="token"
+              type="password"
+              autoComplete="off"
+            />
+            <small>
+              {tr(
+                'Pilot uses this token for repositories, Actions and webhooks. To record webhooks, write:repository and repository management permissions are required. For private images on Gitea, read:user and read:package are also available.',
+              )}
+            </small>
+          </>
+        )}
+        <Button type="submit">
+          {connectedNpm ? tr('Update Credentials') : tr('Verify and connect')}
+        </Button>
+      </form>
+    </>
   )
 }
-function ProviderList({ items, config }) {
+function ProviderList({ items, config, router }) {
+  const { sources, error } = usePVE()
   return (
     <div>
       {items.map((p) => (
@@ -348,31 +679,112 @@ function ProviderList({ items, config }) {
               ? Object.entries(p.counts || {})
                   .filter(([, v]) => v !== null)
                   .map(([k, v]) => k + ' ' + v)
-                  .join(' · ') || 'Verificato'
+                  .join(' · ') || tr('Verified')
               : p.secret_id
-                ? 'Da verificare'
-                : 'Non configurato'}
+                ? tr('Needs review')
+                : tr('Not configured')}
           </span>
         </div>
       ))}
       <div className="setup-row">
+        <strong>Router</strong>
+        <span>
+          {router
+            ? routerName(router) + ' · ' + router.url
+            : tr('Not configured')}
+        </span>
+      </div>
+      <div className="setup-row">
+        <strong>Proxmox VE</strong>
+        <span>
+          {error
+            ? tr('Needs review')
+            : !sources
+              ? tr('Loading…')
+              : sources
+                  .map(
+                    (source) =>
+                      source.name +
+                      (source.stale ? ' ' + tr('· Stale data') : ''),
+                  )
+                  .join(', ') || tr('Not configured')}
+        </span>
+      </div>
+      <div className="setup-row">
         <strong>Gitea</strong>
-        <span>{config.PILOT_GITEA_URL || 'Non configurato'}</span>
+        <span>{config.PILOT_GITEA_URL || tr('Not configured')}</span>
       </div>
     </div>
   )
 }
-function Agents({ state, save, config }) {
+function AgentUpdates({ config, save, run }) {
+  const [repo, setRepo] = useState(
+    config.agent_upstream || 'https://github.com/davide-leva/pilot',
+  )
+  return (
+    <form
+      className="agent-repository"
+      onSubmit={(e) => {
+        e.preventDefault()
+        run(
+          () => save({ section: 'agent-updates', url: repo.trim() }),
+          tr('Repository saved.'),
+        )
+      }}
+    >
+      <div className="agent-line">
+        <h2>
+          <GitBranch size={18} /> {tr('Agent updates')}
+        </h2>
+        <span className="agent-badge">
+          <ShieldCheck size={15} />
+          {tr('Manual only')}
+        </span>
+      </div>
+      <small>
+        {tr(
+          'To install a new version, choose "Aggiorna agent" on the individual host and confirm.',
+        )}
+      </small>
+      <Field
+        label={tr('Repository GitHub Public')}
+        name="agent-upstream"
+        type="url"
+        value={repo}
+        onValueChange={setRepo}
+      />
+      <small>
+        {tr(
+          'Use a trusted repository. Installing the package takes place with root privileges.',
+        )}
+      </small>
+      <Button type="submit" variant="secondary">
+        <Save size={16} /> {tr('Save repository')}
+      </Button>
+    </form>
+  )
+}
+
+function Agents({ state, save, config, update, run, editing }) {
   async function generate(address, id) {
     if (address !== config.address) await save({ section: 'agent', address })
     return writeSetup('invitations', { id })
   }
   return (
-    <AgentPanel
-      hosts={state.hosts}
-      address={config.address}
-      generate={generate}
-    />
+    <>
+      <AgentPanel
+        hosts={state.hosts}
+        address={config.address}
+        generate={generate}
+        onRemoved={(id) =>
+          update((current) => ({
+            ...current,
+            hosts: current.hosts.filter((host) => host.agent_id !== id),
+          }))
+        }
+      />
+      {editing && <AgentUpdates config={config} save={save} run={run} />}
+    </>
   )
 }
 function ServiceList({ snapshot }) {
@@ -386,11 +798,22 @@ function ServiceList({ snapshot }) {
           </span>
         </div>
       ))}
-      {!snapshot.services?.length && <small>Nessun servizio aggiunto</small>}
+      {!snapshot.services?.length && (
+        <small>{tr('No additional service')}</small>
+      )}
     </div>
   )
 }
-function Monitoring({ config, save, run, reload, snapshot, next, editing }) {
+function Monitoring({
+  config,
+  save,
+  run,
+  reload,
+  snapshot,
+  next,
+  editing,
+  go,
+}) {
   const [adding, add] = useState(false)
   const [channel, select] = useState('Telegram')
   const dest = config[channels[channel]]
@@ -402,30 +825,31 @@ function Monitoring({ config, save, run, reload, snapshot, next, editing }) {
         const result = await save({ section: 'instance', ...data })
         if (!editing) await next(5, false, result.revision)
       },
-      editing ? 'Impostazioni salvate' : '',
+      editing ? tr('Saved Settings') : '',
     )
   }
   return (
     <>
       <p>
-        Identifica questa istanza e aggiungi i servizi da osservare. Gli avvisi
-        esterni sono facoltativi.
+        {tr(
+          'Identify this instance and add the services to observe. External alerts are optional.',
+        )}
       </p>
       <form id="instance" onSubmit={submit}>
         <Field
-          label="Nome istanza"
+          label={tr('Instance name')}
           name="name"
           defaultValue={config.name || 'Pilot'}
         />
         <div className="setup-pair">
           <Field
-            label="URL pubblico"
+            label={tr('Public URL')}
             type="url"
             name="url"
             defaultValue={config.url || location.origin}
           />
           <Field
-            label="Fuso orario"
+            label={tr('Time zone')}
             name="timezone"
             defaultValue={
               config.timezone ||
@@ -433,27 +857,34 @@ function Monitoring({ config, save, run, reload, snapshot, next, editing }) {
             }
           />
         </div>
-        {editing && <Button type="submit">Salva istanza</Button>}
+        {editing && <Button type="submit">{tr('Save instance')}</Button>}
       </form>
-      <h2>Servizi</h2>
+      <h2>{tr('Services')}</h2>
       <ServiceList snapshot={snapshot} />
       <div className="setup-actions">
-        <Button variant="secondary" onClick={() => add(true)}>
-          Nuovo servizio
-        </Button>
+        {config.PILOT_PROXY_IP ? (
+          <Button variant="secondary" onClick={() => add(true)}>
+            {tr('New service')}
+          </Button>
+        ) : (
+          <Button variant="secondary" onClick={() => go(2)}>
+            {tr('Configure Proxy to Create Services')}
+          </Button>
+        )}
         <Button variant="secondary" onClick={() => run(reload)}>
-          Aggiorna stati
+          {tr('Refresh status')}
         </Button>
       </div>
       {adding && (
         <ServiceEditor
+          proxyIP={config.PILOT_PROXY_IP}
           item={{}}
           close={() => add(false)}
           refresh={() => run(reload)}
         />
       )}
       <details>
-        <summary>Notifiche esterne</summary>
+        <summary>{tr('External notifications')}</summary>
         <form
           key={channel}
           onSubmit={(e) => {
@@ -461,12 +892,12 @@ function Monitoring({ config, save, run, reload, snapshot, next, editing }) {
             const data = values(e)
             run(
               () => save({ section: 'channel', channel, ...data }),
-              'Canale salvato',
+              tr('Saved channel'),
             )
           }}
         >
           <Choice
-            label="Canale"
+            label={tr('Channel')}
             value={channel}
             select={select}
             choices={{
@@ -476,7 +907,7 @@ function Monitoring({ config, save, run, reload, snapshot, next, editing }) {
             }}
           />
           <Field
-            label={channel === 'Telegram' ? 'ID chat' : 'URL HTTPS'}
+            label={channel === 'Telegram' ? 'ID chat' : tr('HTTPS URL')}
             name="destination"
             defaultValue={dest || ''}
           />
@@ -486,7 +917,7 @@ function Monitoring({ config, save, run, reload, snapshot, next, editing }) {
             type="password"
             autoComplete="off"
           />
-          <Button type="submit">Salva canale</Button>
+          <Button type="submit">{tr('Save channel')}</Button>
         </form>
         {dest && (
           <div className="setup-row">
@@ -498,11 +929,11 @@ function Monitoring({ config, save, run, reload, snapshot, next, editing }) {
               onClick={() =>
                 run(
                   () => writeSetup('test', { channel, destination: dest }),
-                  'Prova inviata a ' + dest,
+                  tr('Test sent to') + ' ' + dest,
                 )
               }
             >
-              Invia prova
+              {tr('Send test')}
             </Button>
           </div>
         )}
@@ -510,15 +941,16 @@ function Monitoring({ config, save, run, reload, snapshot, next, editing }) {
     </>
   )
 }
-function Assistant({ run, save, config }) {
+function Assistant({ run, save, config, state }) {
   const [provider, select] = useState(
     config.PILOT_AI_ENABLED === '1' ? config.PILOT_AI_PROVIDER : 'off',
   )
   return (
     <>
       <p>
-        L’assistente parte in sola lettura. MCP, telemetria e accesso alla
-        console restano separati. Puoi proseguire senza AI.
+        {tr(
+          'MCP, telemetry and access to the console remain separated. You can continue without AI.',
+        )}
       </p>
       <form
         key={provider}
@@ -527,15 +959,15 @@ function Assistant({ run, save, config }) {
           const data = values(e)
           run(
             () => save({ section: 'assistant', provider, ...data }),
-            'Configurazione salvata',
+            tr('Configuration saved'),
           )
         }}
       >
         <Choice
-          label="Assistente"
+          label={tr('Assistant')}
           choices={{
-            off: 'Disattivato',
-            guided: 'Risposte guidate',
+            off: tr('Disabled'),
+            guided: tr('Guided responses'),
             ollama: 'Ollama',
             openai: 'OpenAI',
           }}
@@ -546,14 +978,14 @@ function Assistant({ run, save, config }) {
           <Field
             name="url"
             type="url"
-            label="Indirizzo Ollama"
+            label={tr('Ollama address')}
             placeholder="https://ollama.example.com"
             defaultValue={config.PILOT_OLLAMA_URL || ''}
           />
         )}
         {['openai', 'ollama'].includes(provider) && (
           <Field
-            label="Modello"
+            label={tr('Model')}
             name="model"
             defaultValue={config.PILOT_AI_MODEL || ''}
           />
@@ -562,13 +994,13 @@ function Assistant({ run, save, config }) {
           <>
             <Field
               name="token"
-              label="Chiave API"
+              label={tr('API key')}
               type="password"
               autoComplete="off"
             />
             <Field
               name="limit"
-              label="Limite per richiesta in centesimi"
+              label={tr('Limit per request in cents')}
               type="number"
               min="1"
               defaultValue={config.PILOT_AI_MAX_CENTS}
@@ -578,7 +1010,7 @@ function Assistant({ run, save, config }) {
                 <Field
                   key={k}
                   name={k + 'Rate'}
-                  label={'Centesimi per milione di token ' + k}
+                  label={tr('Centesimi per million token') + ' ' + k}
                   type="number"
                   min="1"
                   defaultValue={
@@ -588,22 +1020,59 @@ function Assistant({ run, save, config }) {
               ))}
             </div>
             <small>
-              La verifica legge solo i metadati del modello. Le richieste in
-              chat consumano token alle tariffe del provider.
+              {tr(
+                'The verification only reads the metadata of the model. The chat requests consume tokens at the rates of the provider.',
+              )}
             </small>
           </>
         )}
         <Button type="submit">
           {['off', 'guided'].includes(provider)
-            ? 'Salva scelta'
-            : 'Verifica e salva'}
+            ? tr('Save choice')
+            : tr('Verify and save')}
         </Button>
       </form>
+      {state.ai_limits?.length > 0 && (
+        <details>
+          <summary>{tr('Limit of AI interventions')}</summary>
+          <form
+            key={state.revision}
+            onSubmit={(e) => {
+              e.preventDefault()
+              const limits = values(e)
+              run(
+                () => save({ section: 'assistant-limits', limits }),
+                tr('Saved Limits'),
+              )
+            }}
+          >
+            <p>
+              {tr(
+                'Corrective checks consume calls and budgets. The limits of commands apply to the shared shell.',
+              )}
+            </p>
+            <div className="setup-pair">
+              {state.ai_limits.map((limit) => (
+                <Field
+                  key={limit.key}
+                  name={limit.key}
+                  type="number"
+                  label={limit.label}
+                  min={limit.min}
+                  max={limit.max}
+                  defaultValue={limit.value}
+                />
+              ))}
+            </div>
+            <Button type="submit">{tr('Save limits')}</Button>
+          </form>
+        </details>
+      )}
       <small>
-        Configurazione salvata ·{' '}
+        {tr('Configuration saved ·')}{' '}
         {config.PILOT_AI_ENABLED === '1'
           ? config.PILOT_AI_PROVIDER + ' ' + config.PILOT_AI_MODEL
-          : 'Disattivato'}
+          : tr('Disabled')}
       </small>
     </>
   )
@@ -618,14 +1087,14 @@ function Summary({ config, items, state, snapshot, go }) {
         <section key={n}>
           <div className="setup-row">
             <h2>
-              {steps[n - 1]} {state.deferred.includes(n) && '· Rimandato'}
+              {steps[n - 1]} {state.deferred.includes(n) && tr('· Postponed')}
             </h2>
             <Button variant="secondary" onClick={() => go(n)}>
-              Modifica
+              {tr('Edit')}
             </Button>
           </div>
           {n === 2 ? (
-            <ProviderList items={items} config={config} />
+            <ProviderList items={items} config={config} router={state.router} />
           ) : n === 3 ? (
             <HostList hosts={state.hosts} />
           ) : n === 4 ? (
@@ -634,14 +1103,14 @@ function Summary({ config, items, state, snapshot, go }) {
               <small>
                 {Object.keys(channels)
                   .filter((k) => config[channels[k]])
-                  .join(', ') || 'Nessun canale esterno'}
+                  .join(', ') || tr('No external channel')}
               </small>
             </>
           ) : (
             <p>
               {config.PILOT_AI_ENABLED === '1'
                 ? config.PILOT_AI_PROVIDER + ' ' + config.PILOT_AI_MODEL
-                : 'Disattivato'}
+                : tr('Disabled')}
             </p>
           )}
         </section>
@@ -651,7 +1120,14 @@ function Summary({ config, items, state, snapshot, go }) {
 }
 export function Setup({ state, update, logout, onLogin }) {
   const editing = state.step === 7
-  const [tab, select] = useState(2)
+  const labels = editing ? [...steps.slice(0, 5), tr('Backup and restore')] : steps
+  const [tab, select] = useState(() =>
+    location.hash === '#/settings/assistant'
+      ? 5
+      : location.hash === '#/settings/agent'
+        ? 3
+        : 2,
+  )
   const step = editing ? tab : state.initial ? 1 : state.step
   const [error, fail] = useState('')
   const [notice, notify] = useState('')
@@ -680,7 +1156,7 @@ export function Setup({ state, update, logout, onLogin }) {
     return list
   }
   useEffect(() => {
-    if (step === 1) return
+    if (step === 1 || (editing && step === 6)) return
     let live = true
     const refresh = async () => {
       try {
@@ -704,7 +1180,7 @@ export function Setup({ state, update, logout, onLogin }) {
       live = false
       clearInterval(timer)
     }
-  }, [step])
+  }, [step, editing])
   async function save(data) {
     const result = await writeSetup('options', {
       revision: state.revision,
@@ -741,23 +1217,39 @@ export function Setup({ state, update, logout, onLogin }) {
     onLogin,
   }
   return (
-    <main className="setup">
+    <main className="wrap setup">
       <div className="setup-title">
         <strong>
           <ShieldCheck />
-          {editing ? 'Impostazioni' : 'Configurazione iniziale'}
+          {editing ? tr('Settings') : tr('Initial configuration')}
         </strong>
+        {(editing || step === 1) && (
+          <div className="setup-language">
+            <label htmlFor="pilot-language">{tr('Language')}</label>
+            <select
+              id="pilot-language"
+              disabled={busy}
+              value={language}
+              onChange={(event) => changeLanguage(event.target.value)}
+            >
+              {Object.entries(languages).map(([code, item]) => (
+                <option key={code} value={code} lang={code}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {!editing && step > 1 && (
           <Button variant="secondary" onClick={logout}>
-            Esci e riprendi più tardi
+            {tr('Exit and resume later')}
           </Button>
         )}
       </div>
       <div className="setup-layout panel">
-        <ol aria-label="Passaggi">
-          {steps.map((label, i) => {
+        <ol aria-label={tr('Steps')}>
+          {labels.map((label, i) => {
             const n = i + 1
-            if (editing && (n === 1 || n === 6)) return null
             const done = !editing && n < step
             return (
               <li key={n} aria-current={step === n ? 'step' : undefined}>
@@ -781,10 +1273,21 @@ export function Setup({ state, update, logout, onLogin }) {
           })}
         </ol>
         <fieldset disabled={busy} key={step}>
-          <small>{editing ? 'Pilot' : 'Passaggio ' + step + ' di 6'}</small>
-          <h1>{steps[step - 1]}</h1>
+          <small>
+            {editing
+              ? 'Pilot'
+              : tr('Step {step} of {total}', {
+                  step,
+                  total: steps.length,
+                })}
+          </small>
+          <h1>{labels[step - 1]}</h1>
           {step === 1 ? (
-            <Admin {...props} />
+            editing ? (
+              <Security {...props} />
+            ) : (
+              <Admin {...props} />
+            )
           ) : step === 2 ? (
             <Providers {...props} />
           ) : step === 3 ? (
@@ -793,6 +1296,8 @@ export function Setup({ state, update, logout, onLogin }) {
             <Monitoring {...props} />
           ) : step === 5 ? (
             <Assistant {...props} />
+          ) : editing ? (
+            <Backup Field={Field} logout={logout} wait={wait} />
           ) : (
             <Summary {...props} />
           )}
@@ -806,17 +1311,17 @@ export function Setup({ state, update, logout, onLogin }) {
             <div className="setup-actions setup-nav">
               {step > 2 && (
                 <Button variant="secondary" onClick={() => go(step - 1)}>
-                  Indietro
+                  {tr('Back')}
                 </Button>
               )}
               {[2, 5].includes(step) && (
                 <Button variant="secondary" onClick={() => go(step + 1, true)}>
-                  Configura più tardi
+                  {tr('Set up later')}
                 </Button>
               )}
               {step === 4 ? (
                 <Button type="submit" form="instance">
-                  Continua <ChevronRight />
+                  {tr('Continue')} <ChevronRight />
                 </Button>
               ) : (
                 <Button
@@ -826,7 +1331,7 @@ export function Setup({ state, update, logout, onLogin }) {
                   }
                   onClick={() => go(step + 1)}
                 >
-                  {step === 6 ? 'Apri dashboard' : 'Continua'}
+                  {step === 6 ? tr('Open dashboard') : tr('Continue')}
                   <ChevronRight />
                 </Button>
               )}

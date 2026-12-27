@@ -1,6 +1,4 @@
 .setup {
-  width: min(980px, 94%);
-  margin: auto;
   overflow-wrap: anywhere;
 }
 .setup-title,
@@ -60,7 +58,7 @@
   color: var(--blue);
 }
 .setup [aria-current] span {
-  background: var(--blue);
+  background: var(--avel-primary);
   color: white;
 }
 .setup fieldset,
@@ -220,4 +218,61 @@
   .setup-provider-head span:nth-child(3) {
     font-size: 12px;
   }
+}
+.router-icon {
+  box-sizing: border-box;
+  padding: 4px;
+  object-fit: contain;
+  background: white;
+  border-radius: 8px;
+  flex: none;
+}
+.setup-provider-head .router-icon {
+  width: 48px;
+  height: 32px;
+}
+.router-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--blue);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.router-choice input {
+  margin-left: auto;
+  accent-color: var(--blue);
+}
+.router-info {
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  border-top: 1px solid var(--line);
+}
+.router-choice:not(:has(:checked)) { border-color: var(--line); }
+.setup-pve > .setup-row,
+.setup-pve > .setup-actions {
+  padding: 14px 18px;
+}
+.setup-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.setup-language select {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.setup-language select:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }

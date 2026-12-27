@@ -62,4 +62,4 @@ done |
   compose run -T --rm --no-deps setup
 sh ci.sh
 compose up -d --wait --no-deps gateway
-echo 'Pilot pronto · http://127.0.0.1:8190/#/providers · admin · LAB_ADMIN in deploy/lab/.env'
+echo 'Pilot pronto · http://127.0.0.1:8190/#/settings · admin · LAB_ADMIN in deploy/lab/.env'
