@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1018" height="226" viewBox="0 0 1018 226" fill="none" role="img" aria-labelledby="title">
+  <title id="title">AVEL</title>
+  <g fill="#085BB3">
+    <path d="M0 225 128 13Q135 0 151 0H201Q215 0 223 14L351 215 109 212 138 164Q144 153 157 153H230L175 67 78 225Z"/>
+    <path d="M282 27H351L435 166 520 27H588L474 216H396Z"/>
+    <path d="M614 27H793V71H664V100H782V142H664V171H798V216H601V40Q601 27 614 27Z"/>
+    <path d="M831 27H891V167H1018V216H831Z"/>
+  </g>
+</svg>
