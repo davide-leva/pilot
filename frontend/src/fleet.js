@@ -1,5 +1,22 @@
+import { tr } from './i18n.js'
 import { serviceTarget, targets } from './operations.js'
 
+// Only the latest inventory can authorize an update. Cached checks are display-only.
+export function imageCheck(container, now = Date.now()) {
+  const update = container.image_update
+  if (!update?.latest_version && container.last_image_update)
+    return {
+      ...container.last_image_update,
+      problem: update?.problem,
+      stale: true,
+    }
+  if (update?.checked_at && now - Date.parse(update.checked_at) >= 900000)
+    return {
+      ...update,
+      stale: true,
+    }
+  return update || {}
+}
 export function inventory(hosts, services) {
   const links = new Map()
   for (const s of services) {
@@ -15,11 +32,16 @@ export function inventory(hosts, services) {
       c,
       name: c.names?.[0]?.replace(/^\//, '') || c.id,
       services: links.get(c) || [],
-      eligible: eligible.has(c) && host.stats?.reachable !== false,
+      eligible:
+        eligible.has(c) &&
+        host.stats?.reachable !== false &&
+        host.can_scan !== false &&
+        !host.readFailed &&
+        !imageCheck(c).stale &&
+        !c.image_update?.problem,
     }))
   })
 }
-
 export function matchesLog(row, filters) {
   return (
     (!filters.host || String(row.host.id) === filters.host) &&
@@ -31,21 +53,6 @@ export function matchesLog(row, filters) {
     )
   )
 }
-
-export function demoLog(rows, i, time) {
-  const row = rows[i % rows.length]
-  const [level, message] = [
-    ['info', 'GET /health · 200 OK'],
-    ['info', 'Connessione al database stabilita'],
-    ['warn', 'Risposta lenta dal server upstream'],
-    ['info', 'Sincronizzazione completata'],
-    ['info', 'GET /api/status · 200 OK'],
-    ['error', 'Timeout durante la connessione al database'],
-    ['info', 'Cache aggiornata'],
-  ][i % 7]
-  return { ...row, time, level, message }
-}
-
 // Each SSE data event contains one JSON log record.
 export async function readLogs(stream, rows, append, notify = () => {}) {
   const sources = new Map(rows.map((r) => [r.key, r]))
@@ -54,7 +61,7 @@ export async function readLogs(stream, rows, append, notify = () => {}) {
     pending += chunk
     const frames = pending.split(/\r?\n\r?\n/)
     pending = frames.pop()
-    if (pending.length > 1048576) throw Error('Evento log troppo grande')
+    if (pending.length > 1048576) throw Error(tr('Log event too big'))
     const batch = []
     for (const frame of frames) {
       const data = frame
@@ -87,10 +94,18 @@ export async function readLogs(stream, rows, append, notify = () => {}) {
 // Agent host IDs and Docker environment IDs belong to different tables.
 export function logSources(nodes, hosts, services = []) {
   return nodes.flatMap((node) => {
-    const host = { id: node.host_id, name: node.hostname }
+    const host = {
+      id: node.host_id,
+      name: node.hostname,
+    }
     const env = hosts.find((h) => h.hostNodeId === host.id)
     return [
-      { key: host.id + ':host', name: 'Journal', host, services: [] },
+      {
+        key: host.id + ':host',
+        name: 'Journal',
+        host,
+        services: [],
+      },
       ...(env?.containers || []).map((c) => {
         const stack = c.labels?.['com.docker.compose.project']
         const service = c.labels?.['com.docker.compose.service']
@@ -129,11 +144,9 @@ export function mergeLogs(old, batch) {
     .sort((a, b) => b.time - a.time)
     .slice(0, 500)
 }
-
 export function shortVersion(value) {
   return value?.startsWith('sha256:') ? value.slice(7, 19) : value
 }
-
 export async function followUpdate(
   plan,
   decide,
@@ -143,15 +156,15 @@ export async function followUpdate(
 ) {
   const receipt = await decide(plan)
   if (!['queued', 'running', 'completed'].includes(receipt.state))
-    throw Error('Piano non accettato')
-  status('In coda')
+    throw Error(tr('Plan not accepted'))
+  status(tr('Queued'))
   for (;;) {
     await wait()
     const job = (await list()).find((item) => item.id === plan.id)
-    if (!job) throw Error('Esito non disponibile. Controlla Piani e job.')
+    if (!job) throw Error(tr('Outcome unavailable. Check Activity.'))
     if (job.state === 'completed' && job.verified_at) return
     if (!['queued', 'running', 'retrying', 'verified'].includes(job.state))
-      throw Error(job.message || 'Aggiornamento non verificato')
-    status(job.dispatched_at ? 'Aggiornamento in corso' : 'In coda')
+      throw Error(job.message || tr('Update not verified'))
+    status(job.dispatched_at ? tr('Update in progress') : tr('Queued'))
   }
 }

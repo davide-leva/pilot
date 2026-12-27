@@ -1,3 +1,4 @@
+import { tr } from './i18n.js'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   Cpu,
@@ -11,18 +12,15 @@ import {
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { demo } from './api'
 import { percent } from './dockerData'
 import { MetricChart } from './MetricChart'
-import { connectConsole, demoConsole } from './terminal'
+import { connectConsole } from './terminal'
 import './console.css'
-
 const font = '"JetBrainsMono Nerd Font Mono"'
 export async function loadConsoleFont() {
   // xterm measures its cell grid at open time. Wait for the actual glyph widths.
   await document.fonts?.load('14px ' + font).catch(() => {})
 }
-
 function Reading({ charts, icon: Icon, metric, title }) {
   const point = charts.points[charts.hover] || charts.points.at(-1)
   return (
@@ -45,8 +43,7 @@ function Reading({ charts, icon: Icon, metric, title }) {
     </div>
   )
 }
-
-export default function HostConsole({ host, charts, error }) {
+export default function HostConsole({ host, charts, error, shared }) {
   const screen = useRef(null)
   const terminal = useRef(null)
   const close = useRef(null)
@@ -58,10 +55,14 @@ export default function HostConsole({ host, charts, error }) {
   useEffect(() => {
     if (!expanded) return
     const exit = (e) => {
-      if (e.key === 'Escape') expand(false)
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        expand(false)
+      }
     }
-    window.addEventListener('keydown', exit)
-    return () => window.removeEventListener('keydown', exit)
+    window.addEventListener('keydown', exit, true)
+    return () => window.removeEventListener('keydown', exit, true)
   }, [expanded])
   useEffect(() => {
     const term = new Terminal({
@@ -95,11 +96,9 @@ export default function HostConsole({ host, charts, error }) {
       status(next)
       describe(text)
       term.options.disableStdin = next !== 'open'
-      if (next === 'open') term.focus()
+      if (next === 'open' && !shared) term.focus()
     }
-    const disconnect = demo
-      ? demoConsole(term, name, update)
-      : connectConsole(term, id, update)
+    const disconnect = connectConsole(term, id, update, shared)
     close.current = disconnect
     const observer = new ResizeObserver(() => fit.fit())
     observer.observe(screen.current)
@@ -110,39 +109,44 @@ export default function HostConsole({ host, charts, error }) {
       term.dispose()
       terminal.current = null
     }
-  }, [id, attempt])
+  }, [id, attempt, shared?.terminal])
   const active = state === 'open' || state === 'connecting'
   return (
     <>
-      <div className="console-readings">
-        <Reading charts={charts} title="CPU" metric="cpu" icon={Cpu} />
-        <Reading charts={charts} title="RAM" metric="ram" icon={MemoryStick} />
-      </div>
+      {charts && (
+        <div className="console-readings">
+          <Reading charts={charts} title="CPU" metric="cpu" icon={Cpu} />
+          <Reading
+            charts={charts}
+            title="RAM"
+            metric="ram"
+            icon={MemoryStick}
+          />
+        </div>
+      )}
       {error && <p>{error}</p>}
       <section
         className={'host-console' + (expanded ? ' expanded' : '')}
-        aria-label="Console interattiva"
+        aria-label={tr('Interactive console')}
       >
         <div className="console-bar">
           <h2>
             <SquareTerminal />
-            Console{expanded ? ' · ' + name : ''}
+            Console{expanded || shared ? ' · ' + name : ''}
           </h2>
           <span role="status" data-state={state}>
             {state === 'open'
-              ? demo
-                ? 'Demo locale'
-                : 'Connessa'
+              ? tr('Connected [feminine]')
               : state === 'connecting'
-                ? 'Connessione…'
+                ? tr('Connecting…')
                 : state === 'error'
-                  ? 'Non disponibile'
-                  : 'Disconnessa'}
+                  ? tr('Not available')
+                  : tr('Disconnected [feminine]')}
           </span>
           <div>
             <button
-              title="Pulisci console"
-              aria-label="Pulisci console"
+              title={tr('Clean consoles')}
+              aria-label={tr('Clean consoles')}
               onClick={() => {
                 terminal.current?.clear()
                 terminal.current?.focus()
@@ -151,8 +155,8 @@ export default function HostConsole({ host, charts, error }) {
               <Eraser />
             </button>
             <button
-              title={expanded ? 'Riduci' : 'Espandi'}
-              aria-label={expanded ? 'Riduci' : 'Espandi'}
+              title={expanded ? tr('Collapse') : tr('Expand')}
+              aria-label={expanded ? tr('Collapse') : tr('Expand')}
               onClick={() => {
                 expand(!expanded)
                 terminal.current?.focus()
@@ -165,7 +169,7 @@ export default function HostConsole({ host, charts, error }) {
               onClick={() => (active ? close.current?.() : retry((n) => n + 1))}
             >
               <Power />
-              {active ? 'Disconnetti' : 'Riconnetti'}
+              {active ? tr('Disconnect [session]') : tr('Reconnect')}
             </button>
           </div>
         </div>

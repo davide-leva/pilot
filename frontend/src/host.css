@@ -58,8 +58,6 @@
   overflow-wrap: anywhere;
   font-weight: 600;
 }
-.history-heading,
-.periods,
 .host-row,
 .times,
 .reading {
@@ -67,7 +65,9 @@
   align-items: center;
 }
 .history-heading {
-  justify-content: space-between;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px) max-content;
   margin-bottom: 15px;
   gap: 10px;
 }
@@ -76,23 +76,12 @@
   margin: 2px 0;
   color: var(--muted);
 }
-.periods {
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--paper);
+.history-heading .avel-segments {
+  flex-wrap: nowrap;
 }
-.periods button {
-  padding: 6px 15px;
-  border-radius: 6px;
-  font-size: 13px;
-  color: var(--muted);
-  font-weight: 550;
+.history-heading .avel-segments label {
+  flex-basis: auto;
   white-space: nowrap;
-}
-.periods [aria-pressed='true'] {
-  color: var(--blue);
-  background: var(--avel-primary-subtle);
 }
 .charts {
   display: grid;
@@ -237,16 +226,22 @@
   .charts section {
     padding: 16px;
   }
-  .periods button {
-    padding: 5px 9px;
-  }
   .history-heading {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+  .history-heading > :first-child {
+    grid-column: 1 / -1;
   }
   .reading strong {
     font-size: 15px;
   }
   .toolbar > .line:has(.host-link) {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 520px) {
+  .history-heading {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

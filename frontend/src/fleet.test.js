@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { inventory, matchesLog, readLogs } from './fleet.js'
-import { demoHosts, initial } from './demo.js'
+import { imageCheck, inventory, matchesLog, readLogs } from './fleet.js'
+import { hosts as inventoryHosts, services } from './inventory.fixture.js'
 
 test('Updates exclude stale data, offline hosts and stopped containers', () => {
-  const hosts = demoHosts()
-  const rows = () => inventory(hosts, initial().services)
+  const hosts = inventoryHosts()
+  const rows = () => inventory(hosts, services)
   assert.deepEqual(
     rows()
       .filter((r) => r.eligible)
@@ -26,10 +26,10 @@ test('Updates exclude stale data, offline hosts and stopped containers', () => {
   )
 })
 test('Stream accepts fragmented UTF-8 events and combines filters on the same source', async () => {
-  const rows = inventory(demoHosts(), initial().services)
+  const rows = inventory(inventoryHosts(), services)
   const data = {
     host_id: 1,
-    container_id: 'demo-0',
+    container_id: 'app-0',
     timestamp: new Date().toISOString(),
     level: 'WARN',
     message: 'Latenza più alta',
@@ -48,7 +48,7 @@ test('Stream accepts fragmented UTF-8 events and combines filters on the same so
   assert.equal(events.length, 1)
   const filters = {
     host: '1',
-    container: '1:demo-0',
+    container: '1:app-0',
     service: 'Grafana',
     level: 'warn',
     query: 'PIÙ',
@@ -57,25 +57,6 @@ test('Stream accepts fragmented UTF-8 events and combines filters on the same so
   for (const key of Object.keys(filters))
     assert.equal(matchesLog(events[0], { ...filters, [key]: 'wrong' }), false)
 })
-test('Demo persists the new image version and leaves other hosts untouched', async () => {
-  globalThis.__DEMO__ = true
-  const { list, containerAction } = await import('./api.js')
-  const store = new Map()
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: {
-      getItem: (k) => store.get(k) ?? null,
-      setItem: (k, v) => store.set(k, v),
-    },
-  })
-  const [host] = await list('docker')
-  await containerAction(host, host.containers[0], 'update')
-  const [first, second] = await list('docker')
-  assert.equal(first.containers[0].image, 'grafana:11.5.2')
-  assert.equal(first.containers[0].image_update.available, false)
-  assert.equal(second.containers[1].image_update.available, true)
-})
-
 test('Logs distinguish host ID from Docker environment and filter Compose services', async () => {
   const { logSources, mergeLogs } = await import('./fleet.js')
   const rows = logSources(
@@ -167,10 +148,41 @@ test('An accepted update waits for a verified replacement', async () => {
       async () => {},
     )
   await run()
-  assert.deepEqual(statuses, ['In coda', 'Aggiornamento in corso'])
+  assert.deepEqual(statuses, ['Queued', 'Update in progress'])
   assert.equal(jobs.length, 0)
   jobs.push({ state: 'completed' })
-  await assert.rejects(run(), /non verificato/)
+  await assert.rejects(run(), /not verified/)
   jobs.push({ state: 'failed', message: 'VPN non verificata' })
   await assert.rejects(run(), /VPN non verificata/)
+})
+
+test('Cached image checks stay visible without authorizing updates', () => {
+  const prior = {
+    checked_at: '2026-01-01T10:00:00Z',
+    latest_version: 'digest',
+    available: true,
+  }
+  const container = {
+    id: 'id',
+    state: 'running',
+    image_update: { problem: 'Registro non verificabile' },
+    last_image_update: prior,
+  }
+  const host = {
+    id: 1,
+    containers: [container],
+    stats: { reachable: true },
+    can_scan: true,
+  }
+  assert.deepEqual(imageCheck(container), {
+    ...prior,
+    problem: 'Registro non verificabile',
+    stale: true,
+  })
+  assert.equal(inventory([host], [])[0].eligible, false)
+  container.image_update = { ...prior, checked_at: new Date().toISOString() }
+  assert.equal(inventory([host], [])[0].eligible, true)
+  assert.equal(imageCheck(container, Date.now() + 901000).stale, true)
+  host.readFailed = true
+  assert.equal(inventory([host], [])[0].eligible, false)
 })

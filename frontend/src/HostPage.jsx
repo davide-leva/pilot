@@ -1,8 +1,14 @@
+import { tr, locale } from './i18n.js'
+import { InventoryCheck } from './OperationDecision'
+import * as consoleModule from './HostConsole'
+import { HostFiles } from './HostFiles'
+import { AgentVersion } from './AgentVersion'
 import React, { useEffect, useState, useMemo } from 'react'
-import { Badge, Button, Alert, EmptyState } from '@avel/ui'
+import { Badge, Button, Alert, EmptyState, SegmentedControl } from '@avel/ui'
 import {
   ArrowLeft,
   SquareTerminal,
+  FolderOpen,
   RefreshCw,
   Cpu,
   MemoryStick,
@@ -14,20 +20,18 @@ import {
   Monitor,
   Boxes,
 } from 'lucide-react'
-import { hostHistory, demo } from './api'
+import { hostHistory } from './api'
 import { topology } from './network'
 import { samples, uptime } from './metrics'
 import { bytes, percent } from './dockerData'
 import { Picker } from './Picker'
 import { MetricChart } from './MetricChart'
 import './host.css'
-
 const HostConsole = React.lazy(async () => {
-  const component = await import('./HostConsole')
-  await component.loadConsoleFont()
-  return component
+  // Keep the terminal in this build even when the server updates between clicks.
+  await consoleModule.loadConsoleFont()
+  return consoleModule
 })
-
 function capacity(item) {
   return item && Number.isFinite(item.total)
     ? bytes(item.used) + ' / ' + bytes(item.total)
@@ -44,10 +48,10 @@ export function Fact({ icon: Icon, label, children }) {
     </div>
   )
 }
-
 export function HostPage({
   source,
   consoleView,
+  filesView,
   id,
   data,
   errors,
@@ -77,11 +81,21 @@ export function HostPage({
     setHover(null)
     hostHistory(nodeId)
       .then((history) => {
-        if (active) setResult({ version, id: nodeId, points: history })
+        if (active)
+          setResult({
+            version,
+            id: nodeId,
+            points: history,
+          })
       })
       .catch((error) => {
         if (active)
-          setResult({ version, id: nodeId, error: error.message, points: [] })
+          setResult({
+            version,
+            id: nodeId,
+            error: error.message,
+            points: [],
+          })
       })
     return () => {
       active = false
@@ -100,7 +114,8 @@ export function HostPage({
   const metrics = latest?.metrics
   const identity = metrics?.identity
   const stale =
-    (!demo && (!host?.online || !host?.fresh)) ||
+    !host?.online ||
+    !host?.fresh ||
     (latest &&
       Date.now() - end >
         Math.max(120000, 3000 * (latest.interval_seconds || 0)))
@@ -111,7 +126,13 @@ export function HostPage({
     )
       ? host.envs.reduce((sum, e) => sum + e.stats.num_containers, 0)
       : null
-  const charts = { points, start, end, hover, setHover }
+  const charts = {
+    points,
+    start,
+    end,
+    hover,
+    setHover,
+  }
   const path = '#/' + source + '/host/' + id
   useEffect(() => setHover(null), [consoleView])
   return (
@@ -119,7 +140,7 @@ export function HostPage({
       <button
         className="line back"
         onClick={
-          consoleView
+          consoleView || filesView
             ? () => {
                 location.hash = path
               }
@@ -127,11 +148,11 @@ export function HostPage({
         }
       >
         <ArrowLeft />
-        {consoleView
-          ? 'Dettagli host'
+        {consoleView || filesView
+          ? tr('Host Details')
           : source === 'docker'
             ? 'Docker'
-            : 'Rete'}
+            : tr('Network')}
       </button>
       {Object.entries(errors).map(([key, message]) => (
         <Alert key={key} tone="warning">
@@ -141,11 +162,11 @@ export function HostPage({
       {!host ? (
         loading ||
         (!data.network && !data.docker && !Object.keys(errors).length) ? (
-          <p>Caricamento host…</p>
+          <p>{tr('Loading the host…')}</p>
         ) : (
           <EmptyState
-            title="Host non disponibile"
-            actions={<Button onClick={refresh}>Riprova</Button>}
+            title={tr('Host not available')}
+            actions={<Button onClick={refresh}>{tr('Retry')}</Button>}
           />
         )
       ) : (
@@ -159,10 +180,8 @@ export function HostPage({
                     {stale
                       ? host.online === false
                         ? 'Agent offline'
-                        : 'Dati non recenti'
-                      : demo
-                        ? 'Dati demo'
-                        : 'Agent attivo'}
+                        : tr('Recent data')
+                      : tr('Active agent')}
                   </Badge>
                 )}
               </div>
@@ -171,13 +190,26 @@ export function HostPage({
                   .filter(Boolean)
                   .join(' · ')}
               </p>
-              {!demo && /^\d+$/.test(nodeId) && (
+              {!consoleView && host.agent_id && (
+                <AgentVersion key={host.agent_id} host={host} />
+              )}
+              {!consoleView && /^\d+$/.test(nodeId) && (
                 <a className="host-link" href={'#/logs/' + nodeId + '/host'}>
-                  Log dell’host
+                  {tr('Host Log')}
                 </a>
               )}
             </div>
             <div className="actions">
+              {!consoleView && host.agent_id && /^\d+$/.test(nodeId) && (
+                <InventoryCheck key={nodeId} host={host} />
+              )}
+              <Button
+                onClick={() => {
+                  location.hash = '/network/ports/' + nodeId
+                }}
+              >
+                {tr('Ports')}
+              </Button>
               {!consoleView && /^\d+$/.test(nodeId) && (
                 <Button
                   onClick={() => {
@@ -187,18 +219,33 @@ export function HostPage({
                   <SquareTerminal /> Console
                 </Button>
               )}
-              <Button
-                variant="secondary"
-                disabled={refreshing}
-                onClick={refresh}
-              >
-                <RefreshCw className={refreshing ? 'spin' : ''} />
-                Aggiorna
-              </Button>
+              {/^\d+$/.test(nodeId) && (
+                <Button
+                  variant={filesView ? 'secondary' : 'primary'}
+                  aria-pressed={filesView}
+                  onClick={() => {
+                    location.hash = path + '/files'
+                  }}
+                >
+                  <FolderOpen /> Files
+                </Button>
+              )}
+              {!filesView && (
+                <Button
+                  variant="secondary"
+                  disabled={refreshing}
+                  onClick={refresh}
+                >
+                  <RefreshCw className={refreshing ? 'spin' : ''} />
+                  {tr('Refresh')}
+                </Button>
+              )}
             </div>
           </div>
-          {consoleView ? (
-            <React.Suspense fallback={<p>Caricamento console…</p>}>
+          {filesView ? (
+            <HostFiles key={nodeId} host={host} nodes={data.network || []} />
+          ) : consoleView ? (
+            <React.Suspense fallback={<p>{tr('Loading console…')}</p>}>
               <HostConsole
                 key={nodeId}
                 host={host}
@@ -209,7 +256,7 @@ export function HostPage({
           ) : (
             <>
               <div className="panel facts">
-                <Fact icon={Monitor} label="Sistema operativo">
+                <Fact icon={Monitor} label={tr('Operating system')}>
                   {[
                     identity?.platform || identity?.os,
                     identity?.platform_version,
@@ -220,7 +267,7 @@ export function HostPage({
                 <Fact icon={Server} label="Kernel">
                   {identity?.kernel_version}
                 </Fact>
-                <Fact icon={Cpu} label="CPU logiche">
+                <Fact icon={Cpu} label={tr('logical CPUs')}>
                   {metrics?.cpu?.logical_count}
                 </Fact>
                 <Fact icon={Clock} label="Uptime">
@@ -229,24 +276,28 @@ export function HostPage({
                 <Fact icon={Container} label="Container">
                   {total ?? '—'}
                 </Fact>
-                <Fact icon={Boxes} label="Servizi">
+                <Fact icon={Boxes} label={tr('Services')}>
                   {errors.services ? '—' : String(host.services.length)}
                 </Fact>
               </div>
               {!ready ? (
-                <p>Caricamento metriche…</p>
+                <p>{tr('Loading metrics…')}</p>
               ) : result.error ? (
-                <Alert tone="danger" title="Storico non disponibile">
+                <Alert tone="danger" title={tr('Historic not available')}>
                   {result.error}
                 </Alert>
               ) : !latest ? (
                 <div className="panel">
                   <EmptyState
-                    title="In attesa dei dati dell’agent"
+                    title={tr('Waiting for the data of the agent')}
                     description={
                       nodeId.startsWith('docker-')
-                        ? 'Collega l’ambiente Docker a un nodo di rete per ricevere le metriche.'
-                        : 'I grafici appariranno quando Pilot riceverà le prime misure per questo host.'
+                        ? tr(
+                            'Connect the Docker environment to a network node to receive metrics.',
+                          )
+                        : tr(
+                            'The charts will appear when Pilot receives the first measurements for this host.',
+                          )
                     }
                   />
                 </div>
@@ -254,37 +305,46 @@ export function HostPage({
                 <>
                   <div className="history-heading">
                     <div>
-                      <h2>Prestazioni</h2>
+                      <h2>{tr('Performance')}</h2>
                       <p>
-                        Ultimo campione · {new Date(end).toLocaleString('it')}
+                        {tr('Last sample ·')}{' '}
+                        {new Date(end).toLocaleString(locale)}
                       </p>
                     </div>
                     <Picker
-                      aria-label="Interfaccia per il traffico"
+                      aria-label={tr('Traffic interface')}
                       value={iface}
                       onValueChange={selectInterface}
                       options={[
-                        ['', 'Traffico · Interfacce fisiche'],
+                        ['', tr('Traffic · Physical Interfaces')],
                         ...(metrics?.network?.io || []).map((p) => [
                           p.name,
-                          'Traffico · ' + p.name,
+                          tr('Traffic ·') + ' ' + p.name,
                         ]),
                       ]}
                     />
-                    <div className="periods">
-                      {[15, 60, 120].map((m) => (
-                        <button
-                          key={m}
-                          aria-pressed={minutes === m}
-                          onClick={() => {
-                            range(m)
-                            setHover(null)
-                          }}
-                        >
-                          {m === 15 ? '15 min' : m / 60 + ' h'}
-                        </button>
-                      ))}
-                    </div>
+                    <SegmentedControl
+                      label={tr('Performance range')}
+                      value={String(minutes)}
+                      options={[
+                        {
+                          value: '15',
+                          label: '15 min',
+                        },
+                        {
+                          value: '60',
+                          label: '1 h',
+                        },
+                        {
+                          value: '120',
+                          label: '2 h',
+                        },
+                      ]}
+                      onValueChange={(value) => {
+                        range(Number(value))
+                        setHover(null)
+                      }}
+                    />
                   </div>
                   <div className="charts">
                     <MetricChart
@@ -292,28 +352,34 @@ export function HostPage({
                       icon={Cpu}
                       metric="cpu"
                       title="CPU"
-                      caption="Utilizzo"
+                      caption={tr('Usage')}
                     />
                     <MetricChart
                       {...charts}
                       icon={MemoryStick}
                       metric="ram"
-                      title="Memoria"
+                      title={tr('Memory')}
                       caption={capacity(metrics.memory)}
                     />
                     <MetricChart
                       {...charts}
                       icon={HardDrive}
                       metric="disk"
-                      title={'Disco ' + (latest.volume?.mountpoint || '')}
+                      title={
+                        tr('Disk') + ' ' + (latest.volume?.mountpoint || '')
+                      }
                       caption={capacity(latest.volume)}
                     />
                     <MetricChart
                       {...charts}
                       icon={ArrowDownUp}
                       metric="down"
-                      title={iface ? 'Traffico · ' + iface : 'Traffico di rete'}
-                      caption="Ricezione / Invio"
+                      title={
+                        iface
+                          ? tr('Traffic ·') + ' ' + iface
+                          : tr('Network traffic')
+                      }
+                      caption={tr('Receiving / Sending')}
                     />
                   </div>
                 </>
@@ -332,11 +398,11 @@ export function HostPage({
                       </div>
                     ))
                   ) : (
-                    <p>Nessun dato disponibile</p>
+                    <p>{tr('No data available')}</p>
                   )}
                 </section>
                 <section className="panel">
-                  <h2>Servizi associati</h2>
+                  <h2>{tr('Associated Services')}</h2>
                   {host.services.length ? (
                     host.services.map((s) => (
                       <div key={s.id} className="host-row">
@@ -349,8 +415,8 @@ export function HostPage({
                   ) : (
                     <p>
                       {errors.services
-                        ? 'Servizi non disponibili'
-                        : 'Nessun servizio associato'}
+                        ? tr('Services not available')
+                        : tr('No associated service')}
                     </p>
                   )}
                 </section>

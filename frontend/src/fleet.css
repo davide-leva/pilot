@@ -161,3 +161,11 @@
     color: var(--muted);
   }
 }
+.fleet .image-checked {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

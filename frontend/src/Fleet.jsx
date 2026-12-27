@@ -1,3 +1,4 @@
+import { tr, locale } from './i18n.js'
 import { Picker } from './Picker'
 import React, { useEffect, useState, useRef } from 'react'
 import { Button, Badge, Alert } from '@avel/ui'
@@ -5,8 +6,6 @@ import { Download, RefreshCw, Pause, Play, Search } from 'lucide-react'
 import {
   list,
   containers,
-  demo,
-  containerAction,
   agents,
   logStream,
   scanImages,
@@ -16,7 +15,7 @@ import {
 } from './api'
 import {
   inventory,
-  demoLog,
+  imageCheck,
   matchesLog,
   readLogs,
   logSources,
@@ -26,7 +25,6 @@ import {
 } from './fleet'
 import { Confirm } from './Overview'
 import './fleet.css'
-
 function Select({ label, value, change, options }) {
   return (
     <Picker
@@ -55,7 +53,7 @@ function SearchBox({ value, change, label }) {
 function Hosts({ rows, value, change }) {
   return (
     <Select
-      label="Tutti gli host"
+      label={tr('All hosts')}
       value={value}
       change={change}
       options={[...new Map(rows.map((r) => [r.host.id, r.host.name]))]}
@@ -64,6 +62,8 @@ function Hosts({ rows, value, change }) {
 }
 export function Fleet({ page, logKey }) {
   const logs = page === 'logs'
+  const previous = useRef(new Map())
+  const [requesting, setRequesting] = useState(false)
   const [version, reload] = useState(0),
     [snapshot, set] = useState(null)
   useEffect(() => {
@@ -75,37 +75,54 @@ export function Fleet({ page, logKey }) {
         list('docker'),
         logs
           ? list('services').catch((e) => {
-              errors.push('Servizi · ' + e.message)
+              errors.push(tr('Services ·') + ' ' + e.message)
               return []
             })
           : [],
-        logs && !demo ? agents() : [],
+        logs ? agents() : [],
       ])
       await Promise.all(
         hosts.map(async (host) => {
           try {
-            host.containers = await containers(host)
+            host.containers = await containers(host, {
+              includeOffline: !logs,
+            })
           } catch (e) {
             errors.push(host.name + ' · ' + e.message)
-            host.containers = []
+            host.readFailed = true
+            host.containers = previous.current.get(host.id) || []
           }
         }),
       )
-      const scanning = !logs && !demo && hosts.some((h) => h.scanning)
-      if (active && !demo && !logs)
+      if (!active) return
+      if (!logs)
+        previous.current = new Map(hosts.map((h) => [h.id, h.containers]))
+      const scanning = !logs && hosts.some((h) => h.scanning)
+      if (active && !logs)
         timer = setTimeout(() => reload((v) => v + 1), scanning ? 2500 : 15000)
       if (active)
         set({
           scanning,
-          rows:
-            logs && !demo
-              ? logSources(nodes, hosts, services)
-              : inventory(hosts, services),
+          rows: logs
+            ? logSources(nodes, hosts, services)
+            : inventory(hosts, services),
           errors,
         })
     }
     load().catch((e) => {
-      if (active) set({ errors: [e.message] })
+      if (!active) return
+      if (!logs) timer = setTimeout(() => reload((v) => v + 1), 15000)
+      set((old) => ({
+        errors: [e.message],
+        rows: old?.rows?.map((row) => ({
+          ...row,
+          host: {
+            ...row.host,
+            readFailed: true,
+          },
+          eligible: false,
+        })),
+      }))
     })
     return () => {
       clearTimeout(timer)
@@ -113,46 +130,61 @@ export function Fleet({ page, logKey }) {
     }
   }, [version, logs])
   async function refresh() {
-    if (!logs && !demo) {
-      set(null)
+    if (!logs) {
+      setRequesting(true)
       try {
         const result = await scanImages()
         if (!result.hosts)
           throw Error(
-            'Nessun agent disponibile. Verifica la connessione e la versione dell’agent.',
+            tr(
+              'No agent available. Check the connection and version of the agent.',
+            ),
           )
       } catch (e) {
-        set({ ...snapshot, errors: [e.message] })
+        set((old) => ({
+          ...old,
+          errors: [e.message],
+        }))
         return
+      } finally {
+        setRequesting(false)
       }
     }
-    if (!logs || demo) set(null)
+    if (!logs)
+      set((old) => ({
+        ...old,
+        scanning: true,
+      }))
     reload((v) => v + 1)
   }
   return (
     <>
       <div className="heading">
         <div>
-          <h1>{logs ? 'Log centralizzati' : 'Aggiornamenti Docker'}</h1>
+          <h1>{logs ? tr('Centralized logs') : tr('Docker Updates')}</h1>
           <p>
             {logs
-              ? demo
-                ? 'Consulta i messaggi di container e servizi su tutti gli host.'
-                : 'Consulta il journal degli host e i log dei container Docker.'
-              : 'Confronta le versioni delle immagini e scegli quali container aggiornare.'}
+              ? tr('See the host journal and Docker container logs.')
+              : tr(
+                  'Compare image versions and choose which container to upgrade.',
+                )}
           </p>
         </div>
         <Button
           variant="secondary"
-          disabled={!snapshot || snapshot.scanning}
+          disabled={!snapshot || requesting || snapshot.scanning}
           onClick={refresh}
         >
-          <RefreshCw className={!snapshot || snapshot.scanning ? 'spin' : ''} />
+          <RefreshCw
+            className={
+              !snapshot || requesting || snapshot.scanning ? 'spin' : ''
+            }
+          />
           {logs
-            ? 'Riconnetti'
-            : snapshot?.scanning
-              ? 'Verifica in corso…'
-              : 'Verifica di nuovo'}
+            ? tr('Reconnect')
+            : requesting || snapshot?.scanning
+              ? tr('Checking…')
+              : tr('Check again')}
         </Button>
       </div>
       {snapshot?.errors.map((e, i) => (
@@ -161,7 +193,7 @@ export function Fleet({ page, logKey }) {
         </Alert>
       ))}
       {!snapshot ? (
-        <p>Caricamento…</p>
+        <p>{tr('Loading…')}</p>
       ) : (
         snapshot.rows &&
         (logs ? (
@@ -169,13 +201,21 @@ export function Fleet({ page, logKey }) {
         ) : (
           <Updates
             rows={snapshot.rows}
-            scanning={snapshot.scanning}
+            scanning={requesting || snapshot.scanning}
             refreshRows={() => reload((v) => v + 1)}
           />
         ))
       )}
     </>
   )
+}
+function checkedTime(value) {
+  return new Date(value).toLocaleString(locale, {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 function Updates({ rows, scanning, refreshRows }) {
   const [host, setHost] = useState(''),
@@ -187,9 +227,7 @@ function Updates({ rows, scanning, refreshRows }) {
   const started = useRef(false)
   const [preparing, prepare] = useState(false)
   const [problem, fail] = useState('')
-  const available = demo
-    ? rows.filter((r) => r.c.image_update?.available)
-    : rows
+  const available = rows
   const visible = available.filter(
     (r) =>
       (!host || String(r.host.id) === host) &&
@@ -204,10 +242,6 @@ function Updates({ rows, scanning, refreshRows }) {
   const chosen = eligible.filter((r) => selected.includes(r.key))
   const all = chosen.length > 0 && chosen.length === eligible.length
   async function review(items) {
-    if (demo) {
-      confirm(items)
-      return
-    }
     started.current = false
     prepare(true)
     fail('')
@@ -217,9 +251,12 @@ function Updates({ rows, scanning, refreshRows }) {
         const plan = await prepareDocker(row.host.hostNodeId, 'update', {
           container: row.c.id,
         })
-        plans.push({ ...row, plan })
+        plans.push({
+          ...row,
+          plan,
+        })
         if (plan.update?.digest !== row.c.image_update.latest_version)
-          throw Error('Immagine cambiata. Ripeti la verifica.')
+          throw Error(tr('Changed image. Repeat the verification.'))
         if (
           plan.update.dependents?.some((d) =>
             items.some(
@@ -228,7 +265,9 @@ function Updates({ rows, scanning, refreshRows }) {
           )
         )
           throw Error(
-            'Aggiorna separatamente il proprietario della rete e le immagini dei suoi dipendenti.',
+            tr(
+              'Update the network owner and the images of its dependent containers separately.',
+            ),
           )
       }
       confirm(plans)
@@ -244,37 +283,39 @@ function Updates({ rows, scanning, refreshRows }) {
     for (const [i, r] of pending.entries()) {
       const status = (text) =>
         setProgress(r.host.name + ' · ' + r.name + ' · ' + text)
-      status('Invio')
+      status(tr('Send'))
       let result
       try {
-        if (demo) await containerAction(r.host, r.c, 'update')
-        else await followUpdate(r.plan, decidePlan, operations, status)
+        await followUpdate(r.plan, decidePlan, operations, status)
         result = {
           digest: r.c.image_update.latest_version,
           ok: true,
-          text: demo ? 'Aggiornato' : 'Verificato',
+          text: tr('Verified'),
         }
       } catch (e) {
-        result = { ok: false, text: e.message }
+        result = {
+          ok: false,
+          text: e.message,
+        }
       }
       report((prev) => ({
         ...prev,
         [r.key]: result,
         [r.host.id + ':' + r.name]: result,
       }))
-      if (!demo && !result.ok) {
+      if (!result.ok) {
         const rest = pending.slice(i + 1)
         await Promise.allSettled(
           rest.map((item) => decidePlan(item.plan, true)),
         )
         if (rest.length)
           fail(
-            'Sequenza interrotta. I restanti aggiornamenti non sono stati avviati.',
+            tr('Sequence interrupted. The remaining updates were not started.'),
           )
         break
       }
     }
-    if (!demo) refreshRows()
+    refreshRows()
     setProgress('')
     select([])
     confirm([])
@@ -282,17 +323,9 @@ function Updates({ rows, scanning, refreshRows }) {
   return (
     <section className="panel fleet">
       {problem && <Alert tone="danger">{problem}</Alert>}
-      {!demo && (
-        <div className="log-meta">
-          {scanning
-            ? 'Confronto dei digest con i registri in corso…'
-            : 'Usa “Verifica di nuovo” per controllare i tag. I risultati restano validi per 15 minuti.'}{' '}
-          <a href="#/operations">Piani e job</a>
-        </div>
-      )}
       <div className="fleet-tools">
         <SearchBox
-          label="Cerca container o immagine"
+          label={tr('Search container or image')}
           value={query}
           change={(v) => {
             search(v)
@@ -312,7 +345,8 @@ function Updates({ rows, scanning, refreshRows }) {
           onClick={() => review(chosen)}
         >
           <Download />
-          Aggiorna selezione ({chosen.length})
+          {tr('Update selection (')}
+          {chosen.length})
         </Button>
       </div>
       {visible.length ? (
@@ -323,7 +357,7 @@ function Updates({ rows, scanning, refreshRows }) {
                 <th>
                   <input
                     type="checkbox"
-                    aria-label="Seleziona tutti gli aggiornamenti"
+                    aria-label={tr('Select all updates')}
                     checked={all}
                     disabled={!eligible.length}
                     onChange={() =>
@@ -332,16 +366,16 @@ function Updates({ rows, scanning, refreshRows }) {
                   />
                   Container
                 </th>
-                <th>Host</th>
-                <th>Installata</th>
-                <th>Disponibile</th>
-                <th>Azione</th>
+                <th>{tr('Host')}</th>
+                <th>{tr('Installed')}</th>
+                <th>{tr('Available')}</th>
+                <th>{tr('Action')}</th>
               </tr>
             </thead>
             <tbody>
               {visible.map((r) => {
                 const { c, key } = r,
-                  u = c.image_update || {},
+                  u = imageCheck(c),
                   previous = results[r.host.id + ':' + r.name],
                   res =
                     results[key] ||
@@ -360,7 +394,11 @@ function Updates({ rows, scanning, refreshRows }) {
                       <input
                         type="checkbox"
                         aria-label={
-                          'Seleziona ' + r.name + ' su ' + r.host.name
+                          tr('Select') +
+                          ' ' +
+                          r.name +
+                          (' ' + tr('on') + ' ') +
+                          r.host.name
                         }
                         checked={selected.includes(key)}
                         disabled={
@@ -382,7 +420,22 @@ function Updates({ rows, scanning, refreshRows }) {
                       </a>
                       <small>{c.image?.replace(/:[^/:]+$/, '')}</small>
                     </td>
-                    <td data-label="Host">{r.host.name}</td>
+                    <td data-label="Host">
+                      {r.host.name}
+                      {u.checked_at && (
+                        <time
+                          className="image-checked"
+                          dateTime={u.checked_at}
+                          title={
+                            u.stale
+                              ? tr('Last available data')
+                              : tr('Last Verification')
+                          }
+                        >
+                          {checkedTime(u.checked_at)}
+                        </time>
+                      )}
+                    </td>
                     <td data-label="Installata">
                       <span title={done ? u.latest_version : current}>
                         {shortVersion(done ? u.latest_version : current)}
@@ -390,39 +443,41 @@ function Updates({ rows, scanning, refreshRows }) {
                     </td>
                     <td data-label="Disponibile">
                       <span title={u.latest_version}>
-                        {done
-                          ? '—'
-                          : shortVersion(u.latest_version) ||
-                            (demo ? 'Nuova immagine' : '—')}
+                        {done ? '—' : shortVersion(u.latest_version) || '—'}
                       </span>
                     </td>
                     <td>
-                      {res?.ok ? (
+                      {r.host.readFailed ? (
+                        <Badge tone="warning">
+                          {tr('Last available data')}
+                        </Badge>
+                      ) : res?.ok ? (
                         <Badge tone="success">{res.text}</Badge>
-                      ) : !demo &&
-                        r.host.can_scan &&
+                      ) : r.host.can_scan &&
                         r.host.stats?.reachable &&
                         u.checked_at &&
                         !u.problem &&
                         !u.stale &&
                         !u.available ? (
-                        <Badge tone="success">Aggiornato</Badge>
+                        <Badge tone="success">{tr('Updated')}</Badge>
                       ) : !r.eligible ? (
                         <Badge tone="warning">
-                          {!demo && !r.host.can_scan
-                            ? 'Agent da aggiornare'
-                            : !demo && !r.host.stats?.reachable
+                          {!r.host.can_scan
+                            ? tr('Agent update required')
+                            : !r.host.stats?.reachable
                               ? 'Host offline'
                               : u.problem ||
-                                (!demo && !u.checked_at
-                                  ? 'Da verificare'
+                                (!u.checked_at
+                                  ? r.host.scanning
+                                    ? tr('Checking…')
+                                    : tr('Waiting for verification')
                                   : u.stale
-                                    ? 'Dati obsoleti'
+                                    ? tr('Last available data')
                                     : r.host.stats?.reachable === false
                                       ? 'Host offline'
                                       : !u.available
-                                        ? 'Aggiornato'
-                                        : 'Container non attivo')}
+                                        ? tr('Updated')
+                                        : tr('Inactive container'))}
                         </Badge>
                       ) : (
                         <>
@@ -432,7 +487,7 @@ function Updates({ rows, scanning, refreshRows }) {
                             disabled={scanning || preparing}
                             onClick={() => review([r])}
                           >
-                            {res ? 'Riprova' : 'Aggiorna'}
+                            {res ? tr('Retry') : tr('Refresh')}
                           </Button>
                         </>
                       )}
@@ -446,17 +501,19 @@ function Updates({ rows, scanning, refreshRows }) {
       ) : (
         <p>
           {available.length
-            ? 'Nessun risultato per i filtri selezionati.'
-            : 'Nessun aggiornamento segnalato dagli host disponibili.'}
+            ? tr('No results for selected filters.')
+            : tr('No update reported by available hosts.')}
         </p>
       )}
       {pending.length > 0 && (
         <Confirm
-          title="Aggiornare le immagini?"
-          description="I container selezionati potrebbero riavviarsi e interrompere temporaneamente i servizi."
-          action="Conferma aggiornamento"
+          title={tr('Update images?')}
+          description={tr(
+            'Selected containers could reboot and temporarily stop services.',
+          )}
+          action={tr('Confirm update')}
           close={() => {
-            if (!demo && !started.current)
+            if (!started.current)
               for (const r of pending) decidePlan(r.plan, true).catch(() => {})
             confirm([])
           }}
@@ -465,32 +522,44 @@ function Updates({ rows, scanning, refreshRows }) {
           {pending.map((r) => (
             <p key={r.key}>
               {r.host.name} · {r.name} →{' '}
-              {shortVersion(r.c.image_update.latest_version) ||
-                'Nuova immagine'}
+              {shortVersion(r.c.image_update.latest_version) || tr('New image')}
               {r.plan?.update.dependents?.map((d) => (
                 <span key={d.id}>
                   <br />
                   {d.stack && d.stack + ' / '}
                   {d.name} ·{' '}
                   {d.state === 'running'
-                    ? 'Riavvio dopo verifica di rete e VPN'
-                    : 'Resta fermo'}
+                    ? tr('Reboot after network and VPN verification')
+                    : tr('Stay stopped')}
                 </span>
               ))}
             </p>
           ))}
-          {progress && <p role="status">Aggiornamento di {progress}…</p>}
+          {progress && (
+            <p role="status">
+              {tr('Update of')} {progress}…
+            </p>
+          )}
         </Confirm>
       )}
     </section>
   )
 }
-
-const empty = { host: '', container: '', service: '', level: '', query: '' }
+const empty = {
+  host: '',
+  container: '',
+  service: '',
+  level: '',
+  query: '',
+}
 function Logs({ rows, logKey }) {
   const [filters, set] = useState(() =>
       logKey
-        ? { ...empty, container: logKey, host: logKey.split(':')[0] }
+        ? {
+            ...empty,
+            container: logKey,
+            host: logKey.split(':')[0],
+          }
         : empty,
     ),
     [entries, write] = useState([]),
@@ -500,41 +569,24 @@ function Logs({ rows, logKey }) {
     [archive, enableArchive] = useState(false),
     [tail, setTail] = useState(100),
     [warning, warn] = useState('')
-  const target =
-    !demo && filters.service.startsWith('Pilot · ')
-      ? rows.find((r) => r.services.includes(filters.service))
-      : null
-  const service = demo || target ? '' : filters.service
-  const [node, source] = demo
-    ? []
-    : target || filters.container
+  const target = filters.service.startsWith('Pilot · ')
+    ? rows.find((r) => r.services.includes(filters.service))
+    : null
+  const service = target ? '' : filters.service
+  const [node, source] =
+    target || filters.container
       ? (target?.key || filters.container).split(':')
       : [filters.host]
   useEffect(() => {
     const controller = new AbortController()
     const append = (batch) => write((old) => mergeLogs(old, batch))
-    if (demo) {
-      const running = rows.filter((r) => r.c.state === 'running')
-      if (!running.length) return
-      const now = Date.now()
-      let i = 100
-      append(
-        Array.from({ length: i }, (_, j) =>
-          demoLog(running, j, now - (i - j) * 2000),
-        ),
-      )
-      connect(true)
-      const timer = setInterval(
-        () => append([demoLog(running, i++, Date.now())]),
-        2000,
-      )
-      return () => clearInterval(timer)
-    }
     if (!rows.length) return
     if (source && !rows.some((r) => r.key === node + ':' + source)) {
       write([])
       fail(
-        'Sorgente assente dall’inventario. Azzera i filtri o aggiorna la connessione.',
+        tr(
+          'Source absent from inventory. Clear filters or update the connection.',
+        ),
       )
       connect(false)
       return
@@ -581,7 +633,9 @@ function Logs({ rows, logKey }) {
       if (controller.signal.aborted) return
       connect(false)
       fail(
-        'Connessione interrotta o agent non disponibile. Riconnessione automatica…',
+        tr(
+          'Interrupted connection or agent not available. Automatic connection…',
+        ),
       )
       retry = setTimeout(start, delay)
       delay = Math.min(delay * 2, 15000)
@@ -601,27 +655,32 @@ function Logs({ rows, logKey }) {
       ...filters,
       [key]: value,
       ...(key === 'host'
-        ? { service: '', container: '' }
+        ? {
+            service: '',
+            container: '',
+          }
         : key === 'service'
-          ? { container: '' }
+          ? {
+              container: '',
+            }
           : {}),
     })
   return (
     <section className="panel fleet">
       <div className="fleet-tools">
         <SearchBox
-          label="Cerca nei log"
+          label={tr('Search in logs')}
           value={filters.query}
           change={change('query')}
         />
         <Badge tone={paused || !connected ? 'neutral' : 'success'}>
           {paused
-            ? 'In pausa'
+            ? tr('Paused')
             : connected
-              ? 'In diretta'
+              ? tr('Live')
               : error
-                ? 'Disconnesso'
-                : 'In attesa'}
+                ? tr('Disconnected')
+                : tr('Pending')}
         </Badge>
         <Button
           variant="secondary"
@@ -629,13 +688,13 @@ function Logs({ rows, logKey }) {
           onClick={() => pause(paused ? null : entries)}
         >
           {paused ? <Play /> : <Pause />}
-          {paused ? 'Riprendi' : 'Pausa'}
+          {paused ? tr('Resume') : tr('Pause')}
         </Button>
       </div>
       <div className="fleet-tools log-filters">
         <Hosts rows={rows} value={filters.host} change={change('host')} />
         <Select
-          label="Tutti i servizi"
+          label={tr('All services')}
           options={[...new Set(scoped.flatMap((r) => r.services))]
             .sort()
             .map((s) => [s, s])}
@@ -643,7 +702,7 @@ function Logs({ rows, logKey }) {
           change={change('service')}
         />
         <Select
-          label={demo ? 'Tutti i container' : 'Tutte le sorgenti'}
+          label={tr('All sources [origins]')}
           options={scoped
             .filter(
               (r) => !filters.service || r.services.includes(filters.service),
@@ -653,7 +712,7 @@ function Logs({ rows, logKey }) {
           change={change('container')}
         />
         <Select
-          label="Tutti i livelli"
+          label={tr('All levels')}
           options={['debug', 'info', 'warn', 'error', 'fatal'].map((l) => [
             l,
             l.toUpperCase(),
@@ -662,21 +721,23 @@ function Logs({ rows, logKey }) {
           change={change('level')}
         />
         <Button variant="ghost" onClick={() => set(empty)}>
-          Azzera filtri
+          {tr('Reset filters')}
         </Button>
       </div>
       {warning && <Alert tone="warning">{warning}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
-      {!demo && !rows.length && <p>Nessun agent registrato.</p>}
+      {!rows.length && <p>{tr('No registered agent.')}</p>}
       <div className="log-meta">
-        {visible.length} messaggi · Più recenti in alto
-        {demo ? ' · Dati simulati' : ''}
+        {visible.length} {tr('· Newest messages in the top')}
+        {''}
         {archive && (
           <Button
             variant="ghost"
             onClick={() => setTail(tail === 100 ? 500 : 100)}
           >
-            {tail === 100 ? 'Storico 24 ore · fino a 500' : 'Ultimi 100'}
+            {tail === 100
+              ? tr('Historical 24 hours · up to 500')
+              : tr('Last 100')}
           </Button>
         )}
       </div>
@@ -686,8 +747,8 @@ function Logs({ rows, logKey }) {
             className="log-entry"
             key={r.key + ':' + (r.id || r.time + ':' + i)}
           >
-            <time title={new Date(r.time).toLocaleString('it')}>
-              {new Date(r.time).toLocaleTimeString('it')}
+            <time title={new Date(r.time).toLocaleString(locale)}>
+              {new Date(r.time).toLocaleTimeString(locale)}
             </time>
             <b data-level={r.level}>{r.level.toUpperCase()}</b>
             <span>{r.host.name}</span>
@@ -707,8 +768,8 @@ function Logs({ rows, logKey }) {
         {!visible.length && (
           <p>
             {entries.length
-              ? 'Nessun messaggio corrisponde ai filtri.'
-              : 'Nessun messaggio disponibile.'}
+              ? tr('No message corresponds to the filters.')
+              : tr('No message available.')}
           </p>
         )}
       </div>
