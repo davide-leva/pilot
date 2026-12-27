@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Pilot · ambiente di deploy",
+  "title": "Pilot · deployment environment",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "name", "deploy"],
@@ -13,9 +13,9 @@
       "additionalProperties": false,
       "required": ["host", "stack", "compose", "triggers"],
       "properties": {
-        "host": {"type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$", "description": "Hostname dell’agent da autorizzare in Pilot."},
+        "host": {"type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$", "description": "Agent hostname to authorize in Pilot."},
         "stack": {"$ref": "#/definitions/id"},
-        "irreversible": {"type": "boolean", "description": "Disabilita il rollback per una release irreversibile."},
+        "irreversible": {"type": "boolean", "description": "Disable rollback for an irreversible release."},
         "compose": {"const": "compose.yml"},
         "triggers": {
           "type": "array", "minItems": 1, "maxItems": 1,
@@ -24,7 +24,7 @@
             "required": ["event", "workflow", "branch"],
             "properties": {
               "event": {"const": "build.success"},
-              "workflow": {"type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$", "description": "Nome del file in .gitea/workflows senza .yml."},
+              "workflow": {"type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$", "description": "Workflow filename in .gitea/workflows without the .yml extension."},
               "branch": {"type": "string", "maxLength": 240, "pattern": "^(?!.*[.][.])[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}(/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100})*$"}
             }
           }
