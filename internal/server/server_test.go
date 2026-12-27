@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"pilot/internal/agents"
 	"pilot/internal/testdb"
 )
 
@@ -64,4 +65,43 @@ func TestSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(t, h, "GET", "session", "", token, 401)
+}
+
+func TestRemoveAgent(t *testing.T) {
+	db := testdb.Open(t)
+	hub, rpc, err := agents.New(db, t.TempDir()+"/ca")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rpc.Stop()
+	h := Router(db, fstest.MapFS{}, hub, nil, nil)
+	if _, err = db.Exec(`INSERT INTO hosts(hostname) VALUES ('node');
+ INSERT INTO agents(id,host_id,certificate_hash) SELECT 'test-agent',id,'test' FROM hosts;
+ INSERT INTO users(username,password_hash) VALUES('admin','unused'),('reader','unused')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"admin", "reader"} {
+		if _, err = db.Exec("INSERT INTO sessions(token_hash,user_id,expires_at) SELECT $1,id,now()+interval '1 hour' FROM users WHERE username=$2", codeHash(name), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const path = "agents/test-agent"
+	const update = path + "/update"
+	const payload = `{"repo":"https://github.com/davide-leva/pilot"}`
+	call(t, h, "POST", update, payload, "reader", 403)
+	call(t, h, "POST", update, payload, "admin", 409)
+	if _, err = db.Exec("UPDATE agents SET version='1.0.0',last_seen=now(),capabilities=ARRAY['agent.manual-update.v1']"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, h, "POST", update, `{"repo":"https://github.com/other/pilot"}`, "admin", 409)
+	call(t, h, "POST", update, payload, "admin", 202)
+	call(t, h, "POST", update, payload, "admin", 409)
+	if _, err = db.Exec("UPDATE agents SET update_until=now()-interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, h, "POST", update, payload, "admin", 202)
+	call(t, h, "DELETE", path, "", "", 401)
+	call(t, h, "DELETE", path, "", "reader", 403)
+	call(t, h, "DELETE", path, "", "admin", 204)
+	call(t, h, "DELETE", path, "", "admin", 404)
 }

@@ -60,7 +60,23 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if len(os.Args) >= 3 && os.Args[1] == "publish-service" {
+	if len(os.Args) == 3 && os.Args[1] == "register-hook" {
+		result, e := server.RegisterProjectHook(ctx, db, vault, os.Args[2])
+		if e != nil {
+			log.Fatal(e)
+		}
+		json.NewEncoder(os.Stdout).Encode(result)
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "check-build" {
+		result, e := server.CheckBuild(ctx, db, vault, os.Args[2])
+		if e != nil {
+			log.Fatal(e)
+		}
+		json.NewEncoder(os.Stdout).Encode(result)
+		return
+	}
+	if len(os.Args) >= 3 && (os.Args[1] == "publish-service" || os.Args[1] == "sync-service-proxy") {
 		id, e := strconv.ParseInt(os.Args[2], 10, 64)
 		if e != nil || id <= 0 || len(os.Args) > 4 {
 			log.Fatal("publish-service ID [PIANO]")
@@ -68,6 +84,16 @@ func main() {
 		var user int64
 		if db.QueryRowContext(ctx, "SELECT id FROM users WHERE username='admin'").Scan(&user) != nil {
 			log.Fatal("Amministratore non disponibile")
+		}
+		if os.Args[1] == "sync-service-proxy" {
+			if len(os.Args) != 3 {
+				log.Fatal("sync-service-proxy ID")
+			}
+			if err = server.SyncServiceProxy(context.Background(), db, vault, user, id); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Println("Proxy NPM verificato")
+			return
 		}
 		var plan string
 		if len(os.Args) == 4 {
@@ -84,6 +110,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	server.RunProviderSync(context.Background(), db, vault)
 	go monitor.Run(context.Background(), db, vault)
 	go server.PurgeChats(context.Background(), db)
 	go server.FollowInterventions(context.Background(), db)

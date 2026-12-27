@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	instance "pilot/internal/settings"
 
 	"pilot/internal/agents"
+	"pilot/internal/catalog"
 	"pilot/internal/operations"
 	"pilot/internal/secrets"
 	"strings"
@@ -64,6 +66,10 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 				next.ServeHTTP(w, r)
 			})
 		})
+		r.Get("/schemas/pilot.json", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/schema+json")
+			w.Write(pilotSchema)
+		})
 		r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			defer cancel()
@@ -73,14 +79,23 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 			}
 			json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 		})
+		r.Get("/maintenance/preview", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, catalog.MaintenanceHTML())
+		})
 		r.Post("/login", func(w http.ResponseWriter, r *http.Request) { a.login(w, r, vault) })
+		r.Post("/login/otp", a.verifyLogin(vault))
 		r.Get("/setup/status", a.setupStatus)
 		if vault != nil {
 			r.Post("/setup/prepare", a.enrollAdmin(vault, true))
 			r.Post("/setup/admin", a.enrollAdmin(vault, false))
 			a.setupRoutes(r, hub, vault)
+			a.backupRoutes(r)
 		}
 		a.inventory(r)
+		a.volumeRoutes(r, hub)
+		r.Get("/notifications", a.authorized(a.notifications))
+		r.Put("/notifications", a.authorized(a.notifications))
 		r.Group(func(r chi.Router) {
 			r.Use(func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +110,7 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 		})
 		if vault != nil {
 			a.secretRoutes(r, vault)
+			a.pveRoutes(r, vault)
 			a.catalogRoutes(r, vault, engine)
 		}
 		if engine != nil {
@@ -102,9 +118,28 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 			a.reviewRoutes(r)
 		}
 		r.Get("/session", a.session)
+		r.Get("/dashboard/layout", a.authorized(a.dashboardLayout))
+		r.Put("/dashboard/layout", a.authorized(a.dashboardLayout))
+		r.Get("/dashboard/cards", a.authorized(a.dashboardCards))
+		r.Put("/dashboard/cards", a.authorized(a.dashboardCards))
 		if hub != nil {
-			r.Get("/console/{id}", a.console(hub))
+			r.Get("/console/{id}", a.console(hub, o.consoles))
+			r.Post("/files", a.admin(a.hostFiles(hub)))
+			r.Post("/files/zip", a.admin(a.filesZIP(hub)))
 			r.Get("/logs/stream", a.authorized(a.logStream(hub.LogsBroker)))
+			r.Post("/agents/{id}/update", a.admin(a.updateAgent))
+			r.Delete("/agents/{id}", a.admin(func(w http.ResponseWriter, r *http.Request) {
+				err := hub.Remove(r.Context(), chi.URLParam(r, "id"), r.Context().Value(userKey{}).(int64))
+				if errors.Is(err, sql.ErrNoRows) {
+					fail(w, 404, "Agent già rimosso o non trovato")
+					return
+				}
+				if err != nil {
+					unavailable(w)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
 			r.Get("/agents", a.authorized(func(w http.ResponseWriter, r *http.Request) {
 				rows, err := hub.List(r.Context())
 				if err != nil {
@@ -153,30 +188,117 @@ func (a api) login(w http.ResponseWriter, r *http.Request, v *secrets.Vault) {
 	ctx := r.Context()
 	var id int64
 	var hash string
-	var factor []byte
 	// B01 has a single administrator. Compare the hash even for an unknown name.
-	if err := a.db.QueryRowContext(ctx, "SELECT id,password_hash,factor FROM users WHERE username='admin'").Scan(&id, &hash, &factor); err != nil {
+	if err := a.db.QueryRowContext(ctx, "SELECT id,password_hash FROM users WHERE username='admin'").Scan(&id, &hash); err != nil {
 		unavailable(w)
 		return
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)) != nil || body.Username != "admin" || len(factor) > 0 && !a.consumeFactor(ctx, v, id, factor, body.OTP) {
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(body.Password)) != nil || body.Username != "admin" {
 		fail(w, 401, "Credenziali non valide")
 		return
 	}
-	a.issueSession(w, r, id)
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	defer tx.Rollback()
+	// Serialize login and changes to the second factor.
+	var factor []byte
+	if tx.QueryRowContext(ctx, "SELECT factor FROM users WHERE id=$1 AND password_hash=$2 FOR UPDATE", id, hash).Scan(&factor) != nil {
+		unavailable(w)
+		return
+	}
+	if factor != nil {
+		if body.OTP == "" {
+			challenge := rand.Text()
+			if _, err = tx.ExecContext(ctx, "DELETE FROM login_challenges WHERE expires_at<=now()"); err != nil {
+				unavailable(w)
+				return
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT INTO login_challenges(digest,user_id) VALUES($1,$2)", codeHash(challenge), id); err != nil || tx.Commit() != nil {
+				unavailable(w)
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			json.NewEncoder(w).Encode(object{"challenge": challenge})
+			return
+		}
+		// Existing API clients may supply both factors in one request.
+		if !consumeFactor(ctx, tx, v, id, factor, body.OTP) {
+			fail(w, 401, "Credenziali non valide")
+			return
+		}
+	}
+	issueSession(w, r, tx, id)
 }
-func (a api) issueSession(w http.ResponseWriter, r *http.Request, id int64) {
+
+func (a api) verifyLogin(v *secrets.Vault) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Challenge, OTP string }
+		if !bodyJSON(w, r, &in) || in.Challenge == "" || in.OTP == "" {
+			fail(w, 400, "Inserisci il codice")
+			return
+		}
+		ctx := r.Context()
+		tx, err := a.db.BeginTx(ctx, nil)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		defer tx.Rollback()
+		digest := codeHash(in.Challenge)
+		var id int64
+		var factor []byte
+		var attempts int
+		err = tx.QueryRowContext(ctx, `SELECT u.id,u.factor,c.attempts FROM users u JOIN login_challenges c ON c.user_id=u.id
+ WHERE c.digest=$1 AND c.expires_at>clock_timestamp() AND u.factor IS NOT NULL FOR UPDATE OF u,c`, digest).Scan(&id, &factor, &attempts)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 410, "Verifica scaduta. Accedi di nuovo.")
+			return
+		}
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		valid := consumeFactor(ctx, tx, v, id, factor, in.OTP)
+		if valid || attempts <= 1 {
+			_, err = tx.ExecContext(ctx, "DELETE FROM login_challenges WHERE digest=$1", digest)
+		} else {
+			_, err = tx.ExecContext(ctx, "UPDATE login_challenges SET attempts=attempts-1 WHERE digest=$1", digest)
+		}
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		if valid {
+			issueSession(w, r, tx, id)
+			return
+		}
+		if tx.Commit() != nil {
+			unavailable(w)
+			return
+		}
+		if attempts <= 1 {
+			fail(w, 410, "Troppi tentativi. Accedi di nuovo.")
+			return
+		}
+		fail(w, 401, "Codice non valido o già usato. Riprova.")
+	}
+}
+
+func issueSession(w http.ResponseWriter, r *http.Request, tx *sql.Tx, id int64) {
 	ctx := r.Context()
 	token := make([]byte, 32)
 	rand.Read(token)
 	value := base64.RawURLEncoding.EncodeToString(token)
 	digest := sha256.Sum256([]byte(value))
-	if _, err := a.db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at<=now()"); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at<=now()"); err != nil {
 		unavailable(w)
 		return
 	}
 	var expiry time.Time
-	if err := a.db.QueryRowContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours') RETURNING expires_at", digest[:], id).Scan(&expiry); err != nil {
+	if err := tx.QueryRowContext(ctx, "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours') RETURNING expires_at", digest[:], id).Scan(&expiry); err != nil || tx.Commit() != nil {
 		unavailable(w)
 		return
 	}
@@ -227,6 +349,17 @@ func (a api) session(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"username": user, "expires_at": expiry, "assistant": provider, "model": model, "copilot": provider != "" && copilotEnabled()})
 }
 
+func (a api) admin(fn http.HandlerFunc) http.HandlerFunc {
+	return a.authorized(func(w http.ResponseWriter, r *http.Request) {
+		var ok bool
+		if a.db.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT FROM users WHERE username='admin' AND id=$1)", r.Context().Value(userKey{})).Scan(&ok) != nil || !ok {
+			fail(w, 403, "Accesso riservato all’amministratore")
+			return
+		}
+		fn(w, r)
+	})
+}
+
 func (a api) authorized(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -248,3 +381,6 @@ func (a api) authorized(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
 	}
 }
+
+//go:embed pilot.schema.json
+var pilotSchema []byte
