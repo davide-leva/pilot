@@ -14,10 +14,19 @@ import (
 
 const ServerName = "pilot.internal"
 
+type ServiceConfig struct {
+	Server           string
+	Console          bool
+	AssistantConsole bool
+	AssistantShell   string
+}
+
 type KeyPair struct {
-	DER []byte
-	CA  []byte
-	Key ed25519.PrivateKey
+	Service    *ServiceConfig `json:"service,omitempty"`
+	DeployRoot string         `json:"deploy_root,omitempty"`
+	DER        []byte
+	CA         []byte
+	Key        ed25519.PrivateKey
 }
 
 func (p KeyPair) TLS() tls.Certificate {

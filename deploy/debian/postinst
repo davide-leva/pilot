@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    if [ -f /var/lib/pilot-agent/identity.json ] && systemctl is-active --quiet pilot-agent.service; then
+        deb-systemd-invoke restart pilot-agent.service
+    fi
+fi

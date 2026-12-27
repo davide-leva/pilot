@@ -1,0 +1,17 @@
+[Unit]
+Description=Pilot host agent
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/var/lib/pilot-agent/identity.json
+
+[Service]
+Type=exec
+StateDirectory=pilot-agent
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/pilot-agent
+ExecStart=/usr/bin/pilot-agent --systemd
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target
