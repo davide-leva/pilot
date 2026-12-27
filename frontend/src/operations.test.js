@@ -6,10 +6,11 @@ import {
   groupStacks,
   targets,
   serviceTarget,
+  serviceDependencies,
   validity,
 } from './operations.js'
 import { merge } from './resources.js'
-import { initial, demoHosts } from './demo.js'
+import { hosts as inventoryHosts, services } from './inventory.fixture.js'
 
 const service = {
   id: 1,
@@ -52,6 +53,21 @@ test('A complete service chain matches canonical URLs and single-level wildcard 
   )
   assert.equal(certificateFor('app.eu.example.org', [wildcard]), undefined)
   assert.equal(certificateFor('example.org', [wildcard]), undefined)
+  assert.equal(
+    certificateFor(service.domain, [
+      { domain: service.domain, expires_at: '2000-01-01' },
+      wildcard,
+    ]),
+    wildcard,
+  )
+  assert.equal(
+    audit({
+      ...source,
+      routes: [{ ...proxy, certificate_id: 9 }],
+      certs: [{ ...wildcard, key: '7/*.example.org' }],
+    }).find((row) => row.kind === 'certs').state,
+    'missing',
+  )
   assert.equal(validity({ expires_at: '2000-01-01' }), 'expired')
 })
 test('Missing provider data is not reported as deletion, external names cannot be claimed', () => {
@@ -80,23 +96,24 @@ test('Static proxy differences survive the inventory merge', () => {
   assert.match(row.desired, /10\.0\.0\.2/)
 })
 test('Detect a changed destination, a missing DNS record and missing TLS separately', () => {
-  const plan = audit({ ...initial(), ingress: '203.0.113.42' })
+  const plan = audit({
+    ...source,
+    records: [],
+    certs: [],
+    routes: [{ ...proxy, upstream: 'http://other:8080' }],
+  })
   assert.deepEqual(
-    plan
-      .filter((r) => r.service && r.state !== 'ok')
-      .map((r) => [r.service.name, r.kind, r.state]),
-    [
-      ['Jellyfin', 'routes', 'changed'],
-      ['Plex', 'records', 'missing'],
-      ['Portainer', 'certs', 'missing'],
-    ],
+    Object.fromEntries(
+      plan.filter((r) => r.service).map((r) => [r.kind, r.state]),
+    ),
+    { routes: 'changed', records: 'missing', certs: 'missing' },
   )
 })
 test('A stack is scoped to an environment and actions only select eligible containers', () => {
-  const [harbor, atlas] = demoHosts()
+  const [harbor, atlas] = inventoryHosts()
   const media = (h) => groupStacks(h.containers).find((s) => s.name === 'media')
-  assert.equal(media(harbor).containers.length, 27)
-  assert.equal(media(atlas).containers.length, 10)
+  assert.equal(media(harbor).containers.length, 1)
+  assert.equal(media(atlas).containers.length, 1)
   const stack = {
     containers: [
       { state: 'running', image_update: { available: true } },
@@ -112,11 +129,38 @@ test('A stack is scoped to an environment and actions only select eligible conta
   assert.equal(targets(stack, 'delete').length, 0)
 })
 test('Resolve an explicit container first and never assume an ambiguous port binding', () => {
-  const hosts = demoHosts()
-  const s = initial().services[0]
+  const hosts = inventoryHosts()
+  const s = services[0]
   assert.equal(serviceTarget(s, hosts).container.id, s.docker_container_id)
   const byPort = { upstream: s.upstream }
   assert.equal(serviceTarget(byPort, hosts).container.id, s.docker_container_id)
   hosts[0].containers.push({ ...hosts[0].containers[0], id: 'another' })
   assert.equal(serviceTarget(byPort, hosts).container, undefined)
+})
+
+test('Live chain uses the saved DNS target, assigned certificate and inventory freshness', () => {
+  const data = {
+    records: [{ ...dns, service_id: 1 }],
+    routes: [{ ...proxy, service_id: 1, certificate_id: 7 }],
+    providers: [
+      { kind: 'cloudflare', status: 'ready' },
+      { kind: 'npm', status: 'ready' },
+    ],
+    certs: [{ ...wildcard, key: '8/*.example.org' }],
+  }
+  const check = () =>
+    serviceDependencies(
+      { ...service, dns_target: ingress },
+      data,
+      '192.0.2.15',
+    ).map((row) => row.state)
+  assert.deepEqual(check(), ['ok', 'ok', 'missing'])
+  data.certs[0].key = '7/*.example.org'
+  data.routes[0].upstream = 'https://other.example.org'
+  assert.deepEqual(check(), ['ok', 'changed', 'ok'])
+  data.providers[1].status = 'unknown'
+  data.records = []
+  assert.deepEqual(check(), ['missing', 'unknown', 'unknown'])
+  data.records = undefined
+  assert.deepEqual(check(), ['unknown', 'unknown', 'unknown'])
 })

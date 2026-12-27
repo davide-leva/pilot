@@ -1,3 +1,4 @@
+import { tr, locale } from './i18n.js'
 import { address, published } from './dockerData.js'
 
 export const domainKey = (value) =>
@@ -5,30 +6,35 @@ export const domainKey = (value) =>
     .trim()
     .toLowerCase()
     .replace(/\.$/, '')
-export const names = { records: 'DNS', routes: 'Proxy', certs: 'Certificato' }
+export const names = {
+  records: 'DNS',
+  routes: 'Proxy',
+  certs: tr('Certificate'),
+}
 export const states = {
-  ok: ['Sincronizzata', 'success'],
-  missing: ['Mancante', 'danger'],
-  changed: ['Modificata', 'warning'],
-  conflict: ['Conflitto', 'danger'],
-  orphan: ['Orfana', 'warning'],
-  unknown: ['Da verificare', 'neutral'],
-  expired: ['Scaduto', 'danger'],
-  expiring: ['In scadenza', 'warning'],
-  external: ['Esterna', 'neutral'],
+  ok: [tr('Synchronized [feminine]'), 'success'],
+  missing: [tr('Missing'), 'danger'],
+  changed: [tr('Modified [feminine]'), 'warning'],
+  conflict: [tr('Conflict'), 'danger'],
+  orphan: [tr('Orphan'), 'warning'],
+  unknown: [tr('Unknown'), 'neutral'],
+  expired: [tr('Expired'), 'danger'],
+  expiring: [tr('Expiring soon'), 'warning'],
+  external: [tr('External'), 'neutral'],
 }
 export const serviceStates = {
   up: ['Online', 'success'],
-  running: ['Container attivo', 'success'],
-  unknown: ['Da verificare', 'neutral'],
+  degraded: [tr('Degraded'), 'warning'],
+  running: [tr('Active container'), 'success'],
+  unknown: [tr('Unknown'), 'neutral'],
   down: ['Offline', 'danger'],
-  maintenance: ['Manutenzione', 'warning'],
-  conflict: ['Conflitto', 'danger'],
-  error: ['Errore', 'danger'],
-  updating: ['Aggiornamento', 'info'],
-  pending: ['In attesa', 'neutral'],
-  ready: ['Pronto', 'info'],
-  disabled: ['Disabilitato', 'neutral'],
+  maintenance: [tr('Maintenance'), 'warning'],
+  conflict: [tr('Conflict'), 'danger'],
+  error: [tr('Error'), 'danger'],
+  updating: [tr('Update'), 'info'],
+  pending: [tr('Pending'), 'neutral'],
+  ready: [tr('Ready'), 'info'],
+  disabled: [tr('Disabled [permission]'), 'neutral'],
 }
 export function serviceState(s) {
   return (
@@ -38,7 +44,7 @@ export function serviceState(s) {
         : s.maintenance
           ? 'maintenance'
           : s.status?.code
-    ] || ['Non rilevato', 'neutral']
+    ] || [tr('Not detected'), 'neutral']
   )
 }
 export function serviceTarget(service, hosts = []) {
@@ -64,9 +70,14 @@ export function certificateFor(domain, certs) {
   const name = domainKey(domain),
     labels = name.split('.')
   const wildcard = labels.length > 2 ? '*.' + labels.slice(1).join('.') : null
+  const candidates = [name, wildcard]
+    .filter(Boolean)
+    .flatMap(
+      (target) => certs?.filter((c) => domainKey(c.domain) === target) ?? [],
+    )
   return (
-    certs?.find((c) => domainKey(c.domain) === name) ||
-    certs?.find((c) => domainKey(c.domain) === wildcard)
+    candidates.find((c) => Date.parse(c.expires_at) > Date.now()) ??
+    candidates[0]
   )
 }
 export function validity(cert, now = Date.now()) {
@@ -92,20 +103,20 @@ export function describe(kind, r) {
     return [
       r.record_type,
       r.value,
-      r.ttl === 1 ? 'TTL auto' : r.ttl + ' s',
+      r.ttl === 1 ? tr('Automatic TTL') : r.ttl + ' s',
     ].join(' · ')
   if (kind === 'routes')
     return [
       r.upstream,
       r.tls ? 'TLS' : 'HTTP',
-      r.websocket ? 'WebSocket attivo' : 'WebSocket disattivato',
+      r.websocket ? tr('WebSocket active') : tr('WebSocket disabled'),
     ].join(' · ')
   return (
     r.domain +
     ' · ' +
     (validity(r) === 'unknown'
-      ? 'Scadenza sconosciuta'
-      : new Date(r.expires_at).toLocaleDateString('it'))
+      ? tr('Expiry unknown')
+      : new Date(r.expires_at).toLocaleDateString(locale))
   )
 }
 export const needsReview = (r) => !['ok', 'external'].includes(r.state)
@@ -171,16 +182,26 @@ export function audit(data) {
       expected,
       desired:
         service?.maintenance && !dns
-          ? 'Proxy di manutenzione'
+          ? tr('Maintenance Proxy')
           : dns && !expected.value
-            ? 'Indirizzo di ingresso non disponibile'
+            ? tr('Input address not available')
             : describe(kind, expected),
       actual: describe(kind, found),
     })
   }
   function tls(r, service) {
     if (!r.tls) return
-    const found = certificateFor(r.domain, data.certs)
+    const route = actual.routes?.find(
+      (item) => domainKey(item.domain) === domainKey(r.domain),
+    )
+    const found = certificateFor(
+      r.domain,
+      route?.certificate_id
+        ? data.certs?.filter(
+            (item) => item.key?.split('/')[0] === String(route.certificate_id),
+          )
+        : data.certs,
+    )
     if (found) used.add(found)
     rows.push({
       kind: 'certs',
@@ -188,7 +209,7 @@ export function audit(data) {
       service,
       found,
       state: !data.certs ? 'unknown' : found ? validity(found) : 'missing',
-      desired: 'Certificato TLS valido',
+      desired: tr('Valid TLS certificate'),
       actual: describe('certs', found),
     })
   }
@@ -235,10 +256,10 @@ export function audit(data) {
         actual: describe(kind, r),
         desired:
           state === 'external'
-            ? 'Fuori gestione'
+            ? tr('Out of management')
             : kind === 'certs'
-              ? 'Verifica validità'
-              : 'Nessuna associazione rilevata',
+              ? tr('Verify validity')
+              : tr('No Associations detected'),
       })
     }
   }
@@ -265,4 +286,61 @@ export function targets(stack, action) {
           !c.image_update.stale
         : ['stop', 'restart'].includes(action) && c.state === 'running',
   )
+}
+
+// Compare the service against its own DNS target and NPM's assigned certificate.
+// A compatible certificate elsewhere on the panel is not proof of installation.
+export function serviceDependencies(service, data, proxyIP) {
+  const match = (kind, field) => {
+    const all = data[kind]?.filter(
+      (r) =>
+        domainKey(r[field]) === domainKey(service.domain) &&
+        (kind !== 'records' || ['A', 'AAAA', 'CNAME'].includes(r.record_type)),
+    )
+    return all?.find((r) => r.service_id === service.id) || all?.[0]
+  }
+  const route = match('routes', 'domain')
+  const record = match('records', 'name')
+  const certs = data.certs?.filter(
+    (cert) =>
+      route?.tls &&
+      route.certificate_id &&
+      cert.key?.split('/')[0] === String(route.certificate_id),
+  )
+  const inputs = {
+    services: [service],
+    ingress: service.dns_target || proxyIP,
+    certs,
+  }
+  for (const [kind, item] of [
+    ['records', record],
+    ['routes', route],
+  ]) {
+    if (data[kind]) inputs[kind] = item ? [{ ...item, type: 'managed' }] : []
+  }
+  const rows = audit(inputs).filter((r) => r.service)
+  for (const row of rows) {
+    const provider = row.kind === 'records' ? 'cloudflare' : 'npm'
+    const item =
+      row.kind === 'records' ? record : row.kind === 'routes' ? route : null
+    if (row.kind === 'routes' && service.maintenance) {
+      row.desired = service.maintenance_managed
+        ? tr('Maintenance page')
+        : service.upstream
+      if (service.maintenance_page === 'on')
+        row.actual = tr('Active maintenance page')
+    }
+    if (item?.service_id != null && item.service_id !== service.id)
+      row.state = 'conflict'
+    else if (item?.enabled === false || item?.proxied) row.state = 'changed'
+    else if (item && item.service_id == null && row.state === 'ok')
+      row.state = 'external'
+    if (
+      data.providers?.find((p) => p.kind === provider)?.status !== 'ready' ||
+      (row.kind === 'certs' &&
+        (!data.routes || (route?.tls && !route.certificate_id)))
+    )
+      row.state = 'unknown'
+  }
+  return rows
 }

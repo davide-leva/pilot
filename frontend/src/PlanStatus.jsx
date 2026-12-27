@@ -1,13 +1,7 @@
+import { tr, locale } from './i18n.js'
 import React, { useEffect, useState } from 'react'
-import { Operations } from './Operations'
-import {
-  Badge,
-  Button,
-  Dialog,
-  DialogTitle,
-  DialogDescription,
-  DialogContent,
-} from '@avel/ui'
+import { OperationDecision } from './OperationDecision'
+import { Badge, Button } from '@avel/ui'
 import { planStream } from './api'
 
 export function usePlanStream(id) {
@@ -48,28 +42,37 @@ export function usePlanStream(id) {
 }
 
 const labels = {
-  planned: 'Da confermare',
-  queued: 'In coda',
-  running: 'In corso',
-  retrying: 'Nuovo tentativo',
-  verified: 'Verificato',
-  completed: 'Job completato',
-  healthy: 'Release sana',
-  cancelled: 'Annullato',
-  stale: 'Non più valido',
-  obsolete: 'Da ripianificare',
-  expired: 'Scaduto',
-  failed: 'Fallito',
-  rolled_back: 'Ripristino verificato',
-  manual: 'Intervento richiesto',
-  blocked: 'Bloccato',
-  superseded: 'Superato',
+  planned: tr('Awaiting confirmation'),
+  queued: tr('Queued'),
+  running: tr('In progress'),
+  retrying: tr('New attempt'),
+  verified: tr('Verified'),
+  uncertain: tr('Uncertainty outcomes · verify the provider'),
+  completed: tr('Job completed'),
+  healthy: tr('Healthy release'),
+  cancelled: tr('Canceled'),
+  stale: tr('No longer valid'),
+  obsolete: tr('Needs replanning'),
+  expired: tr('Expired'),
+  failed: tr('Failed'),
+  rolled_back: tr('Recovery verified'),
+  manual: tr('Requested intervention'),
+  blocked: tr('Blocked'),
+  superseded: tr('Passed'),
 }
-export function PlanStatus({ plan, offline, canReview, send, busy }) {
-  const [open, show] = useState(false)
+export function PlanStatus({
+  plan,
+  offline,
+  canReview,
+  send,
+  busy,
+  automatic,
+}) {
   if (offline)
-    return <small>Connessione interrotta. Recupero lo stato del piano…</small>
-  if (!plan) return null
+    return (
+      <small>{tr('Interrupted connection. Recovery of plan status…')}</small>
+    )
+  if (!plan || (automatic && plan.state === 'planned')) return null
   return (
     <div className="ai-plan" role="status">
       <Badge
@@ -77,40 +80,25 @@ export function PlanStatus({ plan, offline, canReview, send, busy }) {
       >
         {labels[plan.state] || plan.state}
       </Badge>
-      {canReview && (
-        <>
-          <Button size="sm" variant="secondary" onClick={() => show(true)}>
-            {plan.state === 'planned' ? 'Esamina piano' : 'Dettagli operazione'}
-          </Button>
-          <Dialog open={open} onOpenChange={show}>
-            <DialogContent
-              style={{
-                maxHeight: '85dvh',
-                overflowY: 'auto',
-                maxWidth: 'min(760px,94vw)',
-              }}
-            >
-              <DialogTitle>Operazione proposta da Pilot</DialogTitle>
-              <DialogDescription>
-                Controlla la destinazione, le modifiche previste e le verifiche
-                di servizio.
-              </DialogDescription>
-              {open && <Operations key={plan.id} embedded planId={plan.id} />}
-              <Button variant="secondary" onClick={() => show(false)}>
-                Torna alla chat
-              </Button>
-            </DialogContent>
-          </Dialog>
-        </>
+      {!canReview && plan.state === 'planned' && (
+        <small>{tr('Select Operations to confirm here.')}</small>
       )}
-      {plan.job_id && <strong>Job #{plan.job_id}</strong>}
+      {canReview && plan.state === 'planned' && plan.review && (
+        <OperationDecision plan={plan.review} />
+      )}
+      {plan.job_id && (
+        <strong>
+          {tr('Job #')}
+          {plan.job_id}
+        </strong>
+      )}
       {plan.summary && (
         <section className="ai-outcome">
-          <strong>Esito dell’intervento</strong>
+          <strong>{tr('Intervention outcome')}</strong>
           <p>{plan.summary}</p>
           <small>
-            Verifica del{' '}
-            {new Date(plan.outcome.observed_at).toLocaleString('it-IT')}
+            {tr('Verification of')}{' '}
+            {new Date(plan.outcome.observed_at).toLocaleString(locale)}
           </small>
         </section>
       )}
@@ -120,27 +108,29 @@ export function PlanStatus({ plan, offline, canReview, send, busy }) {
         ) &&
         (plan.checks?.length ? (
           [
-            <strong key="live">Stato attuale</strong>,
+            <strong key="live">{tr('Current status')}</strong>,
             ...plan.checks.map((c) => (
               <p key={c.service_id}>
                 <strong>{c.name}</strong> ·{' '}
                 {c.status === 'up'
-                  ? 'Servizio raggiungibile.'
+                  ? tr('Service reachable.')
                   : ['down', 'error'].includes(c.status)
-                    ? 'Servizio irraggiungibile. Controlla log e proxy.'
+                    ? tr('Unreachable service. Check logs and proxy.')
                     : c.status === 'unverified'
-                      ? 'Nessuna prova HTTP. Verifica gli indirizzi autorizzati del monitor.'
+                      ? tr(
+                          'No HTTP checks. Review the addresses allowed by the monitor.',
+                        )
                       : c.status === 'maintenance'
-                        ? 'Servizio in manutenzione.'
-                        : 'Verifica HTTP in attesa di dati aggiornati.'}
+                        ? tr('Maintenance service.')
+                        : tr('HTTP verification pending up-to-date data.')}
                 {send && c.status !== 'up' && (
                   <Button
                     size="sm"
                     variant="ghost"
                     disabled={busy}
-                    onClick={() => send('/diagnosi ' + c.service_id)}
+                    onClick={() => send('/diagnose ' + c.service_id)}
                   >
-                    Approfondisci
+                    {tr('Learn more')}
                   </Button>
                 )}
               </p>
@@ -148,7 +138,9 @@ export function PlanStatus({ plan, offline, canReview, send, busy }) {
           ]
         ) : (
           <p>
-            Nessun servizio associato. La raggiungibilità resta da verificare.
+            {tr(
+              'No associated service. The accessibility remains to be checked.',
+            )}
           </p>
         ))}
     </div>

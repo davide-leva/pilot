@@ -1,6 +1,12 @@
+import { tr, locale } from './i18n.js'
 import React from 'react'
 import { Button, Badge } from '@avel/ui'
-import { confirmProvider, deployProject, rejectReview } from './api'
+import {
+  changeResource,
+  confirmProvider,
+  deployProject,
+  rejectReview,
+} from './api'
 
 function Changes({ changes }) {
   return changes?.map((change) => (
@@ -10,31 +16,138 @@ function Changes({ changes }) {
   ))
 }
 
+const resources = {
+  routes: 'Proxy',
+  locations: tr('Path'),
+  redirects: 'Redirect',
+  streams: 'Stream',
+  certs: tr('Certificate'),
+  records: 'DNS',
+}
+
+function ResourcePreview({ preview }) {
+  const { item, kind, action } = preview
+  return (
+    <>
+      {item.key && (
+        <p>
+          {tr('Provider ID ·')} <code>{item.key}</code>
+        </p>
+      )}
+      {kind === 'records' && (
+        <p>
+          {item.record_type} → <code>{item.value}</code>
+        </p>
+      )}
+      {kind === 'certs' && (
+        <p>
+          {tr('Certificate through DNS-01')}
+          {item.expires_at
+            ? ' ' +
+              tr('· expiry') +
+              ' ' +
+              new Date(item.expires_at).toLocaleDateString(locale)
+            : ''}
+        </p>
+      )}
+      {item.upstream && (
+        <p>
+          <strong>
+            {item.listen || item.domain}
+            {item.path}
+          </strong>{' '}
+          → <code>{item.upstream}</code>
+        </p>
+      )}
+      {kind === 'streams' && (
+        <p>
+          {tr('Protocol')} {item.protocol.toUpperCase()}
+        </p>
+      )}
+      {kind === 'redirects' && (
+        <p>
+          HTTP {item.code} ·{' '}
+          {item.preserve ? tr('Keep track') : tr('Replace path')}
+        </p>
+      )}
+      {['routes', 'redirects'].includes(kind) && (
+        <p>
+          {item.tls ? 'HTTPS' : 'HTTP'}
+          {kind === 'routes' &&
+            (item.websocket
+              ? ' ' + tr('· WebSocket active')
+              : ' ' + tr('· WebSocket disabled'))}
+        </p>
+      )}
+      {action === 'delete' && (
+        <strong>
+          {tr(
+            'The resource will be eliminated by the provider. Traffic may stop.',
+          )}
+        </strong>
+      )}
+    </>
+  )
+}
+
 export function Review({ review, submit, busy, selected }) {
   const { id, scope, resource, preview, state } = review
+  const createDNS = scope === 'dns:plan' && preview?.action === 'create'
+  const mutation = Boolean(preview?.item && preview?.action)
+  const verb = {
+    create: tr('Create'),
+    renew: tr('Renew'),
+    delete: tr('Delete'),
+  }[preview?.action]
+  const label =
+    resources[preview?.kind] || (scope === 'dns:plan' ? 'DNS' : 'Proxy')
+  const record = createDNS && preview.item
   const deploy = scope === 'deploy:plan'
   return (
     <article className="panel plan" style={{ overflowWrap: 'anywhere' }}>
-      {selected && <strong className="server-note">Piano selezionato</strong>}
+      {selected && (
+        <strong className="server-note">{tr('Selected plan')}</strong>
+      )}
       <div className="plan-row">
         <h2>
-          {deploy ? 'Deploy' : scope === 'dns:plan' ? 'DNS' : 'Proxy'} ·{' '}
-          {resource}
+          {deploy ? 'Deploy' : label} · {resource}
         </h2>
-        <Badge>{state === 'planned' ? 'Da confermare' : state}</Badge>
+        <Badge>
+          {state === 'planned' ? tr('Awaiting confirmation') : state}
+        </Badge>
       </div>
       <p>
-        Proposto da {review.client} · {id.slice(0, 8)}{' '}
-        {review.job_id && ' · Job #' + review.job_id}
+        {tr('Proposed by')} {review.client} · {id.slice(0, 8)}{' '}
+        {review.job_id && ' ' + tr('· Job #') + review.job_id}
       </p>
-      {deploy ? (
+      {createDNS ? (
         <>
           <p>
-            {preview.host} · {preview.stack} · Build #{preview.run} ·{' '}
-            {preview.sha}
+            {tr('New record')} <strong>{record.record_type}</strong> →{' '}
+            <code>{record.value}</code>
           </p>
           <p>
-            {preview.before || 'Prima installazione'} → {preview.target}
+            TTL {record.ttl === 1 ? tr('automatic') : record.ttl + ' s'} ·{' '}
+            {record.proxied ? 'Proxy Cloudflare' : tr('DNS only')}
+          </p>
+          {!record.proxied && (
+            <p>
+              {tr(
+                'The value will be visible in the public DNS responses of Cloudflare.',
+              )}
+            </p>
+          )}
+        </>
+      ) : mutation ? (
+        <ResourcePreview preview={preview} />
+      ) : deploy ? (
+        <>
+          <p>
+            {preview.host} · {preview.stack} {tr('· Build #')}
+            {preview.run} · {preview.sha}
+          </p>
+          <p>
+            {preview.before || tr('First installation')} → {preview.target}
           </p>
           {preview.resources?.map((step) => (
             <div key={step.change.kind}>
@@ -46,31 +159,37 @@ export function Review({ review, submit, busy, selected }) {
           ))}
           <p>
             {preview.irreversible
-              ? 'Migrazione irreversibile.'
+              ? tr('Irreversible migration.')
               : preview.rollback
-                ? 'Ripristino subordinato alla disponibilità di una release sana.'
-                : 'Ripristino manuale.'}
+                ? tr(
+                    'Restoration subordinated to the availability of a healthy release.',
+                  )
+                : tr('Manual recovery.')}
           </p>
         </>
       ) : (
         <>
           <Changes changes={preview.changes} />
           <p>
-            La modifica può interrompere il traffico. Pilot rilegge il provider
-            per verificare il risultato.
+            {tr(
+              'The change can stop traffic. Pilot rereads the provider to check the result.',
+            )}
           </p>
         </>
       )}
-      {state === 'planned' && (
+      {state === 'planned' && submit && (
         <>
-          <p>Scade il {new Date(review.expires_at).toLocaleString('it-IT')}</p>
+          <p>
+            {tr('Expires on')}{' '}
+            {new Date(review.expires_at).toLocaleString(locale)}
+          </p>
           <div className="plan-row">
             <Button
               variant="secondary"
               disabled={busy}
               onClick={() => submit(() => rejectReview(id))}
             >
-              Rifiuta
+              {tr('Reject')}
             </Button>
             <Button
               disabled={busy}
@@ -78,11 +197,19 @@ export function Review({ review, submit, busy, selected }) {
                 submit(() =>
                   deploy
                     ? deployProject(resource, { id })
-                    : confirmProvider(id),
+                    : mutation
+                      ? changeResource({ id })
+                      : confirmProvider(id),
                 )
               }
             >
-              Conferma {deploy ? 'deploy' : 'modifica'}
+              {createDNS
+                ? tr('Create record')
+                : mutation
+                  ? verb + ' ' + label.toLowerCase()
+                  : deploy
+                    ? tr('Confirm deployment')
+                    : tr('Confirm change')}
             </Button>
           </div>
         </>

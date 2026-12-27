@@ -1,11 +1,11 @@
 .plans {
-  max-width: 860px;
   display: grid;
-  gap: 18px;
+  --plan-gap: 18px;
+  gap: var(--plan-gap);
   padding-bottom: 48px;
 }
-.plans .heading {
-  margin-bottom: 0;
+.wrap.plans > .heading + * {
+  margin-block-start: calc(var(--heading-gap) - var(--plan-gap));
 }
 .plans h2,
 .plan-row {
@@ -69,4 +69,74 @@
 }
 .server-networks {
   grid-template-columns: minmax(0, 1fr);
+}
+.operation-decision {
+  display: grid;
+  gap: 12px;
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.operation-decision ol {
+  padding-left: 20px;
+  max-height: 28vh;
+  overflow: auto;
+}
+.operation-decision .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.activity-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(160px, 1fr));
+  gap: 10px;
+}
+.activity-entry {
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+  min-width: 0;
+}
+.activity-entry summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+}
+.activity-entry summary::before {
+  content: '›';
+  font-size: 20px;
+  color: var(--blue);
+}
+.activity-entry[open] summary::before {
+  transform: rotate(90deg);
+}
+.activity-title,
+.activity-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.activity-title small {
+  color: var(--muted);
+}
+.activity-title > span {
+  font-size: 13px;
+  font-weight: 400;
+}
+.activity-body {
+  padding: 14px 0 0 20px;
+}
+@media (max-width: 720px) {
+  .activity-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-entry summary {
+    flex-wrap: wrap;
+  }
+  .activity-title {
+    flex-basis: 70%;
+  }
 }
