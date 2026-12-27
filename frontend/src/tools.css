@@ -1,0 +1,289 @@
+.avel-dialog.pilot-drawer {
+  width: min(480px, 100vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  inset: 0 0 0 auto;
+  transform: none;
+  border-radius: 16px 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  overflow: auto;
+  color: var(--ink);
+}
+.pilot-drawer :is(h2, h3) {
+  margin-right: 28px;
+}
+.pilot-drawer label,
+.pilot-tools,
+.tool-item {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tool-row :is(input, strong, h2) {
+  flex: 1;
+  min-width: 0;
+}
+.tool-row svg {
+  width: 18px;
+  height: 18px;
+  color: var(--blue);
+}
+.tool-item {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  gap: 6px;
+}
+.tool-list {
+  overflow-y: auto;
+  min-height: 100px;
+}
+.tool-list .tool-item {
+  padding: 14px 10px;
+  color: inherit;
+  text-decoration: none;
+}
+.tool-list a:is([data-active='true'], :hover, :focus) {
+  background: var(--avel-surface-subtle);
+  color: var(--blue);
+}
+.tool-item small,
+.pilot-drawer small {
+  color: var(--muted);
+}
+.tool-item a.host-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: block;
+}
+:is(.pilot-drawer, .pilot-tools) input,
+.tool-row select {
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  padding: 9px 10px;
+  max-width: 100%;
+}
+.pilot-drawer input {
+  width: 100%;
+}
+.pilot-tools {
+  padding: 20px;
+  gap: 16px;
+}
+.pilot-tools > p {
+  margin: 0;
+}
+.pilot-tools > .tool-item {
+  padding: 16px 0 0;
+}
+.pilot-tools .host-link {
+  margin-inline-start: 28px;
+}
+.pilot-tools input {
+  flex-basis: 240px;
+}
+@media (max-width: 760px) {
+  .pilot-tools {
+    padding: 14px;
+  }
+  .pilot-tools .tool-row :is(h2, strong) {
+    flex-basis: 160px;
+  }
+}
+.tool-bell {
+  position: relative;
+}
+.tool-bell b {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  background: var(--blue);
+  color: white;
+  border-radius: 20px;
+  padding: 1px 5px;
+  font-size: 10px;
+}
+.chart .tool-row {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.chart select:first-child {
+  flex: 1;
+  min-width: 95px;
+}
+.pilot-drawer .p-tabs {
+  flex-wrap: wrap;
+  margin: 0;
+}
+@container pilot-header (max-width:1210px) {
+  .pilot-header .account {
+    gap: 3px;
+  }
+  .pilot-header .wrap,
+  .pilot-header nav {
+    gap: 12px;
+  }
+}
+@media (max-width: 520px) {
+  .avel-dialog.pilot-drawer {
+    padding: 18px 14px;
+    border-radius: 0;
+  }
+}
+
+body:has(.pilot-finder, .pilot-notifications) .avel-dialog-overlay {
+  background: rgb(12 20 35 / 35%);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+}
+.avel-dialog:is(.pilot-finder, .pilot-notifications) {
+  box-sizing: border-box;
+  width: min(660px, calc(100vw - 24px));
+  height: min(510px, 76dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 24%);
+}
+.pilot-finder .finder-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.finder-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 54px 0 20px;
+  border-bottom: 1px solid var(--line);
+  color: var(--blue);
+}
+.finder-input svg {
+  width: 21px;
+  flex-shrink: 0;
+}
+.finder-input input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  height: 64px;
+  outline: none;
+}
+.finder-input:focus-within {
+  border-color: var(--blue);
+}
+:is(.pilot-finder, .pilot-notifications) .tool-list {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+  overscroll-behavior: contain;
+}
+:is(.pilot-finder, .pilot-notifications) .tool-list > :is(p, small) {
+  display: block;
+  padding: 12px;
+  color: var(--muted);
+}
+.pilot-finder .tool-item {
+  padding: 11px 14px;
+  gap: 3px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 15px;
+}
+.pilot-finder .tool-item:is([data-active='true'], :focus, :hover) {
+  background: color-mix(in srgb, var(--blue) 10%, var(--paper));
+}
+.pilot-finder .tool-row {
+  flex-wrap: nowrap;
+}
+.pilot-finder .tool-row svg {
+  color: var(--muted);
+}
+.pilot-finder .finder-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: clamp(10px, 3vw, 20px);
+  font-size: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.finder-keys kbd {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 4px;
+  background: var(--avel-surface-subtle);
+}
+.avel-dialog.pilot-notifications {
+  overflow-y: auto;
+}
+.pilot-notifications h2 {
+  padding: 20px 48px 0 20px;
+}
+.pilot-notifications p {
+  margin: 0 20px 10px;
+}
+.pilot-notifications .p-tabs {
+  margin: 0;
+  padding: 0 12px;
+  flex-wrap: wrap;
+}
+.pilot-notifications .tool-list {
+  min-height: 92px;
+}
+.pilot-notifications .tool-item {
+  margin: 0 2px 4px;
+  padding: 12px;
+  font-size: 15px;
+  border: 0;
+  border-radius: 10px;
+}
+.pilot-notifications [data-unread='true'] {
+  background: color-mix(in srgb, var(--blue) 8%, var(--paper));
+}
+.pilot-notifications [data-unread='true'] small:first-child {
+  color: var(--blue);
+}
+.pilot-notifications > .tool-row {
+  border-top: 1px solid var(--line);
+  padding: 12px 20px;
+  justify-content: space-between;
+}
+@media (max-width: 440px) {
+  .pilot-notifications .p-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+  }
+  .pilot-notifications .p-tabs button {
+    padding: 8px 4px;
+  }
+  .pilot-notifications > .tool-row {
+    justify-content: center;
+    padding: 10px;
+  }
+}

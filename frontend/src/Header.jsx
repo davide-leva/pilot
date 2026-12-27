@@ -1,3 +1,5 @@
+import { tr } from './i18n.js'
+import { QuickTools } from './QuickTools'
 import React, { useEffect, useRef, useState } from 'react'
 import { AvelMark, Button } from '@avel/ui'
 import {
@@ -7,127 +9,64 @@ import {
   ChevronDown,
   Container,
   Download,
+  FlaskConical,
   GitBranch,
   GitCompareArrows,
   Globe,
-  KeyRound,
   LayoutDashboard,
-  Link2,
   LogOut,
   Menu,
   Moon,
   Network,
   ScrollText,
+  Server,
   ShieldCheck,
   Settings,
   Sun,
   Waypoints,
   X,
 } from 'lucide-react'
-import { demo, lab, standalone, switchMode } from './api'
+import { lab } from './api'
 import { Assistant } from './Assistant'
+import { resourceGroup } from './resources'
 import './header.css'
-
-const groups = demo
-  ? [
-      [
-        'Infrastruttura',
-        [
-          ['services', 'Servizi', Boxes],
-          ['docker', 'Docker', Container],
-          ['network', 'Rete', Network],
-        ],
-      ],
-      [
-        'Risorse',
-        [
-          ['resources/records', 'Record DNS', Globe],
-          [
-            'resources/routes',
-            demo ? 'Proxy e stream' : 'Record proxy',
-            Waypoints,
-          ],
-          ['resources/certs', 'Certificati', ShieldCheck],
-          ['reconcile', 'Riconciliazione', GitCompareArrows],
-        ],
-      ],
-      [
-        'Operazioni',
-        [
-          ['monitor', 'Monitoraggio', Activity],
-          ['logs', 'Log', ScrollText],
-          ['updates', 'Aggiornamenti', Download],
-        ],
-      ],
-      ...(demo
-        ? [
-            [
-              'Deployment',
-              [
-                ['deployment/projects', 'Progetti', GitBranch],
-                ['deployment/secrets', 'Secrets', KeyRound],
-              ],
-            ],
-          ]
-        : []),
-    ]
-  : [
-      [
-        'Infrastruttura',
-        [
-          ['services', 'Servizi', Boxes],
-          ['docker', 'Docker', Container],
-          ['network', 'Rete', Network],
-        ],
-      ],
-      [
-        'Risorse',
-        [
-          ['resources/records', 'Record DNS', Globe],
-          ['resources/routes', 'Record proxy', Waypoints],
-          ['resources/locations', 'Percorsi', Waypoints],
-          ['resources/redirects', 'Redirect', Waypoints],
-          ['resources/streams', 'Stream TCP/UDP', Network],
-          ['resources/certs', 'Certificati', ShieldCheck],
-          ['providers', 'Provider', Link2],
-          ['reconcile', 'Riconciliazione', GitCompareArrows],
-        ],
-      ],
-      [
-        'Operazioni',
-        [
-          ['operations', 'Piani e job', Activity],
-          ['settings', 'Impostazioni', Settings],
-          ['monitor', 'Monitoraggio', Activity],
-          ['logs', 'Log', ScrollText],
-          ['updates', 'Aggiornamenti', Download],
-        ],
-      ],
-      [
-        'Deployment',
-        [
-          ['deployment/projects', 'Progetti', GitBranch],
-          ['deployment/secrets', 'Secrets', KeyRound],
-        ],
-      ],
-    ]
-export function Header({
-  auth,
-  page,
-  category,
-  tab,
-  dark,
-  toggleTheme,
-  logout,
-  inspect,
-}) {
+const groups = [
+  [
+    tr('Infrastructure'),
+    [
+      ['services', tr('Services'), Boxes],
+      ['docker', 'Docker', Container],
+      ['pve', 'Proxmox VE', Server],
+      ['network', tr('Network'), Network],
+    ],
+  ],
+  [
+    tr('Resources'),
+    [
+      ['resources/records', tr('DNS records'), Globe],
+      ['resources/routes', 'Proxy', Waypoints],
+      ['resources/certs', tr('Certificates'), ShieldCheck],
+      ['reconcile', tr('Reconciliation'), GitCompareArrows],
+    ],
+  ],
+  [
+    tr('Operations'),
+    [
+      ['operations', tr('Activity'), Activity],
+      ['monitor', tr('Monitoring'), Activity],
+      ['logs', tr('Log'), ScrollText],
+      ['updates', tr('Updates'), Download],
+    ],
+  ],
+]
+export function Header({ auth, page, category, dark, toggleTheme, logout }) {
   const [open, setOpen] = useState(null)
   const root = useRef(null)
   const active =
     page === 'resources'
-      ? page + '/' + category
+      ? page + '/' + resourceGroup(category)
       : page === 'deployment'
-        ? 'deployment/' + (tab === 'secrets' ? 'secrets' : 'projects')
+        ? 'deployment/projects'
         : page
   const close = () => setOpen(null)
   useEffect(() => {
@@ -178,20 +117,20 @@ export function Header({
           className="brand"
           href="#/dashboard"
           onClick={close}
-          aria-label="Pilot · Panoramica"
+          aria-label={tr('Pilot · Overview')}
         >
           <AvelMark decorative />
           Pilot
         </a>
         {auth && (
-          <nav ref={root} aria-label="Navigazione principale">
+          <nav ref={root} aria-label={tr('Main navigation')}>
             <a
-              className="pilot-section pilot-home"
+              className="pilot-section"
               href="#/dashboard"
               onClick={close}
               aria-current={page === 'dashboard' ? 'page' : undefined}
             >
-              Panoramica
+              {tr('Overview')}
             </a>
             {groups.map(([label, items], i) => {
               const current = items.some(([path]) => path === active)
@@ -247,9 +186,19 @@ export function Header({
                 </div>
               )
             })}
+            <a
+              className="pilot-section"
+              href="#/deployment/projects"
+              onClick={close}
+              aria-current={page === 'deployment' ? 'page' : undefined}
+            >
+              {tr('Deployment')}
+            </a>
             <button
               className="pilot-toggle"
-              aria-label={open === 'mobile' ? 'Chiudi menu' : 'Apri menu'}
+              aria-label={
+                open === 'mobile' ? tr('Close menu') : tr('Open menu')
+              }
               aria-expanded={open === 'mobile'}
               aria-controls={open === 'mobile' ? 'pilot-mobile' : undefined}
               onClick={() => setOpen(open === 'mobile' ? null : 'mobile')}
@@ -258,7 +207,8 @@ export function Header({
             </button>
             {open === 'mobile' && (
               <div className="pilot-mobile" id="pilot-mobile">
-                {link(['dashboard', 'Panoramica', LayoutDashboard])}
+                {link(['dashboard', tr('Overview'), LayoutDashboard])}
+                {link(['deployment/projects', tr('Deployment'), GitBranch])}
                 <div className="pilot-links">
                   {groups.map(([label, items]) => (
                     <section key={label}>
@@ -272,43 +222,49 @@ export function Header({
           </nav>
         )}
         <div className="account">
-          {lab ? (
-            <span className="demo">Laboratorio</span>
-          ) : standalone ? (
-            <span className="demo">Demo locale</span>
-          ) : (
-            <button
-              type="button"
-              className="demo"
-              onClick={switchMode}
-              title={demo ? 'Passa al server reale' : 'Torna alla demo locale'}
-              aria-label={
-                demo
-                  ? 'Demo locale · Passa al server reale'
-                  : 'Server reale · Torna alla demo locale'
-              }
+          {lab && <span className="lab-badge">{tr('Lab')}</span>}
+          {__PILOT_VERSION__ ? (
+            <span
+              className="pilot-version"
+              title={tr('Pilot version') + ' ' + __PILOT_VERSION__}
             >
-              {demo ? (
-                <>
-                  Demo<span> locale</span>
-                </>
-              ) : (
-                <>
-                  Server<span> reale</span>
-                </>
-              )}
-            </button>
+              {__PILOT_VERSION__}
+            </span>
+          ) : (
+            <span
+              className="pilot-version dev"
+              title={tr('Development version')}
+            >
+              <FlaskConical aria-hidden="true" /> DEV
+            </span>
           )}
-          {auth && <Assistant inspect={inspect} />}
+          {auth && <QuickTools groups={groups} />}
+          {auth && <Assistant />}
+          {auth && (
+            <a
+              className="pilot-settings"
+              href="#/settings"
+              title={tr('Settings')}
+              aria-label={tr('Settings')}
+              aria-current={active === 'settings' ? 'page' : undefined}
+              onClick={close}
+            >
+              <Settings />
+            </a>
+          )}
           <Button
             variant="ghost"
-            aria-label="Cambia tema"
+            aria-label={tr('Toggle theme')}
             onClick={toggleTheme}
           >
             {dark ? <Sun /> : <Moon />}
           </Button>
-          {auth && !demo && (
-            <Button variant="ghost" aria-label="Esci" onClick={logout}>
+          {auth && (
+            <Button
+              variant="ghost"
+              aria-label={tr('Sign out')}
+              onClick={logout}
+            >
               <LogOut />
             </Button>
           )}

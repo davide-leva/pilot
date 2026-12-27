@@ -1,4 +1,5 @@
 .pilot-header {
+  container: pilot-header / inline-size;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
   position: relative;
@@ -127,7 +128,7 @@
   width: 18px;
   height: 18px;
 }
-.pilot-header .demo {
+.pilot-header .lab-badge {
   white-space: nowrap;
   font-size: 12px;
   color: var(--muted);
@@ -135,13 +136,6 @@
   border-radius: 6px;
   background: var(--avel-surface-subtle);
   border: 1px solid var(--line);
-}
-.pilot-header .account button.demo {
-  padding: 5px 9px;
-}
-.pilot-header button.demo:hover {
-  color: var(--blue);
-  border-color: currentColor;
 }
 .pilot-header :focus-visible {
   outline: 2px solid var(--blue);
@@ -151,18 +145,15 @@
 .pilot-mobile {
   display: none;
 }
-@media (min-width: 1031px) and (max-width: 1140px) {
+@container pilot-header (min-width: 1031px) and (max-width: 1140px) {
   .pilot-header .wrap {
     gap: 22px;
   }
   .pilot-header nav {
     gap: 16px;
   }
-  .pilot-header .demo span {
-    display: none;
-  }
 }
-@media (max-width: 1030px) {
+@container pilot-header (max-width: 1030px) {
   .pilot-header .wrap {
     height: 60px;
     gap: 12px;
@@ -189,7 +180,7 @@
     height: 21px;
     width: 21px;
   }
-  .pilot-home,
+  .pilot-header nav > .pilot-section,
   .pilot-group {
     display: none;
   }
@@ -232,7 +223,6 @@
   .pilot-header .account {
     gap: 6px;
   }
-  .pilot-header .demo span,
   .pilot-links .pilot-check {
     display: none;
   }
@@ -245,9 +235,6 @@
   }
 }
 @media (max-width: 370px) {
-  .pilot-header .account button.demo {
-    padding: 4px;
-  }
   .pilot-links .pilot-link svg {
     display: none;
   }
@@ -255,9 +242,98 @@
     padding: 6px 4px;
   }
 }
-:root[data-theme='dark'] .pilot-header {
-  --blue: #79baff;
-}
 :root[data-theme='dark'] .pilot-header .ai-launch {
   color: var(--blue);
+}
+@container pilot-header (max-width:540px) {
+  .pilot-header .wrap,
+  .pilot-header .account {
+    gap: 2px;
+  }
+  .pilot-header .account button {
+    min-width: 30px;
+    padding: 5px;
+  }
+  .pilot-header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .pilot-header .lab-badge {
+    font-size: 10px;
+    padding: 3px;
+  }
+}
+@container pilot-header (max-width:360px) {
+  .pilot-header .brand svg {
+    width: 24px;
+  }
+}
+.pilot-header .pilot-settings {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--ink);
+}
+.pilot-settings:is(:hover, [aria-current='page']) {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+}
+@container pilot-header (max-width: 540px) {
+  .pilot-header .pilot-settings {
+    width: 30px;
+  }
+}
+.pilot-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--avel-primary-subtle);
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.pilot-version.dev {
+  background: #ffe486;
+  color: #604400;
+  letter-spacing: 0.04em;
+}
+.pilot-header .account .pilot-version svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.2;
+}
+@container pilot-header ((min-width: 1031px) and (max-width: 1300px)) or (max-width: 540px) {
+  .pilot-version {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+}
+
+@container pilot-header (min-width: 1031px) and (max-width: 1300px) {
+  .pilot-header .wrap,
+  .pilot-header nav {
+    gap: 12px;
+  }
+  .pilot-header .account {
+    gap: 3px;
+  }
+}
+@container pilot-header (max-width: 360px) {
+  .pilot-version {
+    padding: 2px 4px;
+    gap: 2px;
+  }
+}
+@container pilot-header (max-width: 410px) {
+  .pilot-header .pilot-version,
+  .pilot-header .lab-badge {
+    display: none;
+  }
 }

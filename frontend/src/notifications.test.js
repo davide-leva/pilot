@@ -11,9 +11,13 @@ const cases = JSON.parse(
 )
 test('The notification preview uses placeholders, without live matches', () => {
   for (const { rule, preview } of cases)
-    assert.equal(notificationPreview(rule), preview)
+    assert.equal(notificationPreview(rule, 'it'), preview)
   assert.equal(
     notificationPreview(blank()),
+    'The service {service} is offline. Rule triggered «{rule}».',
+  )
+  assert.equal(
+    notificationPreview(blank(), 'it'),
     'Il servizio {service} risulta offline. È scattata la regola «{rule}».',
   )
 })
