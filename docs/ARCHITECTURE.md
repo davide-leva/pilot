@@ -124,7 +124,7 @@ Una pubblicazione da sola non identifica il processo in ascolto. Usare un’asso
 
 ## GitOps e deploy da Gitea
 
-**Decisione P3.** Gitea Actions eseguirà i test, costruirà le immagini e le pubblicherà nel registry. Pilot gestirà il deploy tramite gli agent e la riconciliazione delle risorse tramite i provider. La configurazione seguirà il codice applicativo nella cartella `.pilot/` di ogni repository. La demo locale di **Deployment → Progetti** simula il completamento di Gitea Actions e genera commit e digest di prova. I file mostrati in **Manifest** sono anteprime generate dai dati locali. Le vecchie revisioni manuali rimangono nella cronologia del progetto e non autorizzano un deploy.
+**Decisione P3.** Gitea Actions eseguirà i test, costruirà le immagini e le pubblicherà nel registry. Pilot gestirà il deploy tramite gli agent e la riconciliazione delle risorse tramite i provider. La configurazione seguirà il codice applicativo nella cartella `.pilot/` di ogni repository. Le vecchie revisioni manuali rimangono nella cronologia del progetto e non autorizzano un deploy.
 
 Nella scheda **Secrets** del progetto, ogni variabile richiesta è associata a un riferimento e a una versione. Si può creare un valore del progetto o collegare esplicitamente un secret di stack o servizio. La rotazione modifica il piano anche a parità di commit. Se manca un riferimento richiesto, il deploy resta sospeso. La simulazione usa solo i metadati dei secret. Il server verifica le autorizzazioni e risolve i valori al momento dell’esecuzione.
 
@@ -211,7 +211,7 @@ Le porte dell’esempio identificano i servizi nel contesto Compose. Pilot dovr�
 
 La prima integrazione coprirà l’esito della build e l’avvio manuale. Gli eventi per tag e preview sono estensioni previste. Le preview avranno risorse e credenziali separate dalla produzione.
 
-Pilot conserva fuori dal repository le autorizzazioni per host, stack, domini, provider, segreti e operazioni Docker, oltre alle regole di approvazione. Una modifica al manifest non può ampliare questi permessi. Pilot applica gli stessi vincoli al Compose risolto, inclusi privilegi e mount. Il manifest ammette solo azioni dichiarative autorizzate. I valori dei segreti restano esclusi da Git, anteprime, log e cronologia.
+Pilot conserva fuori dal repository le autorizzazioni per host, stack, domini, provider, segreti e operazioni Docker, oltre alle regole di approvazione. Una modifica al manifest non può ampliare questi permessi. Pilot confronta i mount del Compose con quelli importati. L’amministratore può autorizzare qualsiasi percorso dell’host, senza una lista separata di directory. I mount possono conferire al container il controllo dell’host. Un agent privo di `compose.deploy.v3` non riceve deploy con volumi. Il manifest ammette solo azioni dichiarative autorizzate. I valori dei segreti restano esclusi da Git, anteprime, log e cronologia.
 
 ## P4 — AI Agent e MCP Server
 
@@ -237,16 +237,6 @@ Client MCP ── HTTPS /mcp ──► MCP Server ──────────
 
 La chat integrata funziona anche con MCP disabilitato. Un client MCP può usare il proprio modello senza configurare una chiave OpenAI su Pilot. Ogni installazione mantiene il proprio endpoint, le proprie credenziali e le proprie regole. Un client collegato a più installazioni apre connessioni distinte e indica l’istanza interessata prima di proporre una modifica. Uno strumento non accetta un URL arbitrario per scegliere un altro server.
 
-### Stato attuale della demo
-
-La chat dell’interfaccia è distinta dagli agent installati sugli host. Il pulsante **AI** apre una conversazione mantenuta nella memoria della pagina. La demo legge nuovamente l’inventario a ogni domanda. Le risposte guidate usano topologia, interfacce, stati dei servizi, dipendenze Docker e differenze rilevate dalla riconciliazione.
-
-Una proposta di proxy, redirect o stream è una bozza. Pilot verifica la regola e mostra eventuali collisioni con le porte Docker, SSH e gli altri stream. L’utente può aprire la bozza nell’editor, modificarla e confermarla. Il testo generato dal modello non viene eseguito né interpretato come una chiamata operativa.
-
-### Sviluppo locale
-
-Con `npm run demo` la chat non richiede un modello. Per abilitare [Ollama](https://docs.ollama.com/api/chat) impostare `PILOT_OLLAMA_MODEL` sul nome di un modello già disponibile localmente prima di avviare Vite. Il middleware di sviluppo invia a `127.0.0.1:11434/api/chat` la domanda, fino a sei messaggi precedenti e una selezione dei dati dimostrativi. Non include archivio dei secret, valori di ambiente, header del proxy o log grezzi. Usare dati di prova ed evitare credenziali nei messaggi. Se il modello non risponde, l’interfaccia lo segnala e usa la risposta guidata. La demo HTML autonoma usa solo risposte guidate.
-
 ### AI Agent e conversazioni
 
 La sessione espone il provider abilitato con `PILOT_AI_ENABLED=1` sul server. La chat invia `message` e, per proseguire, `conversation_id` a `POST /api/assistant/messages`. Riceve `answer`, `conversation_id`, `model` e `sources`. La cronologia proviene esclusivamente da PostgreSQL. Il server ignora il campo legacy `history`. Una conversazione accetta un solo invio alla volta. Le fonti dei piani includono `plan_id`. Il flusso SSE autenticato `GET /api/assistant/conversations/{id}/plans` riporta il job e le verifiche di quella conversazione.
@@ -270,7 +260,8 @@ B14 espone in sola lettura gli strumenti di stato e diagnosi. B15 aggiunge gli s
 | `docker_status` | `docker:read` | Container, stack, stato e aggiornamenti |
 | `dns_status`, `proxy_status`, `certificate_status` | `dns:read`, `proxy:read`, `certs:read` | Visibilità e verifica per dominio |
 | `network_status` | `network:read` | Host, interfacce, porte e dipendenze di rete |
-| `service_diagnose` | `services:read` | Stato del servizio e differenze visibili su DNS, TLS e proxy |
+| `service_diagnose` | `services:read` | Motivo dello stato e verifiche separate di dominio, backend, DNS, TLS, proxy e container |
+| `service_history` | `services:read` | Ultima ora, con verifiche distinte per dominio e backend nella configurazione corrente |
 | `logs_search` | `logs:read` | Categorie, gravità e orari degli eventi per host, intervallo e numero massimo di righe |
 | `project_status` | `projects:read` | Build, digest, release e riferimenti mancanti, senza valori dei secret |
 | `proxy_plan`, `dns_plan` | `proxy:plan`, `dns:plan` rispettivamente | Differenze, conflitti, risorse coinvolte e identificativo del piano |
@@ -296,7 +287,7 @@ L’assistente deve poter risolvere un problema e verificare il risultato. In B1
 
 Lo strumento `request_permission` permette al modello di chiedere Operazioni o Full Access motivando la richiesta. L’autorizzazione avviene solo tramite i controlli dell’interfaccia. La console è esclusa da Lettura, Operazioni e MCP.
 
-Con **Full Access** una sola conferma dell’amministratore vale per tutti gli host con `console.shell.v1`, inclusi quelli che diventano disponibili durante la chat. Il server lega la delega a utente, sessione web, conversazione e identificatore effimero della vista. Chiusura, cambio di chat, revoca, perdita del contatto per 90 secondi, fine del login o riavvio del server invalidano la delega. La cronologia non ripristina le autorizzazioni.
+Con **Full Access** una sola conferma dell’amministratore vale per tutti gli host con `console.shell.v1`, inclusi quelli che diventano disponibili durante la chat. Il server lega la delega a utente, sessione web, conversazione e identificatore effimero della vista. Il browser conserva in sessionStorage solo il livello scelto per conversazione. A pannello chiuso mantiene il rinnovo fino al termine dell’intervento e poi rilascia la delega. Cambio di chat, revoca, perdita del contatto per 90 secondi, fine del login o riavvio del server invalidano la delega. Riaprendo la chat nella stessa sessione, il browser richiede una nuova delega per Full Access. Revoca rimuove anche la preferenza salvata.
 
 L’agent esegue ogni comando in una nuova shell non interattiva tramite il canale mTLS esistente. L’account locale configurato sull’host determina i privilegi. Il modello può effettuare modifiche senza ulteriori conferme e ricevere output sensibile. Il registro temporaneo conserva i comandi e i risultati recenti. L’audit persistente conserva i metadati, l’impronta del comando e l’esito. Domande e risposte rimangono nella cronologia, inclusi i comandi inviati manualmente tramite `/console`.
 
@@ -424,14 +415,14 @@ AvelStudio guida l’utente nell’ordine **Amministratore → Provider → Agen
 La vista Log richiede `GET /api/logs/stream?tail=100` con il token Bearer della sessione e una risposta `text/event-stream`. Il server dovrà inviare gli ultimi 100 messaggi in ordine cronologico e poi i nuovi eventi. Ogni evento SSE contiene un oggetto JSON nel campo `data`.
 
 ```json
-{"timestamp":"2026-12-16T18:24:00Z","host_id":1,"container_id":"demo-0","level":"info","message":"GET /health · 200 OK"}
+{"timestamp":"2026-12-16T18:24:00Z","host_id":1,"container_id":"app-0","level":"info","message":"GET /health · 200 OK"}
 ```
 
-Gli identificatori devono corrispondere all’inventario Docker. Il browser conserva gli ultimi 500 messaggi e applica i filtri in locale. Pausa congela la vista mentre il flusso continua. La demo genera messaggi simulati senza collegarsi al server.
+Gli identificatori devono corrispondere all’inventario Docker. Il browser conserva gli ultimi 500 messaggi e applica i filtri in locale. Pausa congela la vista mentre il flusso continua.
 
 ### Aggiornamenti Docker
 
-**Verifica di nuovo** invia `POST /api/docker-envs/scan`. Il server registra una richiesta per ambiente raggiungibile con capacità `docker.update.v1`. L’agent confronta i digest locali con il manifest remoto dello stesso tag tramite il socket Docker. Le richieste uguali vengono raggruppate e la scansione prosegue mentre l’agent invia i campioni. I campi `available`, `stale`, `current_version`, `latest_version`, `checked_at` e `problem` di `image_update` distinguono versioni, dati scaduti e verifiche impossibili. La validità è di 15 minuti. Una nuova connessione dell’agent richiede una nuova scansione.
+Al primo heartbeat utile e poi ogni 10 minuti il server richiede una scansione degli ambienti Docker locali disponibili con container. Le richieste scadute dopo due minuti vengono riprogrammate. **Verifica di nuovo** invia `POST /api/docker-envs/scan`. Il server registra una richiesta per ambiente raggiungibile con capacità `docker.update.v1`. L’agent confronta i digest locali con il manifest remoto dello stesso tag tramite il socket Docker. Le richieste uguali vengono raggruppate e la scansione prosegue mentre l’agent invia i campioni. I campi `available`, `stale`, `current_version`, `latest_version`, `checked_at` e `problem` di `image_update` distinguono versioni, dati scaduti e verifiche impossibili. La validità è di 15 minuti. Il server conserva l’ultimo confronto riuscito per ID container in `last_image_checks`. Se manca il risultato attuale la pagina riceve `last_image_update` in sola lettura. Le operazioni usano esclusivamente i dati attuali.
 
 La selezione prepara un piano B04 `docker.update` per container. La conferma blocca digest, identità, stato e dipendenze anche fuori dallo stack. Il browser conferma il piano successivo solo dopo `completed` con `verified_at`. Un errore interrompe la sequenza. La chiusura del browser lascia proseguire il job già confermato. I piani ancora da confermare scadono dopo dieci minuti.
 
@@ -473,7 +464,7 @@ La transazione blocca la configurazione, aggiorna lo stato per regola e risorsa 
 
 PostgreSQL conserva i campioni dei servizi per circa un’ora e i conteggi per mezz’ora per 30 giorni. La disponibilità è il rapporto fra campioni positivi e campioni noti. Le misure degli host mantengono la finestra B03 di due ore. L’esportazione opzionale verso VictoriaMetrics è asincrona e può saltare campioni se il destinatario è lento.
 
-La notifica sul pannello coincide con la registrazione della transizione. Per Telegram la stessa riga funge da coda persistente. Il worker prenota una consegna con un blocco di riga e apre il token dal vault solo al momento dell’invio. Una consegna interrotta o priva di conferma resta visibile come incerta per evitare duplicati. I canali della demo rimangono separati.
+La notifica sul pannello coincide con la registrazione della transizione. Per Telegram la stessa riga funge da coda persistente. Il worker prenota una consegna con un blocco di riga e apre il token dal vault solo al momento dell’invio. Una consegna interrotta o priva di conferma resta visibile come incerta per evitare duplicati.
 
 ### B12.1 · Anteprima di Studio nel lab
 
@@ -487,9 +478,9 @@ La versione iniziale del lab [Gitea 1.24.6](https://github.com/go-gitea/gitea/bl
 
 Il laboratorio usa Gitea 1.25.5 con [workflow_run](https://github.com/go-gitea/gitea/blob/v1.25.5/modules/webhook/type.go), un runner riservato a Studio e un registro OCI interno. La CI legge i sorgenti allo SHA della build, esegue i test, compila il servizio e pubblica l’immagine. Il runner gira come utente non privilegiato sulla rete CI, senza socket Docker. Il laboratorio è destinato soltanto a codice di prova fidato.
 
-Pilot verifica HMAC sul corpo originale, ID e nome del repository, percorso del workflow, evento push, ramo, stato e conclusione. Confronta nuovamente questi dati con le API Gitea. Per una build riuscita legge i file allo SHA verificato e cerca l’unico artefatto v4 `pilot-release` associato a quella esecuzione. Lo ZIP contiene il solo file `release.json` con `run_id` numerico, `sha`, `image` senza tag e `digest` SHA-256. Pilot richiede il manifest per digest, calcola l’hash dei byte del manifest e della configurazione e verifica l’etichetta OCI `org.opencontainers.image.revision`. Il registro deve servire direttamente questi documenti. Gli indici multiarch restano esclusi.
+Pilot verifica HMAC sul corpo originale, ID e nome del repository, percorso del workflow, evento push, ramo, stato e conclusione. Confronta nuovamente questi dati con le API Gitea. Per una build riuscita legge i file allo SHA verificato e cerca l’unico artefatto v4 `pilot-release` associato a quella esecuzione. Lo ZIP contiene il solo file `release.json` con `run_id` numerico, `sha`, `image` senza tag e `digest` SHA-256. Pilot richiede il manifest per digest, calcola l’hash dei byte del manifest e della configurazione e verifica l’etichetta OCI `org.opencontainers.image.revision`. Il registro deve servire direttamente questi documenti. Per gli indici OCI di BuildKit, Pilot verifica il digest dell’indice e quello dell’unico manifest Linux eseguibile, accettando attestazioni collegate a quel manifest. Gli indici con più piattaforme eseguibili restano esclusi.
 
-La chiave univoca comprende progetto, origine, ID repository, esecuzione e tentativo. Solo una riga verificata conserva un digest. Una consegna duplicata restituisce l’esito registrato. Una build fallita o una verifica bloccata resta nello storico e richiede una nuova esecuzione per produrre una release. Il piano di deploy usa il digest della build selezionata.
+La chiave univoca comprende progetto, origine, ID repository, esecuzione e tentativo. Solo una riga verificata conserva un digest. Una consegna duplicata restituisce l’esito registrato. Una build fallita richiede una nuova esecuzione. Una verifica bloccata può essere ripetuta manualmente sullo stesso commit con la stessa policy, senza avvio automatico. Il piano di deploy usa il digest della build selezionata.
 
 ### B12.3 · Permessi e anteprima
 
@@ -508,7 +499,7 @@ Le verifiche di B12 sono di sola lettura. B13 ripete i controlli al momento dell
 
 ### Gestione dei progetti e preparazione delle variabili
 
-L’indice, la navigazione e le schede dei file sono condivisi con la demo. Il server aggiunge le configurazioni amministrative di PostgreSQL a quelle definite dall’operatore. Il perimetro di autorizzazione comprende origine, identità del repository e policy. Le scelte di deploy, gestione risorse, automazione e collegamento dei secret hanno una revisione per impedire salvataggi concorrenti obsoleti.
+Il server aggiunge le configurazioni amministrative di PostgreSQL a quelle definite dall’operatore. Il perimetro di autorizzazione comprende origine, identità del repository e policy. Le scelte di deploy, gestione risorse, automazione e collegamento dei secret hanno una revisione per impedire salvataggi concorrenti obsoleti.
 
 Per un progetto creato nel pannello i riferimenti diretti sono limitati al suo ambito. Un collegamento esterno richiede un’associazione esplicita allo stack o servizio e un host univoco. Se l’associazione scompare il riferimento resta bloccato fino alla scelta di un nuovo collegamento. Il server verifica nuovamente tutti i riferimenti nel vault con una transazione a lettura ripetibile. L’identità, la versione e la revisione del piano devono corrispondere. Il controllo impedisce anche di riutilizzare un piano dopo aver eliminato e ricreato la stessa chiave.
 
@@ -529,12 +520,12 @@ L’opzione locale `--assistant-shell ACCOUNT` abilita `host_console`. Il server
 
 ### B10 · Ciclo delle risorse
 
-Le API amministrative `POST /api/reconcile/resources/plan` e `POST /api/reconcile/resources/confirm` usano piani personali validi cinque minuti. L’anteprima verifica dipendenze e conflitti, la conferma rilegge l'inventario e confronta l’impronta. Una nuova regola diventa statica. Per eliminare una risorsa gestita o esterna occorre prima renderla statica. Un esito incerto richiede una nuova sincronizzazione. Le richieste ai provider esterni non sono transazioni distribuite. La riconciliazione di gruppo ricalcola ogni differenza prima di applicarla e si ferma al primo errore. I certificati del lab sono autofirmati, quelli pubblici sono gestiti da NPM tramite Let’s Encrypt con verifica HTTP.
+Le API amministrative `POST /api/reconcile/resources/plan` e `POST /api/reconcile/resources/confirm` usano piani personali validi cinque minuti. L’anteprima verifica dipendenze e conflitti, la conferma rilegge l'inventario e confronta l’impronta. Una nuova regola diventa statica. Una risorsa gestita rimane vincolata al servizio. Per una risorsa esterna, `POST /api/resources/{kind}/adopt` confronta l’inventario corrente con una lettura diretta e inserisce un riferimento statico senza scritture remote. La migrazione facoltativa dei certificati usa un piano distinto, conserva l’originale e autorizza il cambio di certificato solo sui proxy elencati. Un esito incerto richiede una nuova sincronizzazione. Le richieste ai provider esterni non sono transazioni distribuite. La riconciliazione di gruppo ricalcola ogni differenza prima di applicarla e si ferma al primo errore. I certificati del lab sono autofirmati. Per i certificati pubblici Pilot usa ACME DNS-01 con Let’s Encrypt e il token Cloudflare nel vault. Il server elimina il TXT per ID, verifica la catena e installa i PEM su NPM. Conserva separatamente l’identità del certificato installato, così un errore successivo di pubblicazione non annulla il rinnovo. Prima di sostituire i PEM confronta pannello, dominio, ID e impronta del certificato.
 
 ### B15 · Esito degli interventi in chat
 
-Il server segue i piani della chat anche a finestra chiusa. Per un avvio, un riavvio o un aggiornamento Docker confronta, quando disponibile, il controllo HTTP del minuto precedente alla conferma con la misura successiva alla verifica del job. In presenza di un errore attende venti secondi dal termine del job per consentire al servizio di avviarsi. Una sonda in attesa può richiedere fino a cento secondi. Il resoconto distingue un esito negativo da una verifica mancante. La scheda mostra separatamente lo stato corrente. Il comando `/esito` recupera l’ultimo resoconto della conversazione. La raccolta usa PostgreSQL senza chiamare il modello o ripetere operazioni. La cancellazione della conversazione elimina i resoconti.
+Il server segue i piani della chat anche a finestra chiusa. Per un avvio, un riavvio o un aggiornamento Docker confronta, quando disponibile, il controllo HTTP del minuto precedente alla conferma con la misura successiva alla verifica del job. In presenza di un errore attende venti secondi dal termine del job per consentire al servizio di avviarsi. Una sonda in attesa può richiedere fino a cento secondi. Il resoconto distingue un esito negativo da una verifica mancante. La scheda mostra separatamente lo stato corrente. Il comando `/outcome` recupera l’ultimo resoconto della conversazione. La raccolta usa PostgreSQL senza chiamare il modello o ripetere operazioni. La cancellazione della conversazione elimina i resoconti.
 
 ### B15 · Ripristino dal servizio
 
-La chat offre `/diagnosi <id>` e `/ripristina <id>`. La diagnosi incrocia misure HTTP e inventari accessibili. Lo strumento `service_recovery_plan` accetta il solo ID servizio e risolve il container locale dal catalogo. Il piano di avvio è disponibile in Copilot per un container fermo o appena creato. Il server ricontrolla l’associazione e la manutenzione alla conferma e prima dell’invio all’agent. Il piano passa da Operations anche quando proposto dal modello. Una delega di console non conferma mai un piano.
+La chat offre `/diagnose <id>` e `/recover <id>`. La diagnosi incrocia misure HTTP e inventari accessibili. Lo strumento `service_recovery_plan` accetta il solo ID servizio e risolve il container locale dal catalogo. Il piano di avvio è disponibile in Copilot per un container fermo o appena creato. Il server ricontrolla l’associazione e la manutenzione alla conferma e prima dell’invio all’agent. Il piano passa da Operations anche quando proposto dal modello. Una delega di console non conferma mai un piano.
