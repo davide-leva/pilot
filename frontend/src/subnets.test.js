@@ -7,11 +7,15 @@ import {
   manualNetwork,
   parseSubnet,
 } from './subnets.js'
-import { demoNetwork, demoHosts, demoInterfaces } from './demo.js'
+import {
+  hosts as inventoryHosts,
+  nodes,
+  interfaces,
+} from './inventory.fixture.js'
 
 test('A multi-homed host keeps its identity and gets the correct address and neighbors per subnet', () => {
-  const full = topology(demoNetwork(), demoHosts())
-  const views = networkViews(full, demoInterfaces())
+  const full = topology(nodes, inventoryHosts())
+  const views = networkViews(full, interfaces)
   assert.deepEqual(
     views.map((v) => v.members.size),
     [6, 4, 4],

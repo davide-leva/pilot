@@ -1,3 +1,4 @@
+import { tr, locale } from './i18n.js'
 import ipaddr from 'ipaddr.js'
 import { address } from './dockerData.js'
 
@@ -33,13 +34,13 @@ export function parseSubnet(value) {
 export function manualNetwork(name, range, addresses) {
   const network = parseSubnet(range)
   if (!network)
-    throw Error('Indica una sottorete IPv4 o IPv6 con il prefisso CIDR.')
+    throw Error(tr('Indicates an IPv4 or IPv6 subnet with the CIDR prefix.'))
   const ips = {}
   for (const [id, value] of Object.entries(addresses)) {
     if (!value.trim()) continue
     const ip = parseIP(value)
     if (!ip || !network.contains(ip))
-      throw Error(value + ' non appartiene a ' + network.cidr)
+      throw Error(value + (' ' + tr('does not belong to') + ' ') + network.cidr)
     ips[id] = ip.toString()
   }
   return { name: name.trim() || network.cidr, cidr: network.cidr, ips }
@@ -118,7 +119,7 @@ export function networkViews(graph, snapshots = [], manual = []) {
     }
   }
   return [...networks.values()].sort((a, b) =>
-    a.cidr.localeCompare(b.cidr, 'it', { numeric: true }),
+    a.cidr.localeCompare(b.cidr, locale, { numeric: true }),
   )
 }
 
@@ -152,7 +153,7 @@ export function configure(entry, values) {
   const gateway = values.get('gateway')?.trim() || ''
   const ip = parseIP(gateway)
   if (gateway && (!ip || !network.contains(ip)))
-    throw Error('Gateway fuori dalla sottorete o non valido.')
+    throw Error(tr('Gateway out of the subnet or invalid.'))
   for (const addr of [...Object.values(entry.ips), gateway].filter(Boolean)) {
     const [base, prefix] = entry.cidr.split('/')
     if (
@@ -161,7 +162,7 @@ export function configure(entry, values) {
       (addr === base ||
         addr === ipaddr.IPv4.broadcastAddressFromCIDR(entry.cidr).toString())
     )
-      throw Error('Indirizzo di rete o broadcast non assegnabile')
+      throw Error(tr('Non-assignable network or broadcast address'))
   }
   const dns = (values.get('dns') || '')
     .split(',')
@@ -169,7 +170,7 @@ export function configure(entry, values) {
     .filter(Boolean)
     .map((v) => {
       const addr = parseIP(v)
-      if (!addr) throw Error('Server DNS non valido')
+      if (!addr) throw Error(tr('Non- Valid DNS Server'))
       return addr.toString()
     })
     .join(', ')

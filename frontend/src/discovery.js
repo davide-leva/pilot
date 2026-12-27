@@ -1,16 +1,17 @@
+import { tr, locale } from './i18n.js'
 import ipaddr from 'ipaddr.js'
 import { parseSubnet } from './subnets.js'
 
 export const categories = {
-  physical: 'Ethernet e Wi-Fi',
-  vpn: 'VPN e tunnel',
+  physical: tr('Ethernet and Wi-Fi'),
+  vpn: tr('VPN and Tunnel'),
   vlan: 'VLAN',
   bond: 'Bond',
   docker: 'Bridge Docker',
-  virtual: 'Virtualizzazione e bridge',
+  virtual: tr('Virtualization and bridge'),
   veth: 'Veth',
   loopback: 'Loopback',
-  other: 'Altre interfacce',
+  other: tr('Other interfaces'),
 }
 export const defaults = {
   ipv4: true,
@@ -136,7 +137,7 @@ export function discoveredViews(ports, manual = [], filters = defaults) {
   const ordered = [...views.values()].sort(
     (a, b) =>
       Number(!!a.tunnel) - Number(!!b.tunnel) ||
-      a.name.localeCompare(b.name, 'it', { numeric: true }),
+      a.name.localeCompare(b.name, locale, { numeric: true }),
   )
   return ordered
 }

@@ -1,3 +1,4 @@
+import { tr } from './i18n.js'
 import React, { useState } from 'react'
 import {
   Button,
@@ -33,7 +34,8 @@ export function DiscoveryFilter({ ports, filters, apply }) {
     <>
       <Button variant="secondary" onClick={() => set(filters)}>
         <SlidersHorizontal />
-        Filtri{changed ? ' attivi' : ''}
+        {tr('Filters')}
+        {changed ? ' ' + tr('active [plural]') : ''}
       </Button>
       {draft && (
         <Dialog
@@ -43,10 +45,11 @@ export function DiscoveryFilter({ ports, filters, apply }) {
           }}
         >
           <DialogContent>
-            <DialogTitle>Filtri di rete</DialogTitle>
+            <DialogTitle>{tr('Network filters')}</DialogTitle>
             <DialogDescription>
-              Le reti rilevate appaiono automaticamente. Le preferenze restano
-              in questo browser.
+              {tr(
+                'The detected networks appear automatically. Preferences remain in this browser.',
+              )}
             </DialogDescription>
             <form
               className="network-filters"
@@ -57,32 +60,34 @@ export function DiscoveryFilter({ ports, filters, apply }) {
               }}
             >
               <fieldset>
-                <legend>Protocollo</legend>
+                <legend>{tr('Protocol')}</legend>
                 {checks({ ipv4: 'IPv4', ipv6: 'IPv6' })}
               </fieldset>
               <fieldset>
-                <legend>Interfacce</legend>
+                <legend>{tr('Interfaces')}</legend>
                 {checks(categories)}
               </fieldset>
-              {checks({ inactive: 'Mostra anche le interfacce inattive' })}
+              {checks({ inactive: tr('It also shows inactive interfaces') })}
               <details>
-                <summary>Classificazione · {ports.length} interfacce</summary>
+                <summary>
+                  {tr('Classification ·')} {ports.length} {tr('interfaces')}
+                </summary>
                 {ports.map((p) => (
                   <label key={p.key}>
                     <span>
                       {p.label} · {p.name}
                       <small>
                         {p.technology || categories[p.detected]} ·{' '}
-                        {p.link_up ? 'Attiva' : 'Inattiva'}
+                        {p.link_up ? tr('Active [feminine]') : tr('Inactive')}
                       </small>
                     </span>
                     <Picker
-                      aria-label={'Tipo di ' + p.label + ' ' + p.name}
+                      aria-label={tr('Type of') + ' ' + p.label + ' ' + p.name}
                       value={draft.overrides[p.key] || ''}
                       options={[
-                        ['', 'Automatica'],
+                        ['', tr('Automatic [feminine]')],
                         ...Object.entries(categories),
-                        ['hidden', 'Nascondi'],
+                        ['hidden', tr('Hide')],
                       ]}
                       onValueChange={(v) =>
                         set({
@@ -100,10 +105,10 @@ export function DiscoveryFilter({ ports, filters, apply }) {
                   variant="ghost"
                   onClick={() => set(defaults)}
                 >
-                  Ripristina
+                  {tr('Restore')}
                 </Button>
                 <Button type="submit" disabled={!draft.ipv4 && !draft.ipv6}>
-                  Applica
+                  {tr('Apply')}
                 </Button>
               </footer>
             </form>

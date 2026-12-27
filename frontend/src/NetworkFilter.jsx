@@ -1,3 +1,5 @@
+import { tr, locale } from './i18n.js'
+import { inView } from './topology'
 import { Confirm } from './Overview'
 import { Picker } from './Picker'
 import React, { useState } from 'react'
@@ -46,14 +48,17 @@ function NetworkDialog({ view, nodes, close, save }) {
       }}
     >
       <DialogContent>
-        <DialogTitle>{view ? 'Personalizza rete' : 'Nuova rete'}</DialogTitle>
+        <DialogTitle>
+          {view ? tr('Edit network') : tr('New network')}
+        </DialogTitle>
         <DialogDescription>
-          Queste impostazioni della mappa restano in questo browser. Puoi
-          associare altri host indicando i loro indirizzi.
+          {tr(
+            'These map settings remain in this browser. You can associate other hosts by indicating their addresses.',
+          )}
         </DialogDescription>
         <form onSubmit={submit} className="subnet-form">
           <label>
-            Nome
+            {tr('Name')}
             <input
               className="avel-input"
               name="label"
@@ -62,7 +67,7 @@ function NetworkDialog({ view, nodes, close, save }) {
             />
           </label>
           <label>
-            Sottorete CIDR
+            {tr('CIDR subnet')}
             <input
               className="avel-input"
               name="cidr"
@@ -73,9 +78,9 @@ function NetworkDialog({ view, nodes, close, save }) {
             />
           </label>
           <details>
-            <summary>Parametri di rete</summary>
+            <summary>{tr('Network parameters')}</summary>
             <label>
-              Tipo
+              {tr('Type')}
               <Picker
                 name="type"
                 defaultValue={
@@ -93,7 +98,7 @@ function NetworkDialog({ view, nodes, close, save }) {
             </label>
             {Object.entries({
               gateway: 'Gateway',
-              dns: 'DNS separati da virgola',
+              dns: tr('DNS separated by comma'),
               vlan: 'VLAN ID',
               mtu: 'MTU',
             }).map(([k, label]) => (
@@ -110,7 +115,7 @@ function NetworkDialog({ view, nodes, close, save }) {
               </label>
             ))}
           </details>
-          <strong>Indirizzi aggiuntivi degli host</strong>
+          <strong>{tr('Additional addresses of hosts')}</strong>
           <div>
             {nodes.map((n) => (
               <label key={n.id}>
@@ -119,7 +124,7 @@ function NetworkDialog({ view, nodes, close, save }) {
                   name={'ip-' + n.id}
                   className="avel-input"
                   defaultValue={view?.manual?.ips[n.id]}
-                  placeholder="IP facoltativo"
+                  placeholder={tr('Optional IP')}
                 />
               </label>
             ))}
@@ -128,25 +133,26 @@ function NetworkDialog({ view, nodes, close, save }) {
           <footer>
             {view?.manual ? (
               <Button variant="ghost" type="button" onClick={() => ask(true)}>
-                Rimuovi configurazione locale
+                {tr('Remove Local Configuration')}
               </Button>
             ) : (
               <Button variant="secondary" onClick={close}>
-                Annulla
+                {tr('Cancel')}
               </Button>
             )}
-            <Button type="submit">Salva</Button>
+            <Button type="submit">{tr('Save')}</Button>
           </footer>
         </form>
         {removing && (
           <Confirm
-            title="Rimuovi configurazione locale"
+            title={tr('Remove Local Configuration')}
             description={
-              'La mappa perderà le personalizzazioni di ' +
+              tr('The map will lose the customizations of') +
+              ' ' +
               view.name +
-              '. La configurazione della rete sull’host resterà invariata.'
+              tr('. The host network configuration will remain unchanged.')
             }
-            action="Rimuovi"
+            action={tr('Remove')}
             close={() => ask(false)}
             run={() => save(null)}
           />
@@ -163,20 +169,40 @@ export function NetworkFilter({
   choose,
   update,
   filters,
+  onEditTopology,
+  devices = [],
+  networks = [],
+  networkID,
+  infrastructureCount,
 }) {
+  const count = (v) => {
+    const n = v
+      ? v.members.size + devices.filter((d) => inView(d, v)).length
+      : infrastructureCount
+    return n + (n === 1 ? ' ' + tr('node') : ' ' + tr('nodes'))
+  }
   const [editing, edit] = useState()
   return (
     <div className="subnet-toolbar">
-      <div className="subnet-list" role="group" aria-label="Reti">
-        <button aria-pressed={!active} onClick={() => choose('')}>
-          <Layers />
-          <span>
-            Tutte le reti
-            <small>
-              {nodes.length} {nodes.length === 1 ? 'nodo' : 'nodi'}
-            </small>
-          </span>
-        </button>
+      <div className="subnet-list" role="group" aria-label={tr('Networks')}>
+        {networks.map((r) => (
+          <button
+            key={r.id}
+            className="pve-network-tab"
+            aria-pressed={networkID === r.id}
+            onClick={() => choose(r.id)}
+          >
+            <Network />
+            <span>
+              {r.name}
+              {r.interface.down ? ' ' + tr('· Inactive') : ''}
+              <small>
+                {r.origin} · {r.node}
+                {r.interface.address ? ' · ' + r.interface.address : ''}
+              </small>
+            </span>
+          </button>
+        ))}
         {views.map((v) => (
           <button
             key={v.key}
@@ -196,28 +222,42 @@ export function NetworkFilter({
                   : v.name !== v.cidr
                     ? v.cidr + ' · '
                     : ''}
-                {v.members.size} {v.members.size === 1 ? 'nodo' : 'nodi'}
+                {count(v)}
               </small>
             </span>
           </button>
         ))}
+        {infrastructureCount !== undefined && (
+          <button
+            aria-pressed={!active && !networkID}
+            onClick={() => choose('infrastructure')}
+          >
+            <Layers />
+            <span>
+              {tr('Infrastructure')}
+              <small>{count()}</small>
+            </span>
+          </button>
+        )}
       </div>
       <div className="line">
         {filters}
         {active && (
-          <Button
-            variant="secondary"
-            aria-label="Personalizza rete"
-            title="Personalizza rete"
-            onClick={() => edit(active)}
-          >
+          <Button variant="secondary" onClick={() => edit(active)}>
             <Pencil />
+            {tr('Edit network')}
           </Button>
         )}
         <Button variant="secondary" onClick={() => edit(null)}>
           <Plus />
-          Nuova rete
+          {tr('New network')}
         </Button>
+        {onEditTopology && (
+          <Button variant="secondary" onClick={onEditTopology}>
+            <Pencil />
+            {tr('Edit topology')}
+          </Button>
+        )}
       </div>
       {editing !== undefined && (
         <NetworkDialog
