@@ -14,6 +14,34 @@ import (
 type userKey struct{}
 
 func (a api) operations(r chi.Router, e *operations.Engine) {
+	r.Get("/operations/history", a.authorized(func(w http.ResponseWriter, r *http.Request) {
+		var raw []byte
+		err := a.db.QueryRowContext(r.Context(), `
+ SELECT coalesce(json_agg(t ORDER BY created_at DESC),'[]') FROM (
+ (SELECT d.id::text, 'deploy' AS kind, d.project AS resource, h.hostname,d.stack,d.state,d.message,
+ coalesce(d.confirmed_at,d.created_at) AS created_at,d.job_id,d.plan->>'run_id' AS build
+ FROM deployments d JOIN hosts h ON h.id=d.host_id
+ WHERE d.state!='planned' AND (d.owner_id IS NULL OR d.owner_id=$1)
+ ORDER BY d.created_at DESC LIMIT 100)
+ UNION ALL
+ (SELECT 'pve-'||id,'pve',resource,NULL,NULL,state,message,created_at,NULL,NULL
+ FROM pve_actions WHERE actor_id=$1 ORDER BY created_at DESC LIMIT 100)
+ UNION ALL
+ (SELECT 'catalog-'||id,'catalog','Catalog',NULL,NULL,'recorded',message,occurred_at,NULL,NULL
+ FROM catalog_events WHERE actor_id=$1 ORDER BY occurred_at DESC LIMIT 100)
+ UNION ALL
+ (SELECT 'console-'||c.id,'console','AI console',h.hostname,NULL,
+ CASE WHEN event='exit:0' THEN 'completed' WHEN event LIKE 'exit:%' THEN 'failed' ELSE 'recorded' END,
+ CASE WHEN event LIKE 'command:%' THEN 'Command sent' ELSE event END,c.occurred_at,NULL,NULL
+ FROM assistant_console_events c LEFT JOIN hosts h ON h.id=c.host_id
+ WHERE c.owner_id=$1 AND c.host_id>0 ORDER BY c.occurred_at DESC LIMIT 100)
+ )t`, r.Context().Value(userKey{})).Scan(&raw)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		w.Write(raw)
+	}))
 	r.Get("/operations", a.authorized(func(w http.ResponseWriter, r *http.Request) {
 		rows, err := e.List(r.Context(), r.Context().Value(userKey{}).(int64))
 		if err != nil {
