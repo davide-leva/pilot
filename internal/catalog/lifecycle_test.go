@@ -15,10 +15,14 @@ func (f lifecycleTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestDNSLifecycle(t *testing.T) {
 	t.Setenv("PILOT_PROVIDER_WRITES", "1")
 	zone := strings.Repeat("a", 32)
-	row := ""
+	row, previous := "", ""
+	stale := false
 	writes := 0
 	a := Adapter{Endpoint: Cloudflare, Token: "test", Client: &http.Client{Transport: lifecycleTransport(func(r *http.Request) (*http.Response, error) {
 		body := "{}"
+		if r.Method != "GET" {
+			previous, stale = row, true
+		}
 		switch r.Method {
 		case "POST":
 			writes++
@@ -30,7 +34,11 @@ func TestDNSLifecycle(t *testing.T) {
 			}
 			row = ""
 		case "GET":
-			body = fmt.Sprintf(`{"success":true,"result":[%s],"result_info":{"page":1,"total_pages":1,"total_count":%d}}`, row, map[bool]int{true: 1}[row != ""])
+			visible := row
+			if stale {
+				visible, stale = previous, false
+			}
+			body = fmt.Sprintf(`{"success":true,"result":[%s],"result_info":{"page":1,"total_pages":1,"total_count":%d}}`, visible, map[bool]int{true: 1}[visible != ""])
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}}

@@ -49,6 +49,11 @@ func (a Adapter) Plan(ctx context.Context, zone string, rule Binding) (Change, e
 	if err != nil {
 		return c, err
 	}
+	return a.plan(ctx, zone, rule, state, false)
+}
+
+func (a Adapter) plan(ctx context.Context, zone string, rule Binding, state Snapshot, serviceEdit bool) (Change, error) {
+	var c Change
 	c.Comparison = Compare(state, []Binding{rule}, true)[0]
 	if c.Comparison.Status == "aligned" {
 		return c, nil
@@ -107,7 +112,7 @@ func (a Adapter) Plan(ctx context.Context, zone string, rule Binding) (Change, e
 			return c, ErrUnsupported
 		}
 		c.guard = map[string]any{}
-		for _, k := range []string{"domain_names", "advanced_config", "locations", "forward_scheme", "forward_host", "forward_port", "certificate_id", "allow_websocket_upgrade", "preserve_path", "forward_domain_name", "forward_http_code", "tcp_forwarding", "udp_forwarding", "incoming_port", "forwarding_host", "forwarding_port"} {
+		for _, k := range []string{"domain_names", "advanced_config", "locations", "forward_scheme", "forward_host", "forward_port", "certificate_id", "ssl_forced", "hsts_enabled", "http2_support", "allow_websocket_upgrade", "preserve_path", "forward_domain_name", "forward_http_code", "tcp_forwarding", "udp_forwarding", "incoming_port", "forwarding_host", "forwarding_port"} {
 			c.guard[k] = document[k]
 		}
 		if rule.Kind == "streams" {
@@ -128,7 +133,7 @@ func (a Adapter) Plan(ctx context.Context, zone string, rule Binding) (Change, e
 			u, _ := url.Parse(want.Upstream)
 			c.fields = map[string]any{"forward_domain_name": u.Host, "forward_scheme": u.Scheme, "forward_http_code": float64(want.Code), "preserve_path": want.Preserve}
 		} else if rule.Kind == "routes" {
-			if document["advanced_config"] != "" {
+			if document["advanced_config"] != "" && document["advanced_config"] != onlineConfig {
 				return c, ErrUnsupported
 			}
 			// Reject drift between the list and the single-object read.
@@ -162,7 +167,25 @@ func (a Adapter) Plan(ctx context.Context, zone string, rule Binding) (Change, e
 			if rule.Kind == "locations" {
 				want.TLS = current > 0
 			}
-			if want.TLS {
+			if serviceEdit {
+				// Only change TLS on an explicit toggle. Preserve the active
+				// certificate (including a wildcard) during destination edits.
+				if want.TLS != (current > 0) {
+					if document["hsts_enabled"] == true || document["http2_support"] == true {
+						return c, ErrUnsupported
+					}
+					cert := 0
+					if want.TLS {
+						var err error
+						cert, err = publicationCertificate(state, want.Domain)
+						if err != nil {
+							return c, err
+						}
+					}
+					c.fields["certificate_id"] = float64(cert)
+					c.fields["ssl_forced"] = want.TLS
+				}
+			} else if want.TLS {
 				if err := a.certificate(ctx, &c, want.Domain, current, document); err != nil {
 					return c, err
 				}
@@ -203,6 +226,10 @@ func (a Adapter) Apply(ctx context.Context, c Change) error {
 	if len(c.fields) == 0 || !Writable(a.Endpoint) && (c.Comparison.Service != "" || !StaticWritable(a.Endpoint)) {
 		return ErrUnsupported
 	}
+	return a.apply(ctx, c, func() bool { return c.probe(ctx) == nil })
+}
+
+func (a Adapter) apply(ctx context.Context, c Change, verify func() bool) error {
 	var result struct{ Success bool }
 	if c.method == "PUT" && !a.proxyMatches(ctx, c, c.previous, true) {
 		return ErrUnsupported
@@ -215,7 +242,7 @@ func (a Adapter) Apply(ctx context.Context, c Change) error {
 		}
 		return nil
 	}
-	if writeErr == nil && a.proxyMatches(ctx, c, c.fields, true) && c.probe(ctx) == nil {
+	if writeErr == nil && a.proxyMatches(ctx, c, c.fields, true) && verify() {
 		return nil
 	}
 	// Revert only our own fields, and only while they still hold the values we wrote.
@@ -366,8 +393,27 @@ func (a Adapter) certificate(ctx context.Context, c *Change, domain string, curr
 	if a.get(ctx, "/api/nginx/certificates", &certs) != nil {
 		return ErrProvider
 	}
+	if !Lab {
+		state := Snapshot{}
+		for _, cert := range certs {
+			if current != 0 && current != float64(cert.ID) {
+				continue
+			}
+			for _, name := range cert.Domains {
+				state["certs"] = append(state["certs"], certificateResource(cert.ID, name, cert.Expires))
+			}
+		}
+		if current == 0 {
+			a.markReplacements(ctx, state)
+		}
+		id, err := publicationCertificate(state, domain)
+		if err != nil {
+			return err
+		}
+		current = float64(id)
+	}
 	for _, cert := range certs {
-		if cert.ID <= 0 || (current != 0 && current != float64(cert.ID)) || len(cert.Domains) != 1 || cert.Domains[0] != domain {
+		if cert.ID <= 0 || (current != 0 && current != float64(cert.ID)) || Lab && (len(cert.Domains) != 1 || cert.Domains[0] != domain) {
 			continue
 		}
 		if !Lab && cert.Provider == "letsencrypt" {
@@ -436,7 +482,15 @@ func (a Adapter) ReleaseHealth(ctx context.Context, domain, path string) bool {
 
 func (a Adapter) ValidCertificate(ctx context.Context, domain, key string) bool {
 	var c Change
-	return a.certificate(ctx, &c, domain, 0, map[string]any{}) == nil && key == fmt.Sprintf("%d/%s", c.Certificate, domain)
+	prefix, name, _ := strings.Cut(key, "/")
+	id, err := strconv.Atoi(prefix)
+	if err != nil || id < 1 || Lab && name != domain {
+		return false
+	}
+	if !coversDomain(name, domain) {
+		return false
+	}
+	return a.certificate(ctx, &c, domain, float64(id), map[string]any{}) == nil && id == c.Certificate
 }
 
 // Restore only fields we wrote and only while they still match that write.

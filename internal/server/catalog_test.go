@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"pilot/internal/catalog"
 	"pilot/internal/secrets"
@@ -30,7 +31,7 @@ func TestCatalog(t *testing.T) {
 	check(Bootstrap(ctx, db, "test-password-3"))
 	vault, err := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
 	check(err)
-	var offline atomic.Bool
+	var offline, changed atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer TEST_ONLY" || r.Method != "GET" {
 			t.Error("invalid provider auth")
@@ -45,7 +46,11 @@ func TestCatalog(t *testing.T) {
 		case "/api/nginx/streams", "/api/nginx/redirection-hosts":
 			fmt.Fprint(w, "[]")
 		case "/api/nginx/certificates":
-			fmt.Fprint(w, `[{"id":2,"domain_names":["app.example"],"expires_on":"2030-10-10 14:30:00","meta":{"secret":"PRIVATE"}}]`)
+			year := 2030
+			if changed.Load() {
+				year++
+			}
+			fmt.Fprintf(w, `[{"id":2,"domain_names":["app.example"],"expires_on":"%d-10-10 14:30:00","meta":{"secret":"PRIVATE"}}]`, year)
 		default:
 			t.Error(r.URL.Path)
 		}
@@ -147,9 +152,46 @@ func TestCatalog(t *testing.T) {
 		t.Fatal("old token still considered current")
 	}
 	bind("7/app.example", "external", 0, 404)
-	call(t, h, "POST", "providers/npm/sync", "{}", token, 200)
+	call(t, h, "GET", "resources/routes?cached=true", "", token, 409)
+	refreshProvider(ctx, db, vault, "npm")
 	if list("resources/routes")[0]["type"] != "managed" {
 		t.Fatal("lost ownership after refresh")
+	}
+	// A provider write may hold this lock for several network round trips.
+	// The catalog must continue serving the previous committed snapshot.
+	locked, err := db.Begin()
+	check(err)
+	defer locked.Rollback()
+	_, err = locked.Exec("SELECT kind FROM providers WHERE kind='npm' FOR UPDATE")
+	check(err)
+	readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	request := httptest.NewRequestWithContext(readCtx, "GET", "/api/resources/routes", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, request)
+	check(locked.Rollback())
+	if response.Code != 200 {
+		t.Fatal("inventory blocked during publication", response.Code)
+	}
+	initial := list("providers")[1]
+	refreshProvider(ctx, db, vault, "npm")
+	if list("providers")[1]["checked_at"] != initial["checked_at"] {
+		t.Fatal("unnecessary refresh")
+	}
+	_, err = db.Exec("UPDATE providers SET checked_at=now()-interval '4 minutes' WHERE kind='npm'")
+	check(err)
+	offline.Store(true)
+	before := list("providers")[1]
+	refreshProvider(ctx, db, vault, "npm")
+	if p := list("providers")[1]; p["status"] != "ready" || p["checked_at"] != before["checked_at"] {
+		t.Fatal("transient failure discarded or renewed valid data")
+	}
+	offline.Store(false)
+	refreshProvider(ctx, db, vault, "npm")
+	fresh := list("providers")[1]
+	if fresh["revision"] != before["revision"] || fresh["checked_at"] == before["checked_at"] {
+		t.Fatal("unchanged inventory should refresh without invalidating plans")
 	}
 	offline.Store(true)
 	call(t, h, "POST", "providers/npm/sync", "{}", token, 200)
@@ -157,6 +199,41 @@ func TestCatalog(t *testing.T) {
 		t.Fatal("partial status")
 	}
 	call(t, h, "GET", "resources/routes", "", token, 409)
+	if p := list("providers")[1]; p["counts"] == nil || p["checked_at"] != fresh["checked_at"] || len(list("resources/routes?cached=true")) != 2 {
+		t.Fatal("last valid inventory unavailable")
+	}
+	offline.Store(false)
+	refreshProvider(ctx, db, vault, "npm")
+	if list("providers")[1]["status"] != "ready" || len(list("resources/routes")) != 2 {
+		t.Fatal("automatic recovery failed")
+	}
+	// Local adoption must work without enabling any provider writes.
+	t.Setenv("PILOT_STATIC_WRITES", "0")
+	cert := list("resources/certs")[0]
+	adopt := func(kind, key string, status int) {
+		call(t, h, "POST", "resources/"+kind+"/adopt", fmt.Sprintf(`{"key":%q,"revision":%q}`, key, cert["revision"]), token, status)
+	}
+	adopt("routes", "7/app.example", 409)
+	adopt("routes", "7/alias.example", 409)
+	adopt("certs", "unknown", 409)
+	adopt("unknown", "2/app.example", 404)
+	call(t, h, "POST", "resources/certs/adopt", `{"key":"2/app.example","revision":"old"}`, token, 409)
+	call(t, h, "POST", "resources/certs/adopt", `{"key":"2/app.example","revision":"old","service_id":1}`, token, 400)
+	changed.Store(true)
+	adopt("certs", "2/app.example", 409)
+	changed.Store(false)
+	offline.Store(true)
+	adopt("certs", "2/app.example", 409)
+	offline.Store(false)
+	adopt("certs", "2/app.example", 200)
+	adopt("certs", "2/app.example", 409)
+	got := list("resources/certs")[0]
+	if got["type"] != "static" || got["service_id"] != nil || got["dns01"] != false || got["desired"].(map[string]any)["expires_at"] != cert["expires_at"] {
+		t.Fatal(got)
+	}
+	if list("resources/routes")[0]["type"] != "managed" {
+		t.Fatal("service lost its route")
+	}
 	call(t, h, "DELETE", "services/1", "", token, 200)
 }
 
@@ -205,7 +282,7 @@ func TestCloudflareZoneCache(t *testing.T) {
 			}
 		case catalog.Cloudflare + "/zones/" + id + "/dns_records":
 			reads++
-			body = `{"success":true,"result":[],"result_info":{"page":1,"total_count":0}}`
+			body = `{"success":true,"result":[{"id":"0123456789abcdef0123456789abcdef","type":"A","name":"app.example.com","content":"192.0.2.2","ttl":300}],"result_info":{"page":1,"total_count":1}}`
 		case catalog.Cloudflare + "/zones/" + id:
 			legacy++
 			body = fmt.Sprintf(`{"success":true,"result":{"name":"example.com","id":"%s"}}`, id)
@@ -243,5 +320,14 @@ func TestCloudflareZoneCache(t *testing.T) {
 	check(db.QueryRow("SELECT zone FROM providers WHERE kind='cloudflare'").Scan(&name))
 	if name != "example.com" || lookup != 1 || reads != 4 || legacy != 1 {
 		t.Fatal("legacy backfill failed")
+	}
+
+	var rev string
+	check(db.QueryRow("SELECT revision FROM providers WHERE kind='cloudflare'").Scan(&rev))
+	call(t, h, "POST", "resources/records/adopt", fmt.Sprintf(`{"key":"0123456789abcdef0123456789abcdef","revision":%q}`, rev), token, 200)
+	var target string
+	check(db.QueryRow("SELECT desired->>'value' FROM resource_bindings WHERE provider='cloudflare' AND kind='records' AND service_id IS NULL AND NOT created_by_service").Scan(&target))
+	if target != "192.0.2.2" {
+		t.Fatal(target)
 	}
 }

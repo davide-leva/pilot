@@ -19,6 +19,7 @@ type Mutation struct {
 }
 type Prepared struct {
 	Mutation
+	Migration    *CertificateMigration
 	ParentKey    string
 	Fingerprint  [32]byte
 	path, method string
@@ -27,7 +28,8 @@ type Prepared struct {
 
 func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared, error) {
 	var zero Prepared
-	if !StaticWritable(a.Endpoint) {
+	migrating := !Lab && m.Kind == "certs" && m.Action == "migrate"
+	if !StaticWritable(a.Endpoint) && !(m.Kind == "certs" && (m.Action == "create" || m.Action == "renew" || migrating) && PublicationEnabled(a.Endpoint)) {
 		return zero, ErrUnsupported
 	}
 	s, e := a.Read(ctx, m.Kind, zone)
@@ -38,7 +40,7 @@ func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared
 	w := m.Item
 	k := m.Kind
 	creating := m.Action == "create"
-	if creating != (w.Key == "") || !creating && m.Action != "delete" && !(k == "certs" && m.Action == "renew") {
+	if creating != (w.Key == "") || !creating && !migrating && m.Action != "delete" && !(k == "certs" && m.Action == "renew") {
 		return zero, ErrUnsupported
 	}
 	if !creating {
@@ -131,8 +133,14 @@ func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared
 				}
 			}
 			if k == "certs" {
-				if m.Action == "renew" {
-					if !Lab && doc["provider"] != "letsencrypt" || Lab && doc["provider"] != "other" {
+				if migrating {
+					if doc["provider"] != "other" && doc["provider"] != "letsencrypt" {
+						return zero, ErrUnsupported
+					}
+					p.Migration = planCertificateMigration(s, w)
+					p.method = ""
+				} else if m.Action == "renew" {
+					if doc["provider"] != "other" {
 						return zero, ErrUnsupported
 					}
 					p.method = "POST"
@@ -162,7 +170,8 @@ func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared
 				if Lab {
 					p.body = map[string]any{"provider": "other", "nice_name": w.Domain}
 				} else {
-					p.body = map[string]any{"provider": "letsencrypt", "domain_names": []string{w.Domain}, "meta": map[string]any{"dns_challenge": false}}
+					// Production DNS-01 runs in Pilot, only after confirmation.
+					p.body = nil
 				}
 			case "routes", "locations":
 				origin := ProxyOrigin(w.Upstream)
@@ -290,7 +299,7 @@ func (p Prepared) matches(r Resource) bool {
 }
 func (a Adapter) Execute(ctx context.Context, zone string, p Prepared) (Snapshot, Resource, error) {
 	var empty Resource
-	if !StaticWritable(a.Endpoint) || p.path == "" {
+	if !StaticWritable(a.Endpoint) || p.path == "" || !Lab && p.Kind == "certs" && p.Action != "delete" {
 		return nil, empty, ErrUnsupported
 	}
 	var reply any
@@ -305,21 +314,36 @@ func (a Adapter) Execute(ctx context.Context, zone string, p Prepared) (Snapshot
 	} else if a.request(ctx, p.method, p.path, p.body, &reply) != nil {
 		return nil, empty, ErrProvider
 	}
-	s, e := a.Read(ctx, p.Kind, zone)
-	if e != nil {
-		return nil, empty, e
-	}
+	// Cloudflare's list can lag a successful mutation. Retry only the
+	// inventory read, never the write, and reject ambiguous matches.
+	var s Snapshot
 	var found Resource
-	for _, r := range s[p.Kind] {
-		if p.matches(r) {
-			if found.Key != "" {
-				return nil, empty, ErrProvider
-			}
-			found = r
+	for attempt := 0; ; attempt++ {
+		var err error
+		s, err = a.Read(ctx, p.Kind, zone)
+		if err != nil {
+			return nil, empty, err
 		}
-	}
-	if (found.Key == "") != (p.Action == "delete") {
-		return nil, empty, ErrProvider
+		found = Resource{}
+		for _, r := range s[p.Kind] {
+			if p.matches(r) {
+				if found.Key != "" {
+					return nil, empty, ErrProvider
+				}
+				found = r
+			}
+		}
+		if (found.Key == "") == (p.Action == "delete") {
+			break
+		}
+		if p.Kind != "records" || attempt >= 4 {
+			return nil, empty, ErrProvider
+		}
+		select {
+		case <-ctx.Done():
+			return nil, empty, ctx.Err()
+		case <-time.After(250 * time.Millisecond << attempt):
+		}
 	}
 	if p.Kind == "certs" && p.Action != "delete" {
 		expiry, _ := time.Parse(time.RFC3339, found.Expires)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -14,14 +15,18 @@ import (
 	"github.com/go-chi/chi/v5"
 	"pilot/internal/catalog"
 	"pilot/internal/secrets"
+	instance "pilot/internal/settings"
 )
 
 type publicationPreview struct {
 	catalog.Publication
+	IssueDNS01    bool   `json:"issue_dns01,omitempty"`
 	DNSRevision   string `json:"dns_revision"`
 	ProxyRevision string `json:"proxy_revision"`
 }
 type PublicationResult struct {
+	ID        int64              `json:"id"`
+	Failure   string             `json:"publication_error,omitempty"`
 	Plan      string             `json:"plan,omitempty"`
 	Preview   publicationPreview `json:"preview"`
 	Published bool               `json:"published"`
@@ -47,19 +52,38 @@ func (a api) publishService(v *secrets.Vault) http.HandlerFunc {
 // PublishService is shared by the admin UI and local operator command.
 // Rebuild the preview under locks before accepting a single-use confirmation.
 func PublishService(parent context.Context, db *sql.DB, v *secrets.Vault, user, id int64, plan string) (PublicationResult, error) {
-	var result PublicationResult
-	p := &result.Preview
-	p.Endpoint = providerURL("npm")
-	ctx, cancel := context.WithTimeout(parent, 55*time.Second)
+	ctx, cancel := context.WithTimeout(parent, certificateTimeout)
 	defer cancel()
 	tx, err := db.BeginTx(ctx, nil)
-	database := errors.New("Database non disponibile. Rileggi le risorse prima di riprovare.")
 	if err != nil {
-		return result, database
+		return PublicationResult{}, errors.New("Database non disponibile.")
 	}
 	defer tx.Rollback()
-	if tx.QueryRowContext(ctx, "SELECT domain,upstream,tls,websocket FROM services WHERE id=$1 AND docker_env_id IS NULL FOR UPDATE", id).Scan(&p.Domain, &p.Upstream, &p.TLS, &p.Websocket) != nil {
-		return result, errors.New("Seleziona un servizio esterno salvato.")
+	result, err := publishInTx(ctx, db, tx, v, user, id, plan, false)
+	if err == nil && result.Failure != "" {
+		err = errors.New(result.Failure)
+	}
+	return result, err
+}
+
+// New services already have an explicit create-and-publish action. Inspect
+// both providers once under the same locks used for manual publication.
+func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, user, id int64, plan string, creating bool) (PublicationResult, error) {
+	result := PublicationResult{ID: id}
+	p := &result.Preview
+	p.Endpoint = providerURL("npm")
+	database := errors.New("Database non disponibile. Rileggi le risorse prima di riprovare.")
+	var err error
+	p.Target, err = catalog.ProxyIP(instance.Get("PILOT_PROXY_IP"))
+	if err != nil {
+		return result, err
+	}
+	var paths []byte
+	if tx.QueryRowContext(ctx, "SELECT domain,upstream,tls,websocket,proxy_paths FROM services WHERE id=$1 FOR UPDATE", id).Scan(&p.Domain, &p.Upstream, &p.TLS, &p.Websocket, &paths) != nil || json.Unmarshal(paths, &p.Paths) != nil {
+		return result, errors.New("Seleziona un servizio salvato.")
+	}
+	if len(p.Paths) == 0 {
+		p.Paths = nil
 	}
 	var expected publicationPreview
 	if plan != "" {
@@ -69,7 +93,7 @@ func PublishService(parent context.Context, db *sql.DB, v *secrets.Vault, user, 
 		}
 	}
 	if !catalog.PublicationEnabled(p.Endpoint) {
-		return result, errors.New("Pubblicazione disattivata. Collega NPM e configura PILOT_SERVICE_PUBLISH_ORIGIN con l’URL del pannello autorizzato.")
+		return result, errors.New("Collega Nginx Proxy Manager in Impostazioni e verifica che PILOT_SERVICE_PUBLISH_ORIGIN, se impostato, corrisponda al pannello.")
 	}
 	var zone, domain string
 	type source struct {
@@ -96,14 +120,19 @@ func PublishService(parent context.Context, db *sql.DB, v *secrets.Vault, user, 
 		if e != nil {
 			return result, errors.New("Credenziale non disponibile per " + s.provider)
 		}
-		s.adapter = catalog.Adapter{Endpoint: endpoint, Token: string(token)}
+		s.adapter = panelAdapter(ctx, tx, endpoint, string(token))
 		clear(token)
 		s.snapshot, e = s.adapter.Read(ctx, s.kind, zoneID)
 		if e != nil {
 			return result, errors.New("Inventario " + s.provider + " non leggibile. Verifica la connessione e le credenziali.")
 		}
 	}
-	if err = p.Inspect(sources[1].snapshot, sources[0].snapshot); err != nil {
+	if err = p.Inspect(sources[1].snapshot, sources[0].snapshot); errors.Is(err, catalog.ErrCertificateMissing) && !catalog.Lab {
+		if _, _, err = dnsSource(ctx, tx, p.Domain); err != nil {
+			return result, err
+		}
+		p.IssueDNS01 = true
+	} else if err != nil {
 		return result, err
 	}
 	for _, s := range sources {
@@ -121,37 +150,86 @@ func PublishService(parent context.Context, db *sql.DB, v *secrets.Vault, user, 
 		}
 	}
 	if plan == "" {
-		result.Plan = rand.Text()
+		plan = rand.Text()
 		raw, _ := json.Marshal(p)
-		if _, err = tx.ExecContext(ctx, "INSERT INTO service_publications(id,actor_id,service_id,preview) VALUES($1,$2,$3,$4)", result.Plan, user, id, raw); err != nil || tx.Commit() != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO service_publications(id,actor_id,service_id,preview) VALUES($1,$2,$3,$4)", plan, user, id, raw); err != nil {
 			return result, database
 		}
-		return result, nil
+		if !creating {
+			result.Plan = plan
+			if tx.Commit() != nil {
+				return result, database
+			}
+			return result, nil
+		}
+	} else {
+		if !reflect.DeepEqual(expected, *p) {
+			return result, errors.New("Servizio o provider cambiato. Ricalcola l’anteprima.")
+		}
+		var valid bool
+		if tx.QueryRowContext(ctx, "SELECT expires_at>clock_timestamp() FROM service_publications WHERE id=$1", plan).Scan(&valid) != nil || !valid {
+			return result, errors.New("Piano scaduto.")
+		}
 	}
-	if expected != *p {
-		return result, errors.New("Servizio o provider cambiato. Ricalcola l’anteprima.")
+	// Leave time to commit the service and the verified part of a publication
+	// even if the provider stops responding after accepting a write.
+	providerCtx := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		providerCtx, cancel = context.WithDeadline(ctx, deadline.Add(-5*time.Second))
+		defer cancel()
 	}
-	var valid bool
-	if tx.QueryRowContext(ctx, "SELECT expires_at>clock_timestamp() FROM service_publications WHERE id=$1", plan).Scan(&valid) != nil || !valid {
-		return result, errors.New("Piano scaduto.")
+	if p.IssueDNS01 {
+		progress(ctx, "Verifico il certificato TLS", false, false)
+		sources[0].snapshot, _, err = issueCertificate(providerCtx, db, tx, v, user, sources[0].adapter, p.Domain, 0)
+		if err != nil {
+			return result, err
+		}
+		record, route := p.RecordKey, p.RouteKey
+		sources[1].snapshot, err = sources[1].adapter.Read(providerCtx, "records", zone)
+		if err != nil {
+			return result, errors.New("Certificato installato. Inventario DNS non disponibile.")
+		}
+		if err = p.Inspect(sources[1].snapshot, sources[0].snapshot); err != nil {
+			return result, err
+		}
+		if record != p.RecordKey || route != p.RouteKey {
+			return result, errors.New("Risorse cambiate durante la verifica DNS-01. Ricalcola l’anteprima.")
+		}
+		p.IssueDNS01 = false
 	}
 	status := "verified"
 	var failure error
 	for _, s := range sources {
-		snapshot, item, e := s.adapter.Ensure(ctx, p.Publication, zone, s.snapshot)
+		if s.kind == "routes" {
+			progress(ctx, "Configuro il proxy Nginx", false, false)
+		} else {
+			progress(ctx, "Configuro il DNS Cloudflare", false, false)
+		}
+		snapshot, item, e := s.adapter.Ensure(providerCtx, p.Publication, zone, s.snapshot)
 		if e != nil {
 			status = "uncertain"
-			failure = errors.New("Proxy non verificato. Controlla i permessi di NPM. DNS invariato.")
-			if s.kind == "records" {
-				failure = errors.New("Proxy verificato. DNS non verificato. Controlla DNS Edit su Cloudflare, poi riprova.")
+			denied := errors.Is(e, catalog.ErrProviderDenied)
+			switch {
+			case s.kind == "records" && denied:
+				failure = errors.New("Proxy verificato. Cloudflare ha rifiutato la scrittura. Controlla il token e il permesso DNS Edit sulla zona.")
+			case s.kind == "records":
+				failure = errors.New("Proxy verificato. Cloudflare non ha confermato il record DNS. Pilot aggiornerà l’inventario automaticamente.")
+			case denied:
+				failure = errors.New("NPM ha rifiutato la scrittura. Controlla il token e i permessi. DNS invariato.")
+			default:
+				failure = errors.New("Proxy non verificato. Pilot aggiornerà l’inventario automaticamente. DNS invariato.")
 			}
-			if _, err = tx.ExecContext(ctx, "UPDATE providers SET healthy=false,checked_at=now(),revision=$1 WHERE kind=$2", rand.Text(), s.provider); err != nil {
+			// Preflight succeeded. An explicit rejection leaves the inventory
+			// usable. An ambiguous write requires a fresh read before editing.
+			data, _ := json.Marshal(s.snapshot)
+			if _, err = tx.ExecContext(ctx, "UPDATE providers SET healthy=$1,checked_at=clock_timestamp(),revision=$2,snapshot=$3 WHERE kind=$4", denied, rand.Text(), data, s.provider); err != nil {
 				return result, database
 			}
 			break
 		}
 		data, _ := json.Marshal(snapshot)
-		if _, err = tx.ExecContext(ctx, "UPDATE providers SET healthy=true,checked_at=now(),revision=$1,snapshot=$2 WHERE kind=$3", rand.Text(), data, s.provider); err != nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE providers SET healthy=true,checked_at=clock_timestamp(),revision=$1,snapshot=$2 WHERE kind=$3", rand.Text(), data, s.provider); err != nil {
 			return result, database
 		}
 		// A matching item already on the provider retains its original ownership.
@@ -159,8 +237,8 @@ func PublishService(parent context.Context, db *sql.DB, v *secrets.Vault, user, 
 			continue
 		}
 		desired, _ := json.Marshal(item)
-		res, e := tx.ExecContext(ctx, `INSERT INTO resource_bindings(provider,kind,resource,service_id,desired) VALUES($1,$2,$3,$4,$5)
- ON CONFLICT(provider,kind,resource) DO UPDATE SET desired=excluded.desired WHERE resource_bindings.service_id=excluded.service_id`, s.provider, s.kind, item.Key, id, desired)
+		res, e := tx.ExecContext(ctx, `INSERT INTO resource_bindings(provider,kind,resource,service_id,desired,created_by_service) VALUES($1,$2,$3,$4,$5,true)
+ ON CONFLICT(provider,kind,resource) DO UPDATE SET desired=excluded.desired WHERE resource_bindings.service_id=excluded.service_id AND resource_bindings.created_by_service`, s.provider, s.kind, item.Key, id, desired)
 		if e != nil {
 			return result, database
 		}
@@ -171,9 +249,12 @@ func PublishService(parent context.Context, db *sql.DB, v *secrets.Vault, user, 
 	if _, err = tx.ExecContext(ctx, "UPDATE service_publications SET status=$1 WHERE id=$2", status, plan); err != nil {
 		return result, database
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, "Pubblicazione DNS e proxy · "+p.Domain+" · "+status+" · "+plan); err != nil || tx.Commit() != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, "DNS and proxy publication · "+p.Domain+" · "+status+" · "+plan); err != nil || tx.Commit() != nil {
 		return result, database
 	}
 	result.Published = failure == nil
-	return result, failure
+	if failure != nil {
+		result.Failure = failure.Error()
+	}
+	return result, nil
 }
