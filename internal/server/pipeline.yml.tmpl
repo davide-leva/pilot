@@ -1,0 +1,41 @@
+name: Pilot · {{.Workflow}}
+on:
+  push:
+    branches: ['{{.Branch}}']
+jobs:
+  publish:
+    runs-on: '{{.Runner}}'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+{{if .Test}}      - name: Test
+        run: {{.Test}}
+{{end}}      - name: Build and publish
+        shell: bash
+        env:
+          IMAGE: '{{.Image}}'
+          REGISTRY: '{{.Registry}}'
+          USERNAME: '{{.User}}'
+          TOKEN: ${{secrets .Secret}}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$TOKEN" | docker login "$REGISTRY" -u "$USERNAME" --password-stdin
+          unset TOKEN
+          metadata="$DOCKER_CONFIG/result.json"
+          docker buildx build --push --platform {{.Platform}} --provenance=false --sbom=false \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file "$metadata" -f '{{.Dockerfile}}' \
+            -t "$IMAGE:$GITHUB_SHA"{{if .Latest}} -t "$IMAGE:latest"{{end}} '{{.Context}}'
+          digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")"
+          mkdir pilot-artifact
+          jq -n --argjson run_id "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
+            --arg image "$IMAGE" --arg digest "$digest" \
+            '{run_id:$run_id,sha:$sha,image:$image,digest:$digest}' > pilot-artifact/release.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pilot-release
+          path: pilot-artifact/release.json
+          if-no-files-found: error
