@@ -11,9 +11,6 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.catalog .agent-list {
-  border-top: 0;
-}
 .catalog .line {
   flex-wrap: wrap;
 }
@@ -21,9 +18,6 @@
 .catalog-url {
   overflow-wrap: anywhere;
   min-width: 0;
-}
-.comparison-list {
-  margin-top: 20px;
 }
 .comparison-item {
   display: grid;
@@ -62,4 +56,143 @@
 .resource-facts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.service-resources {
+  padding: 16px 22px;
+  margin-top: 16px;
+}
+.service-resources summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.catalog .avel-alert + .dependencies {
+  margin-top: 16px;
+}
+.health-panel {
+  margin-bottom: 16px;
+  padding: clamp(15px, 2vw, 22px);
+}
+.health-grid,
+.health-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  margin-block: 16px;
+}
+.health-check {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  font-size: 13px;
+}
+.health-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  gap: 10px;
+}
+.health-check .health-row {
+  gap: 6px;
+}
+.health-panel small,
+.health-fields small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.health-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.health-fields small {
+  grid-column: 1/-1;
+}
+.health-fields .health-tls-option {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.health-tls-option > svg {
+  color: var(--muted);
+}
+.health-tls-option small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.health-tls-option input[role='switch'] {
+  appearance: none;
+  border: 0;
+  padding: 3px;
+  margin: 0;
+  width: 36px;
+  height: 20px;
+  border-radius: 99px;
+  background: var(--muted);
+  cursor: pointer;
+}
+.health-tls-option input[role='switch']::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+}
+.health-tls-option input[role='switch']:checked {
+  background: var(--blue);
+}
+.health-tls-option input[role='switch']:checked::before {
+  transform: translateX(16px);
+}
+.health-tls-notice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.health-tls-notice svg,
+.health-tls-option:has(:checked) > svg {
+  color: #d78a1b;
+  flex: none;
+}
+.health-settings summary {
+  color: var(--blue);
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (max-width: 520px) {
+  .health-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.proxy-tabs .avel-tab-list > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.proxy-tabs [role='tabpanel'] > .avel-alert {
+  margin-bottom: 16px;
+}
+@media (max-width: 560px) {
+  .proxy-tabs .avel-tab-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .proxy-tabs .avel-tab-list > button {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
 }

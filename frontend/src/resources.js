@@ -1,7 +1,18 @@
+import { tr } from './i18n.js'
+export const proxyTabs = {
+  routes: tr('Record Proxy'),
+  locations: tr('Paths'),
+  redirects: 'Redirect',
+  streams: 'Stream TCP/UDP',
+}
+
+export const resourceGroup = (kind) =>
+  Object.hasOwn(proxyTabs, kind) ? 'routes' : kind
+
 export const origins = {
-  managed: 'Gestite',
-  static: 'Statiche',
-  external: 'Esterne',
+  managed: tr('Managed [plural]'),
+  static: tr('Static [plural]'),
+  external: tr('External [plural]'),
 }
 export function normalize(row) {
   const type = row.type === 'unmanaged' ? 'external' : row.type

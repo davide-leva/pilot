@@ -1,4 +1,8 @@
-import React, { useEffect, useState } from 'react'
+import { tr, locale } from './i18n.js'
+import { ServiceWizard } from './ServiceWizard'
+import { useDashboard, DashboardGrid, Customize } from './Dashboard'
+import { proxyTabs } from './resources'
+import React, { useEffect, useLayoutEffect, useState } from 'react'
 import {
   Alert,
   Badge,
@@ -9,85 +13,113 @@ import {
   DialogDescription,
   FormField,
   Input,
+  Timeline,
+  Tabs,
 } from '@avel/ui'
 import {
   Activity,
   Boxes,
+  Globe,
   Link2,
   Plus,
   RefreshCw,
   Pencil,
   Trash2,
+  Wrench,
 } from 'lucide-react'
 import {
   lab,
+  monitorChange,
   list,
   containers,
   providerList,
-  configureProvider,
   syncProvider,
   catalogResources,
   comparison,
   editExpected,
   planProvider,
   changeResource,
+  adoptResource,
   labGit,
   confirmProvider,
   saveService,
+  saveHealth,
   publishService,
 } from './api'
+import { MaintenanceDialog, maintenanceReasons } from './Monitoring'
 import { Picker } from './Picker'
-import { AgentList } from './ServerHome'
-import { Metric, Status, Confirm } from './Overview'
-import { serviceState } from './operations'
-import { labels } from './Dialogs'
+import { Metric, Status, Confirm, ServiceDependencies } from './Overview'
+import { serviceState, serviceDependencies } from './operations'
+import { labels, PublicationNotice, PublicationOutcome } from './Dialogs'
 import { endpoint } from './dockerData'
+import { HealthFields, ServiceHealth, healthValues } from './ServiceHealth'
 import './catalog.css'
 
 const titles = {
-  locations: 'Percorsi',
-  redirects: 'Redirect',
-  streams: 'Stream TCP/UDP',
-  records: 'Record DNS',
-  routes: 'Record proxy',
-  certs: 'Certificati',
+  ...proxyTabs,
+  records: tr('DNS records'),
+  certs: tr('Certificates'),
 }
+
+function ResourceTabs({ kind, children }) {
+  if (!Object.hasOwn(proxyTabs, kind)) return children
+  return (
+    <Tabs
+      className="proxy-tabs"
+      label={tr('Proxy resources')}
+      value={kind}
+      onValueChange={(key) => {
+        location.hash = '/resources/' + key
+      }}
+      items={Object.entries(proxyTabs).map(([id, label]) => ({
+        id,
+        label,
+        content: kind === id ? children : null,
+      }))}
+    />
+  )
+}
+
 const createLabel = {
-  routes: 'Nuovo proxy',
-  records: 'Nuovo record DNS',
-  redirects: 'Nuovo redirect',
-  streams: 'Nuovo stream',
-  certs: 'Nuovo certificato',
-  locations: 'Nuovo percorso',
+  routes: tr('New Proxy'),
+  records: tr('New DNS record'),
+  redirects: tr('New redirect'),
+  streams: tr('New stream'),
+  certs: tr('New certificate'),
+  locations: tr('New path'),
 }
 const providers = { cloudflare: 'Cloudflare', npm: 'Nginx Proxy Manager' }
 const source = (kind) => (kind === 'records' ? 'cloudflare' : 'npm')
-const date = (value) => new Date(value).toLocaleString('it-IT')
+const date = (value) => new Date(value).toLocaleString(locale)
 function ProviderState({ item }) {
   const ready = item.status === 'ready'
   return (
     <Badge
+      dot
       tone={
         ready ? 'success' : item.status === 'unknown' ? 'warning' : 'neutral'
       }
     >
       {ready
-        ? 'Verificato'
+        ? tr('Verified')
         : item.status === 'unknown'
-          ? 'Sconosciuto'
-          : 'Da configurare'}
+          ? item.counts
+            ? tr('Update available')
+            : tr('Unknown')
+          : tr('Setup required')}
     </Badge>
   )
 }
 
-function Editor({
+export function Editor({
   title,
   description,
   close,
   save,
   children,
   disabled = false,
-  submitLabel = 'Salva',
+  submitLabel = tr('Save'),
+  busyLabel = tr('Saving…'),
 }) {
   const [error, fail] = useState(''),
     [busy, setBusy] = useState(false)
@@ -126,10 +158,10 @@ function Editor({
               disabled={busy}
               onClick={close}
             >
-              Annulla
+              {tr('Cancel')}
             </Button>
             <Button type="submit" disabled={busy || disabled}>
-              {busy ? 'Salvataggio…' : submitLabel}
+              {busy ? busyLabel : submitLabel}
             </Button>
           </footer>
         </form>
@@ -188,20 +220,24 @@ function ServicePublication({ id, close, refresh }) {
       <DialogContent>
         <DialogTitle>
           {result?.published
-            ? 'DNS e proxy verificati'
-            : 'Pubblica servizio esterno'}
+            ? tr('DNS and verified proxies')
+            : tr('Public service')}
         </DialogTitle>
         <DialogDescription>
-          Il servizio è salvato nel catalogo.{' '}
+          {tr('The service is saved in the catalog.')}{' '}
           {result?.published
-            ? 'Le risorse create da Pilot sono gestite dal servizio. Le risorse preesistenti mantengono la loro provenienza. La cache DNS può richiedere tempo per aggiornarsi.'
-            : 'Controlla le risorse prima di confermare. Se chiudi, puoi riprendere dal dettaglio del servizio.'}
+            ? tr(
+                'The resources created by Pilot are managed by the service. Pre-existing resources keep their source. DNS cache can take time to update.',
+              )
+            : tr(
+                'Check the resources before confirming. If you close, you can resume from the detail of the service.',
+              )}
         </DialogDescription>
         {busy && (
           <p role="status">
             {p
-              ? 'Pubblicazione e verifica in corso…'
-              : 'Controllo di Cloudflare e Nginx Proxy Manager…'}
+              ? tr('Publication and verification in progress…')
+              : tr('Control of Cloudflare and Nginx Proxy Manager…')}
           </p>
         )}
         {p && (
@@ -210,34 +246,43 @@ function ServicePublication({ id, close, refresh }) {
             <p>
               Nginx Proxy Manager ·{' '}
               {result.published
-                ? 'Verificato'
+                ? tr('Verified')
                 : p.route_key
-                  ? 'Verifica proxy esistente'
-                  : 'Crea proxy'}
+                  ? tr('Existing Proxy Verification')
+                  : tr('Create Proxy')}
               <br />
               {p.upstream}
             </p>
+            {p.paths?.map((r) => (
+              <div key={r.path}>
+                {r.path} → {r.upstream}
+              </div>
+            ))}
             <small>
               {p.tls ? 'HTTPS' : 'HTTP'}{' '}
-              {p.certificate ? '· Certificato #' + p.certificate : ''} ·
-              WebSocket {p.websocket ? 'attivo' : 'disattivo'}
+              {p.issue_dns01
+                ? tr('· New Let’s Encrypt certificate via DNS-01 Cloudflare')
+                : p.certificate
+                  ? tr('· Certificate #') + p.certificate
+                  : ''}{' '}
+              · WebSocket {p.websocket ? tr('active') : tr('inactive')}
             </small>
             <p>
               Cloudflare ·{' '}
               {result.published
-                ? 'Verificato'
+                ? tr('Verified')
                 : p.record_key
-                  ? 'Verifica record esistente'
-                  : 'Crea record'}
+                  ? tr('Existing record check')
+                  : tr('Create record')}
               <br />
-              {p.type} → {p.target} · Solo DNS
+              {p.type} → {p.target} {tr('· DNS only')}
             </p>
             {!result.published && (
               <Alert tone="warning">
-                Il proxy renderà il servizio accessibile a chi raggiunge{' '}
+                {tr('Proxy will make service accessible to those who reach')}{' '}
                 {p.target}.{' '}
                 {p.endpoint.startsWith('http:')
-                  ? 'La connessione al pannello NPM usa HTTP.'
+                  ? tr('The connection to the NPM panel uses HTTP.')
                   : ''}
               </Alert>
             )}
@@ -246,17 +291,17 @@ function ServicePublication({ id, close, refresh }) {
         {error && <Alert tone="danger">{error}</Alert>}
         <footer>
           <Button variant="secondary" disabled={busy} onClick={close}>
-            {result?.published ? 'Chiudi' : 'Solo catalogo'}
+            {tr('Close')}
           </Button>
           {error ? (
             <Button disabled={busy} onClick={() => retry((v) => v + 1)}>
-              Ricalcola anteprima
+              {tr('Recalculate preview')}
             </Button>
           ) : (
             p &&
             !result.published && (
               <Button disabled={busy} onClick={apply}>
-                Conferma DNS e proxy
+                {tr('Confirm DNS and proxy')}
               </Button>
             )
           )}
@@ -266,7 +311,8 @@ function ServicePublication({ id, close, refresh }) {
   )
 }
 
-export function ServiceEditor({ item, close, refresh }) {
+export function ServiceEditor({ item, close, refresh, proxyIP, managedProxy }) {
+  const publishing = !item.id && !lab
   const [saved, setSaved] = useState(null)
   const [targets, set] = useState([]),
     [error, fail] = useState('')
@@ -299,7 +345,7 @@ export function ServiceEditor({ item, close, refresh }) {
         if (live) {
           set(rows.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])))
           if (rows.some((r) => r.status === 'rejected'))
-            fail('Inventario parziale. Alcuni host non sono disponibili.')
+            fail(tr('Partial inventory. Some hosts are not available.'))
         }
       })
       .catch((e) => {
@@ -310,7 +356,7 @@ export function ServiceEditor({ item, close, refresh }) {
     }
   }, [])
   const selected = targets.find((t) => t.key === target)
-  async function save(form) {
+  async function save(form, options) {
     const [env, id] = target.split(':')
     const result = await saveService(item.id, {
       name: form.get('name'),
@@ -318,51 +364,37 @@ export function ServiceEditor({ item, close, refresh }) {
       upstream,
       tls: form.has('tls'),
       websocket: form.has('websocket'),
+      ...options,
       ...(target
         ? { docker_env_id: Number(env), docker_container_id: id }
         : {}),
     })
+    if (publishing) return result
     refresh()
-    if (!item.id && !target) {
-      setSaved(result.id)
-      return false
-    }
   }
-  if (saved)
-    return <ServicePublication id={saved} close={close} refresh={refresh} />
-  return (
-    <Editor
-      title={item.id ? 'Modifica servizio' : 'Nuovo servizio'}
-      description={
-        !item.id && !target
-          ? 'Dopo il salvataggio Pilot prepara il record DNS e il proxy. Conferma l’anteprima per pubblicare.'
-          : 'Le modifiche al catalogo non sovrascrivono le risorse dei provider.'
-      }
-      submitLabel={
-        !item.id && !target ? 'Salva e prepara DNS e proxy' : 'Salva'
-      }
-      save={save}
-      close={close}
-      disabled={!!target && !selected}
-    >
-      <FormField label="Nome">
+  if (saved) return <PublicationOutcome result={saved} close={close} />
+  const disabled = !!target && !selected
+  const fields = (
+    <>
+      <FormField label={tr('Name')}>
         <Input name="name" required maxLength={120} defaultValue={item.name} />
       </FormField>
-      <FormField label="Dominio">
+      <FormField label={tr('Domain')}>
         <Input
           name="domain"
           required
           placeholder="app.example.com"
+          readOnly={!!managedProxy}
           defaultValue={item.domain}
         />
       </FormField>
-      <FormField label="Origine">
+      <FormField label={tr('Origin')}>
         <Picker
-          aria-label="Origine"
+          aria-label={tr('Origin')}
           options={[
-            ['', 'Destinazione esterna'],
+            ['', tr('External destination')],
             ...(target && !selected
-              ? [[target, item.docker_name || 'Container associato']]
+              ? [[target, item.docker_name || tr('Associated container')]]
               : []),
             ...targets.map((t) => [t.key, t.label]),
           ]}
@@ -376,11 +408,11 @@ export function ServiceEditor({ item, close, refresh }) {
       </FormField>
       {target && !selected && (
         <p>
-          Container non disponibile. Seleziona un’altra origine per sostituirlo.
+          {tr('Container not available. Select another origin to replace it.')}
         </p>
       )}
       {error && <Alert tone="warning">{error}</Alert>}
-      <FormField label="Destinazione">
+      <FormField label={tr('Destination')}>
         <Input
           required
           type="url"
@@ -392,8 +424,15 @@ export function ServiceEditor({ item, close, refresh }) {
       </FormField>
       <label>
         <input type="checkbox" name="tls" defaultChecked={item.tls ?? true} />{' '}
-        TLS richiesto
+        {tr('TLS required')}
       </label>
+      {!lab && (
+        <small>
+          {tr(
+            'Pilot reuses a valid certificate. If it is missing, it requires Let’s Encrypt through DNS-01 on Cloudflare and installs it on NPM. Verification may take a few minutes.',
+          )}
+        </small>
+      )}
       <label>
         <input
           type="checkbox"
@@ -402,28 +441,61 @@ export function ServiceEditor({ item, close, refresh }) {
         />{' '}
         WebSocket
       </label>
+    </>
+  )
+  if (publishing)
+    return (
+      <ServiceWizard
+        notice={<PublicationNotice proxyIP={proxyIP} />}
+        save={save}
+        close={close}
+        disabled={disabled || !proxyIP}
+        complete={(result) => {
+          setSaved(result)
+          refresh()
+        }}
+      >
+        {fields}
+      </ServiceWizard>
+    )
+  return (
+    <Editor
+      title={item.id ? tr('Change of service') : tr('New service')}
+      description={
+        lab
+          ? tr('Save the changes in the laboratory catalog.')
+          : tr(
+              'Pilot automatically updates the NPM proxy associated with the service, if operated by Pilot.',
+            )
+      }
+      submitLabel={managedProxy ? tr('Save and update proxy') : tr('Save')}
+      save={save}
+      close={close}
+      disabled={disabled}
+    >
+      {fields}
     </Editor>
   )
 }
 
 const resourceFields = {
-  domain: 'Dominio',
-  name: 'Nome DNS',
-  value: 'Valore',
-  ttl: 'TTL in secondi, 1 per automatico',
-  path: 'Percorso',
-  upstream: 'Destinazione',
-  listen: 'Indirizzo e porta',
+  domain: tr('Domain'),
+  name: tr('DNS name'),
+  value: tr('Value'),
+  ttl: tr('TTL in seconds, 1 per automatic'),
+  path: tr('Path'),
+  upstream: tr('Destination'),
+  listen: tr('Address and port'),
   tls: 'TLS',
   proxied: 'Proxy Cloudflare',
   websocket: 'WebSocket',
-  preserve: 'Mantieni percorso',
-  protocol: 'Protocollo',
-  record_type: 'Tipo',
-  code: 'Codice HTTP',
-  expires_at: 'Scadenza',
-  enabled: 'Attivo',
-  key: 'Identificativo',
+  preserve: tr('Keep track'),
+  protocol: tr('Protocol'),
+  record_type: tr('Type'),
+  code: tr('HTTP code'),
+  expires_at: tr('Expiration'),
+  enabled: tr('Active'),
+  key: tr('Identifier'),
 }
 
 function ResourceMutation({ kind, provider, action, item, close, refresh }) {
@@ -431,13 +503,18 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
   const [record, choose] = useState('A')
   const [proto, protocol] = useState('tcp')
   const [code, redirect] = useState('301')
-  const verb = { create: 'Crea', delete: 'Elimina', renew: 'Rinnova' }[action]
+  const verb = {
+    create: tr('Create'),
+    delete: tr('Delete'),
+    renew: tr('Renew'),
+    migrate: tr('Migrate'),
+  }[action]
   const resource = {
     routes: 'proxy',
     redirects: 'redirect',
-    certs: 'certificato',
-    records: 'record DNS',
-    locations: 'percorso',
+    certs: tr('certificate'),
+    records: tr('DNS record'),
+    locations: tr('path'),
     streams: 'stream',
   }[kind]
   async function save(form) {
@@ -457,7 +534,7 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
     if (kind === 'redirects') input.code = Number(code)
     review(
       await changeResource({
-        revision: provider.revision,
+        revision: item?.revision ?? provider.revision,
         kind,
         action,
         item: item ? { key: item.key } : input,
@@ -490,12 +567,23 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
       title={verb + ' ' + resource}
       description={
         plan
-          ? 'Controlla i dati del provider. Il piano scade tra cinque minuti.'
-          : action === 'create'
-            ? 'La risorsa sarà statica. Potrai modificarla o eliminarla da Risorse.'
-            : 'Pilot ricontrolla le dipendenze prima di procedere.'
+          ? tr("Check the provider's data. The plan expires in five minutes.")
+          : action === 'migrate'
+            ? tr(
+                'Pilot prepares a new DNS-01 certificate or reuses the one already issued by Pilot for the domain.',
+              )
+            : action === 'create'
+              ? tr(
+                  'The resource will be static. You can change it or delete it from Resources.',
+                )
+              : tr('Pilot rechecks the dependencies before proceeding.')
       }
-      submitLabel={plan ? 'Conferma sul provider' : 'Prepara piano'}
+      busyLabel={
+        plan && kind === 'certs' && action !== 'delete' && !lab
+          ? tr('DNS-01 verification and installation in progress…')
+          : undefined
+      }
+      submitLabel={plan ? tr('Confirm on provider') : tr('Prepare plan')}
       save={save}
       close={close}
     >
@@ -507,7 +595,7 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
               <div key={k}>
                 <dt>{fields[k]}</dt>
                 <dd>
-                  {typeof v === 'boolean' ? (v ? 'Sì' : 'No') : String(v)}
+                  {typeof v === 'boolean' ? (v ? tr('Yes') : tr('No')) : String(v)}
                 </dd>
               </div>
             ))}
@@ -518,7 +606,7 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
             <>
               {field('name', provider.zone)}
               <Picker
-                aria-label="Tipo DNS"
+                aria-label={tr('DNS type')}
                 value={record}
                 onValueChange={choose}
                 options={['A', 'AAAA', 'CNAME'].map((x) => [x, x])}
@@ -531,11 +619,12 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
             <>
               {field('listen', '0.0.0.0:2222')}
               <small>
-                L’ascolto richiede il feed di inventario NPM. Usa 0.0.0.0 e la
-                porta interna.
+                {tr(
+                  'Listening requires the NPM inventory feed. Use 0.0.0.0 and the internal port.',
+                )}
               </small>
               <Picker
-                aria-label="Protocollo"
+                aria-label={tr('Protocol')}
                 value={proto}
                 onValueChange={protocol}
                 options={[
@@ -549,7 +638,9 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
           )}
           {kind === 'locations' && (
             <>
-              <small>Usa il dominio di un proxy statico creato in Pilot.</small>
+              <small>
+                {tr('Use the domain of a static proxy created in Pilot.')}
+              </small>
               {field('path', '/api')}
             </>
           )}
@@ -567,7 +658,7 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
           {kind === 'redirects' && (
             <>
               <Picker
-                aria-label="Codice HTTP"
+                aria-label={tr('HTTP code')}
                 value={code}
                 onValueChange={redirect}
                 options={['301', '302', '303', '307', '308'].map((x) => [x, x])}
@@ -577,35 +668,110 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
           )}
         </>
       )}
+      {plan?.migration && (
+        <section>
+          <p>
+            {tr(
+              'The original certificate remains in NPM. Pilot only changes the certificate of proxy listed for migration, keeping their origin.',
+            )}
+          </p>
+          <details open>
+            <summary>
+              {tr('Proxy to update ·')} {plan.migration.routes.length}
+            </summary>
+            <ul>
+              {plan.migration.routes.map((key) => (
+                <li key={key}>{key}</li>
+              ))}
+            </ul>
+          </details>
+          {!!plan.migration.skipped.length && (
+            <details open>
+              <summary>
+                {tr('Proxy excluded ·')} {plan.migration.skipped.length}
+              </summary>
+              <p>
+                {tr(
+                  'Uncovered domain, shared proxy, disabled or with custom guidelines.',
+                )}
+              </p>
+              <ul>
+                {plan.migration.skipped.map((key) => (
+                  <li key={key}>{key}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <p>
+            {tr(
+              'Redirect, stream and other uses of the original certificate remain unchanged.',
+            )}
+          </p>
+        </section>
+      )}
       {kind === 'certs' &&
         action !== 'delete' &&
         (lab ? (
-          <p>Il lab usa un certificato autofirmato.</p>
+          <p>{tr('The lab uses a self-signed certificate.')}</p>
         ) : (
           <label>
-            <input type="checkbox" required /> Autorizzo la richiesta a Let’s
-            Encrypt tramite NPM e accetto i termini del servizio.
+            <input type="checkbox" required />{' '}
+            {tr(
+              'I authorize the request to Let’s Encrypt via Pilot with DNS-01 on Cloudflare and accept the terms of the service. Pilot will install the certificate in NPM and renew it automatically.',
+            )}
           </label>
         ))}
       {action === 'delete' && (
         <Alert tone="danger">
-          La rimozione sul provider può interrompere il traffico ed è
-          irreversibile.
+          {tr(
+            'The removal on the provider can stop traffic and is irreversible.',
+          )}
         </Alert>
       )}
     </Editor>
   )
 }
 
-function ResourceEditor({ kind, item, services, close, mutate }) {
+function resourceName(item) {
+  return (item.domain || item.name || item.listen) + (item.path || '')
+}
+
+function ResourceEditor({
+  kind,
+  item,
+  services,
+  close,
+  mutate,
+  canDelete,
+  adopt,
+}) {
   const service = services.find((s) => s.id === item.service_id)
   const isStatic = item.type === 'static'
-  const name = (item.domain || item.name || item.listen) + (item.path || '')
-  const description = isStatic
-    ? 'Creata manualmente in Pilot. Le modifiche sul provider richiedono conferma.'
-    : item.type === 'managed'
-      ? 'Questa risorsa segue la configurazione del servizio.'
-      : 'Risorsa preesistente sul provider. Puoi consultarla qui e modificarla dal provider.'
+  const name = resourceName(item)
+  const description =
+    kind === 'certs' && item.dns01
+      ? tr(
+          'Issued by Pilot through DNS-01 Cloudflare. Automatic active renewal.',
+        )
+      : item.migrated_to
+        ? tr(
+            'Original preserved in NPM. The DNS-01 renewal concerns the certificate #',
+          ) +
+          item.migrated_to +
+          tr('. You can resume migration for the other compatible proxies.')
+        : isStatic && kind === 'certs' && !lab
+          ? tr(
+              'Static certificate. Renewal remains on the provider until it migrates to DNS-01.',
+            )
+          : isStatic
+            ? tr(
+                'Pilot keeps the reference configuration. Changes on the provider require confirmation.',
+              )
+            : item.type === 'managed'
+              ? tr('This resource follows the configuration of the service.')
+              : tr(
+                  'This resource is managed on the provider. You can import it to Pilot as a static resource.',
+                )
   return (
     <Dialog
       open
@@ -618,7 +784,7 @@ function ResourceEditor({ kind, item, services, close, mutate }) {
         <DialogDescription>{description}</DialogDescription>
         <Badge className={'origin ' + item.type}>
           {labels[item.type]}
-          {!isStatic && ' · Sola lettura'}
+          {!mutate && !adopt && ' ' + tr('· Read-only')}
         </Badge>
         <dl className="resource-facts">
           {Object.entries(item)
@@ -627,7 +793,7 @@ function ResourceEditor({ kind, item, services, close, mutate }) {
                 resourceFields[k] &&
                 v != null &&
                 v !== '' &&
-                k !== 'key' &&
+                (k !== 'key' || kind === 'certs') &&
                 (k !== 'websocket' || kind === 'routes') &&
                 (k !== 'tls' || !['records', 'certs'].includes(kind)),
             )
@@ -635,44 +801,61 @@ function ResourceEditor({ kind, item, services, close, mutate }) {
               <div key={k}>
                 <dt>{resourceFields[k]}</dt>
                 <dd>
-                  {typeof v === 'boolean' ? (v ? 'Sì' : 'No') : String(v)}
+                  {typeof v === 'boolean' ? (v ? tr('Yes') : tr('No')) : String(v)}
                 </dd>
               </div>
             ))}
         </dl>
         {item.type === 'managed' && item.service_id && (
           <a className="host-link" href={'#/services/' + item.service_id}>
-            Apri servizio · {service?.name || item.service_id}
+            {tr('Open service ·')} {service?.name || item.service_id}
           </a>
+        )}
+        {adopt && (
+          <Button onClick={adopt}>
+            <Link2 />
+            {tr('Take management')}
+          </Button>
         )}
         {isStatic && mutate && (
           <div className="actions">
             {kind === 'certs' ? (
-              <Button onClick={() => mutate('renew')}>
-                Rinnova certificato
-              </Button>
-            ) : (
+              lab || item.dns01 ? (
+                <Button onClick={() => mutate('renew')}>
+                  {tr('Renew certificate')}
+                </Button>
+              ) : (
+                <Button onClick={() => mutate('migrate')}>
+                  {item.migrated_to
+                    ? tr('Resume migration')
+                    : tr('Migrate to DNS-01')}
+                </Button>
+              )
+            ) : kind !== 'records' ||
+              ['A', 'AAAA', 'CNAME'].includes(item.record_type) ? (
               <Button onClick={() => mutate('edit')}>
                 <Pencil />
-                Modifica
+                {tr('Edit')}
+              </Button>
+            ) : null}
+            {canDelete && (
+              <Button variant="secondary" onClick={() => mutate('delete')}>
+                <Trash2 />
+                {tr('Delete on the provider')}
               </Button>
             )}
-            <Button variant="secondary" onClick={() => mutate('delete')}>
-              <Trash2 />
-              Elimina sul provider
-            </Button>
           </div>
         )}
         <Button variant="ghost" onClick={close}>
-          Chiudi
+          {tr('Close')}
         </Button>
       </DialogContent>
     </Dialog>
   )
 }
 
-function Dashboard({ data, agentAddress }) {
-  const { services, activities, docker } = data
+function Dashboard({ layout, data }) {
+  const { services } = data
   const counts = Object.assign(
     {},
     ...(data.providers || []).map(
@@ -683,72 +866,89 @@ function Dashboard({ data, agentAddress }) {
         ),
     ),
   )
-  const online = docker?.filter((h) => h.stats?.reachable)
   return (
-    <>
-      <div className="summary-cards">
-        <Metric
-          title="Servizi"
-          count={services?.length ?? '—'}
-          caption="Nel catalogo"
-          kind="routes"
-          href="#/services"
-        />
-        <Metric
-          title="Host Docker"
-          count={docker ? online.length + ' / ' + docker.length : '—'}
-          containers={
-            online?.reduce((n, h) => n + h.stats.num_containers, 0) || 0
-          }
-          caption="Raggiungibili"
-          kind="docker"
-          href="#/docker"
-        />
-        <Metric
-          title="Record DNS"
-          count={counts.records ?? '—'}
-          caption="Cloudflare"
-          kind="records"
-          href="#/resources/records"
-        />
-        <Metric
-          title="Certificati"
-          count={counts.certs ?? '—'}
-          caption={
-            counts.routes == null
-              ? 'Nginx Proxy Manager'
-              : counts.routes + ' record proxy'
-          }
-          kind="certs"
-          href="#/resources/certs"
-        />
-      </div>
-      <div className="overview-grid catalog">
-        <div className="catalog-stack">
+    <DashboardGrid
+      layout={layout}
+      data={data}
+      counts={counts}
+      existing={{
+        services: (services) => (
+          <Metric
+            title={tr('Services')}
+            count={services?.length ?? '—'}
+            caption={tr('In the catalog')}
+            kind="routes"
+            href="#/services"
+          />
+        ),
+        hosts: (docker) => {
+          const online = docker?.filter((h) => h.stats?.reachable)
+          return (
+            <Metric
+              title={tr('Docker hosts')}
+              count={docker ? online.length + ' / ' + docker.length : '—'}
+              containers={
+                online?.reduce((n, h) => n + h.stats.num_containers, 0) || 0
+              }
+              caption={tr('Reachable')}
+              kind="docker"
+              href="#/docker"
+            />
+          )
+        },
+        dns: (records, filtered) => (
+          <Metric
+            title={tr('DNS records')}
+            count={(filtered ? records?.length : counts.records) ?? '—'}
+            caption="Cloudflare"
+            kind="records"
+            href="#/resources/records"
+          />
+        ),
+        certs: (certs, filtered) => (
+          <Metric
+            title={tr('Certificates')}
+            count={(filtered ? certs?.length : counts.certs) ?? '—'}
+            caption={
+              filtered || counts.routes == null
+                ? 'Nginx Proxy Manager'
+                : counts.routes + ' record proxy'
+            }
+            kind="certs"
+            href="#/resources/certs"
+          />
+        ),
+        providers: (visible) => (
           <section className="panel">
             <div className="line">
               <Link2 />
-              <h2>Provider</h2>
-              <a className="host-link" href="#/providers">
-                Gestisci
+              <h2>{tr('Provider')}</h2>
+              <a className="host-link" href="#/settings">
+                {tr('Manage')}
               </a>
             </div>
-            {data.providers?.map((p) => (
-              <a key={p.kind} href="#/providers" className="summary-line">
+            {visible?.map((p) => (
+              <a
+                key={p.kind}
+                href={'#/settings/' + p.kind}
+                className="summary-line"
+              >
                 <strong>{providers[p.kind]}</strong>
                 <ProviderState item={p} />
               </a>
             ))}
           </section>
+        ),
+        catalog: (visible) => (
           <section className="panel">
             <div className="line">
               <Boxes />
-              <h2>Servizi</h2>
+              <h2>{tr('Services')}</h2>
               <a href="#/services" className="host-link">
-                Catalogo
+                {tr('Catalog')}
               </a>
             </div>
-            {services?.slice(0, 6).map((s) => (
+            {visible?.map((s) => (
               <a
                 key={s.id}
                 className="summary-line"
@@ -760,64 +960,129 @@ function Dashboard({ data, agentAddress }) {
             ))}
             {services?.length === 0 && (
               <p>
-                Nessun servizio registrato.{' '}
+                {tr('No registered service.')}{' '}
                 <a className="host-link" href="#/services">
-                  Aggiungi un servizio
+                  {tr('Add a service')}
                 </a>
               </p>
             )}
           </section>
-          <div className="panel">
-            <AgentList address={agentAddress} />
-          </div>
-        </div>
-        <section className="panel">
-          <div className="line">
-            <Activity />
-            <h2>Attività recenti</h2>
-            <a className="host-link" href="#/operations">
-              Piani e job
-            </a>
-          </div>
-          {activities?.slice(0, 10).map((e, i) => (
-            <div className="summary-line" key={i}>
-              <span>{e.message}</span>
-              <small>{date(e.occurred_at)}</small>
+        ),
+        activity: (activities) => (
+          <section className="panel">
+            <div className="line">
+              <Activity />
+              <h2>{tr('Recent activities')}</h2>
+              <a className="host-link" href="#/operations">
+                {tr('Activity')}
+              </a>
             </div>
-          ))}
-          {activities?.length === 0 && <p>Nessuna attività registrata.</p>}
-        </section>
-      </div>
-    </>
+            {activities?.length > 0 && (
+              <Timeline
+                label={tr('Recent activities')}
+                items={activities.slice(0, 10).map((e, i) => ({
+                  id: String(e.id ?? i),
+                  title: e.message,
+                  time: date(e.occurred_at),
+                  dateTime: e.occurred_at,
+                  tone: 'info',
+                }))}
+              />
+            )}
+            {activities?.length === 0 && <p>{tr('No registered activity.')}</p>}
+          </section>
+        ),
+      }}
+    />
   )
 }
 
-export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
+function removalDescription(service) {
+  const names = {
+    records: tr('DNS Cloudflare record'),
+    routes: tr('the NPM Proxy'),
+  }
+  const resources = (service.managed_resources || [])
+    .map((kind) => names[kind])
+    .filter(Boolean)
+  const impact = resources.length
+    ? tr('Pilot will also eliminate') +
+      ' ' +
+      resources.join(' ' + tr('and') + ' ') +
+      tr('. The service will no longer be reachable at this domain.')
+    : tr('Pilot will only remove the item from the catalog.')
+  return (
+    service.domain +
+    ' · ' +
+    impact +
+    (' ' +
+      tr(
+        'The container, certificates and external resources will remain unchanged.',
+      ))
+  )
+}
+
+function ProxyDestination({ service, routes, provider }) {
+  const route = routes?.find(
+    (r) => r.service_id === service.id && r.domain === service.domain,
+  )
+  if (provider?.status !== 'ready' || !route?.upstream) return null
+  try {
+    // Normalize default ports and the trailing slash before comparing.
+    if (new URL(route.upstream).href === new URL(service.upstream).href)
+      return null
+  } catch {
+    return null
+  }
+  return (
+    <Alert tone="warning">
+      {tr('NPM still forwards requests to')} <strong>{route.upstream}</strong>
+      {tr('. The destination saved in Pilot is')}{' '}
+      <strong>{service.upstream}</strong>.{' '}
+      {lab
+        ? tr('Use “Allinea Record Proxy” to apply the change.')
+        : tr('Open Edit and save to update the proxy.')}
+    </Alert>
+  )
+}
+
+export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
   const [data, set] = useState({}),
     [errors, fail] = useState([]),
     [version, reload] = useState(0),
     [busy, wait] = useState(false),
-    [dialog, edit] = useState(null)
+    [dialog, edit] = useState(null),
+    [notice, notify] = useState('')
   const refresh = () => reload((v) => v + 1)
   const close = () => edit(null)
   const resources = page === 'resources'
   const dashboard = page === 'dashboard'
+  const layout = useDashboard(dashboard)
   const service = data.services?.find((s) => String(s.id) === id)
   const provider = data.providers?.find((p) => p.kind === source(kind))
+  // Keep the tab bar mounted for keyboard navigation. Dialogs and notices
+  // belong to a single resource type, including on browser back/forward.
+  useLayoutEffect(() => {
+    if (!resources) return
+    edit(null)
+    notify('')
+    fail([])
+    wait(true)
+  }, [resources, kind])
   useEffect(() => {
     let active = true
     const next = {},
       problems = []
     const jobs = {}
-    if (dashboard || resources || page === 'providers' || id)
-      jobs.providers = providerList()
-    if (page !== 'providers') jobs.services = list('services')
-    if (lab && (page === 'providers' || id)) jobs.git = labGit()
+    if (dashboard || resources || id) jobs.providers = providerList()
+    jobs.services = list('services')
+    if (lab && id) jobs.git = labGit()
     if (dashboard) {
       jobs.activities = list('activities')
       jobs.docker = list('docker')
     }
     wait(true)
+    let timer
     async function load() {
       await Promise.all(
         Object.entries(jobs).map(async ([key, promise]) => {
@@ -828,50 +1093,58 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
           }
         }),
       )
-      if (resources && active) {
-        const current = next.providers?.find((p) => p.kind === source(kind))
-        if (
-          current?.secret_id &&
-          current.status === 'unknown' &&
-          (!current.checked_at ||
-            Date.now() - Date.parse(current.checked_at) >= 900000)
-        ) {
-          try {
-            await syncProvider(current.kind)
-            next.providers = await providerList()
-          } catch (e) {
-            problems.push(e.message)
-          }
+      const target = id && next.services?.find((s) => String(s.id) === id)
+      async function loadTarget() {
+        if (!target?.docker_env_id) return
+        try {
+          next.docker = await list('docker')
+          const host = next.docker.find((h) => h.id === target.docker_env_id)
+          if (host?.stats?.reachable) host.containers = await containers(host)
+        } catch (e) {
+          problems.push(e.message)
         }
       }
       if (resources || id)
-        await Promise.all(
-          (resources ? [kind] : Object.keys(titles)).map(async (k) => {
-            if (
-              next.providers?.find((p) => p.kind === source(k))?.status !==
-              'ready'
-            )
-              return
+        await Promise.all([
+          loadTarget(),
+          ...(resources ? [kind] : Object.keys(titles)).map(async (k) => {
+            const current = next.providers?.find((p) => p.kind === source(k))
+            const cached =
+              current?.status === 'unknown' && current.counts?.[k] != null
+            if (current?.status !== 'ready' && !cached) return
             try {
-              next[k] = await catalogResources(k)
+              next[k] = await catalogResources(k, cached)
             } catch (e) {
               problems.push(e.message)
             }
           }),
-        )
+        ])
       if (active) {
         set(next)
         fail(problems)
         wait(false)
+        const recovering = next.providers?.some(
+          (p) =>
+            p.status === 'unknown' && (!resources || p.kind === source(kind)),
+        )
+        timer = setTimeout(
+          refresh,
+          id
+            ? 5000
+            : recovering
+              ? 10000
+              : dashboard || page === 'services'
+                ? 15000
+                : 60000,
+        )
       }
     }
     load()
-    const timer = setInterval(refresh, dashboard ? 15000 : 60000)
     return () => {
       active = false
-      clearInterval(timer)
+      clearTimeout(timer)
     }
-  }, [version])
+  }, [version, kind])
   async function sync(p) {
     wait(true)
     try {
@@ -882,15 +1155,45 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
       wait(false)
     }
   }
+  const gitCard = data.git && (
+    <section className="panel plan">
+      <div className="plan-row">
+        <h2>{tr('Gitea · Lab')}</h2>
+        <a
+          className="host-link"
+          href="http://127.0.0.1:8191/pilotlab/studio"
+          target="_blank"
+          rel="noreferrer"
+        >
+          pilotlab/studio ↗
+        </a>
+      </div>
+      <p>
+        {data.git.sha
+          ? tr('Push verified via API ·') +
+            ' ' +
+            data.git.sha.slice(0, 12) +
+            ' · ' +
+            date(data.git.received_at)
+          : tr('Waiting for a signed push')}
+      </p>
+      <p>
+        HTTPS · {data.git.https ? tr('Verified') : tr('Needs review')}{' '}
+        {tr('· Git SSH internal ·')}{' '}
+        {data.git.ssh ? tr('Verified') : tr('Needs review')}
+      </p>
+      <p>{tr('The test push does not start a deployment.')}</p>
+    </section>
+  )
   const title = dashboard
-    ? 'Panoramica'
+    ? tr('Overview')
     : resources
-      ? titles[kind]
-      : page === 'providers'
-        ? 'Provider'
-        : id
-          ? service?.name || 'Dettaglio servizio'
-          : 'Servizi'
+      ? Object.hasOwn(proxyTabs, kind)
+        ? 'Proxy'
+        : titles[kind]
+      : id
+        ? service?.name || tr('Detail of service')
+        : tr('Services')
   return (
     <main className="wrap">
       <div className="heading">
@@ -898,48 +1201,29 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
           <h1>{title}</h1>
           <p>
             {dashboard ? (
-              'Infrastruttura, servizi e attività di Pilot.'
+              tr('Infrastructure, services and activities of Pilot.')
             ) : resources ? (
               providers[source(kind)]
-            ) : lab && page === 'providers' ? (
-              <>
-                Cloudflare simulato con{' '}
-                <a
-                  className="host-link"
-                  href="http://127.0.0.1:4100"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Lookalyke
-                </a>
-                {' · '}
-                <a
-                  className="host-link"
-                  href="http://127.0.0.1:8181"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Nginx Proxy Manager di prova
-                </a>
-              </>
-            ) : page === 'providers' ? (
-              'Collega i provider e verifica gli inventari in sola lettura.'
             ) : id ? (
               <a className="host-link" href="#/services">
-                Torna ai servizi
+                {tr('Back to services')}
               </a>
             ) : (
-              'Configura le destinazioni e pubblica i servizi esterni con DNS e proxy.'
+              tr('Pilot creates the NPM Proxy and the DNS Cloudflare.')
             )}
           </p>
         </div>
         <div className="actions">
+          {dashboard && <Customize layout={layout} />}
           {resources && provider && (
             <Button
-              disabled={busy}
+              disabled={
+                busy || (provider.status === 'unknown' && !!provider.counts)
+              }
               onClick={() =>
                 edit(
-                  provider.writable && provider.status === 'ready'
+                  (provider.writable || (kind === 'certs' && provider.dns01)) &&
+                    provider.status === 'ready'
                     ? { action: 'create' }
                     : { requirements: true },
                 )
@@ -958,126 +1242,57 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
           >
             <RefreshCw className={busy ? 'spin' : ''} />
             {resources && provider?.secret_id
-              ? 'Verifica provider'
-              : 'Aggiorna'}
+              ? tr('Verify provider')
+              : tr('Refresh')}
           </Button>
           {page === 'services' && !id && (
             <Button onClick={() => edit({ service: {} })}>
               <Plus />
-              Nuovo servizio
+              {tr('New service')}
             </Button>
           )}
           {service && (
             <Button onClick={() => edit({ service })}>
               <Pencil />
-              Modifica
+              {tr('Edit')}
             </Button>
           )}
         </div>
       </div>
+      {resources && notice && <Alert tone="success">{notice}</Alert>}
       {errors.map((e, i) => (
         <Alert key={i} tone="danger">
           {e}
         </Alert>
       ))}
-      {data.git &&
-        (page === 'providers' || service?.domain === 'gitea.pilot.test') && (
-          <section className="panel plan">
-            <div className="plan-row">
-              <h2>Gitea · Laboratorio</h2>
-              <a
-                className="host-link"
-                href="http://127.0.0.1:8191/pilotlab/studio"
-                target="_blank"
-                rel="noreferrer"
-              >
-                pilotlab/studio ↗
-              </a>
-            </div>
-            <p>
-              {data.git.sha
-                ? 'Push verificato via API · ' +
-                  data.git.sha.slice(0, 12) +
-                  ' · ' +
-                  date(data.git.received_at)
-                : 'In attesa di un push firmato'}
-            </p>
-            <p>
-              HTTPS · {data.git.https ? 'Verificato' : 'Da verificare'} · Git
-              SSH interno · {data.git.ssh ? 'Verificato' : 'Da verificare'}
-            </p>
-            <p>Il push di prova non avvia un deployment.</p>
-          </section>
-        )}
-      {resources && kind === 'streams' && (
-        <Alert tone="neutral">
-          L’ascolto è interno al proxy. NPM non può vincolarlo a un IP
-          specifico. Le pubblicazioni Docker dell’host restano invariate.
-        </Alert>
-      )}
-      {dashboard ? (
-        <Dashboard data={data} agentAddress={agentAddress} />
-      ) : page === 'providers' ? (
-        <div className="overview-grid catalog">
-          {data.providers?.map((p) => (
-            <section className="panel plan" key={p.kind}>
-              <div className="plan-row">
-                <h2>{providers[p.kind]}</h2>
-                <ProviderState item={p} />
-              </div>
-              <p>
-                {p.kind === 'npm'
-                  ? p.endpoint || 'Pannello da configurare'
-                  : p.ref || 'Nessun token associato'}
-              </p>
-              {p.zone && <p>Zona · {p.zone}</p>}
-              {p.checked_at && <p>Ultimo controllo · {date(p.checked_at)}</p>}
-              {p.status === 'unknown' && (
-                <Alert tone="warning">
-                  Dati assenti, scaduti o non verificabili. Controlla la
-                  connessione e le credenziali.
-                </Alert>
+      {service?.domain === 'gitea.pilot.test' && gitCard}
+      {(resources || id || dashboard) &&
+        data.providers
+          ?.filter(
+            (p) =>
+              p.status === 'unknown' &&
+              p.counts &&
+              (!resources || p.kind === source(kind)),
+          )
+          .map((p) => (
+            <Alert key={p.kind} tone="warning">
+              {tr(
+                '{provider} · Last available data from {date}. Inventory is read-only. Pilot will retry automatically.',
+                { provider: providers[p.kind], date: date(p.checked_at) },
               )}
-              {Object.keys(titles)
-                .filter((k) => source(k) === p.kind)
-                .map((k) => (
-                  <a key={k} className="summary-line" href={'#/resources/' + k}>
-                    {titles[k]}
-                    <strong>{p.counts?.[k] ?? '—'}</strong>
-                  </a>
-                ))}
-              <div className="actions">
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    location.hash = '/settings/' + p.kind
-                  }}
-                >
-                  {p.secret_id ? 'Configura' : 'Collega'}
-                </Button>
-                {p.secret_id && (
-                  <>
-                    <Button
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => sync(p)}
-                    >
-                      Verifica
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onClick={() => edit({ disconnect: p })}
-                    >
-                      Scollega
-                    </Button>
-                  </>
-                )}
-              </div>
-            </section>
+            </Alert>
           ))}
-        </div>
+      {dashboard ? (
+        <Dashboard layout={layout} data={data} />
       ) : resources ? (
-        <>
+        <ResourceTabs kind={kind}>
+          {kind === 'streams' && (
+            <Alert tone="neutral">
+              {tr(
+                'Listening is within the proxy. NPM cannot bind it to a specific IP. Host Docker publications remain unchanged.',
+              )}
+            </Alert>
+          )}
           {data[kind] ? (
             <Inventory
               kind={kind}
@@ -1088,19 +1303,19 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
           ) : (
             !busy && (
               <section className="panel plan">
-                <h2>Inventario sconosciuto</h2>
+                <h2>{tr('Unknown inventory')}</h2>
                 <p>
                   {provider?.secret_id
-                    ? 'Verifica di nuovo il provider per consultare le risorse.'
-                    : 'Collega il provider per leggere le risorse.'}
+                    ? tr('Pilot automatically tries to read the provider.')
+                    : tr('Connect the provider to read the resources.')}
                 </p>
-                <a className="host-link" href="#/providers">
-                  Gestisci provider
+                <a className="host-link" href={'#/settings/' + source(kind)}>
+                  {tr('Manage providers')}
                 </a>
               </section>
             )
           )}
-        </>
+        </ResourceTabs>
       ) : !id ? (
         data.services && (
           <Inventory
@@ -1110,63 +1325,109 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
           />
         )
       ) : service ? (
-        <div className="overview-grid catalog">
-          <section className="panel plan">
-            <div className="plan-row">
-              <h2>{service.domain}</h2>
+        <div className="catalog">
+          <div className="service-intro panel">
+            <div className="line">
+              <a
+                className="host-link"
+                href={(service.tls ? 'https://' : 'http://') + service.domain}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Globe aria-hidden="true" />
+                {service.domain}
+              </a>
               <Status value={serviceState(service)} />
             </div>
-            <p>{service.upstream}</p>
-            <p>
-              {service.tls ? 'TLS richiesto' : 'HTTP'} · WebSocket{' '}
-              {service.websocket ? 'attivo' : 'disattivo'}
-            </p>
-            {service.docker_env_id ? (
-              <>
-                <a
-                  className="host-link"
-                  href={
-                    '#/docker/container/' +
-                    service.docker_env_id +
-                    '/' +
-                    service.docker_container_id
-                  }
-                >
-                  {service.docker_name?.replace(/^\//, '')}
-                </a>
-                <a
-                  className="host-link"
-                  href={
-                    '#/logs/' +
-                    service.host_id +
-                    '/' +
-                    service.docker_container_id
-                  }
-                >
-                  Log del container
-                </a>
-              </>
-            ) : (
-              <>
-                <p>Destinazione esterna</p>
-                <Button
-                  variant="secondary"
-                  onClick={() => edit({ publish: service.id })}
-                >
-                  Configura DNS e proxy
-                </Button>
-              </>
+            <div className="actions">
+              <Button
+                variant="secondary"
+                onClick={() => edit({ maintenance: service })}
+              >
+                <Wrench />
+                {service.maintenance_manual
+                  ? tr('End maintenance')
+                  : tr('Enable maintenance')}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => edit({ publish: service.id })}
+              >
+                {tr('Configure DNS and Proxy')}
+              </Button>
+              <Button variant="ghost" onClick={() => edit({ remove: service })}>
+                <Trash2 />
+                {tr('Remove service')}
+              </Button>
+            </div>
+          </div>
+          {(service.maintenance ||
+            (service.maintenance_page &&
+              service.maintenance_page !== 'off')) && (
+            <Alert tone="warning">
+              {service.maintenance_manual && (
+                <>
+                  {tr('Manual maintenance up to')}{' '}
+                  {date(service.maintenance_until)}.{' '}
+                </>
+              )}
+              {service.maintenance_auto && (
+                <>
+                  {tr('Automatic maintenance ·')}{' '}
+                  {maintenanceReasons[service.maintenance_auto]}.{' '}
+                </>
+              )}
+              {service.maintenance_page === 'error'
+                ? tr(
+                    'Change of the unconfirmed proxy. Pilot will automatically try again.',
+                  )
+                : !service.maintenance_managed
+                  ? tr('Just monitoring.')
+                  : service.maintenance_page === 'on' && service.maintenance
+                    ? tr('Active maintenance page.')
+                    : tr('Updating the current proxy.')}
+            </Alert>
+          )}
+          <ProxyDestination
+            service={service}
+            routes={data.routes}
+            provider={data.providers?.find((p) => p.kind === 'npm')}
+          />
+          <ServiceDependencies
+            checks={
+              <ServiceHealth
+                service={service}
+                configure={() => edit({ health: service })}
+              />
+            }
+            service={service}
+            rows={serviceDependencies(service, data, proxyIP)}
+            hosts={data.docker}
+          >
+            {service.paths?.map((r) => (
+              <div className="summary-line" key={r.path}>
+                {tr('Path')} {r.path} → {r.upstream}
+              </div>
+            ))}
+            {service.docker_env_id && (
+              <a
+                className="summary-line host-link"
+                href={
+                  '#/logs/' +
+                  service.host_id +
+                  '/' +
+                  service.docker_container_id
+                }
+              >
+                {tr('Container log')}
+              </a>
             )}
-            <Button variant="ghost" onClick={() => edit({ remove: service })}>
-              <Trash2 />
-              Rimuovi dal catalogo
-            </Button>
-          </section>
-          <section className="panel">
-            <h2>Risorse associate</h2>
             {Object.keys(titles).flatMap((k) =>
               data.providers?.some(
-                (p) => p.kind === source(k) && p.service_writable,
+                (p) =>
+                  p.kind === source(k) &&
+                  p.status === 'ready' &&
+                  p.service_writable,
               ) && k !== 'certs'
                 ? (data[k] || [])
                     .filter((r) => r.service_id === service.id)
@@ -1180,24 +1441,32 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
                           })
                         }
                       >
-                        Allinea {titles[k]} · {r.domain || r.name}
+                        {tr('Align')} {titles[k]} · {r.domain || r.name}
                       </Button>
                     ))
                 : [],
             )}
+          </ServiceDependencies>
+          <details className="panel service-resources">
+            <summary>
+              <span className="service-card-title">
+                <Boxes aria-hidden="true" />
+                {tr('Associated Resources')}
+              </span>
+            </summary>
             {Object.entries(titles).map(([k, label]) => (
               <a key={k} className="summary-line" href={'#/resources/' + k}>
                 {label}
                 <strong>
                   {data[k]?.filter((r) => r.service_id === service.id).length ??
-                    'Sconosciuto'}
+                    tr('Unknown')}
                 </strong>
               </a>
             ))}
-          </section>
+          </details>
         </div>
       ) : (
-        !busy && <Alert tone="warning">Servizio non disponibile</Alert>
+        !busy && <Alert tone="warning">{tr('Service not available')}</Alert>
       )}
       {dialog?.requirements && (
         <Dialog
@@ -1210,14 +1479,18 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
             <DialogTitle>{createLabel[kind]}</DialogTitle>
             <DialogDescription>
               {!provider?.secret_id
-                ? 'Collega ' +
+                ? tr('Connect') +
+                  ' ' +
                   providers[source(kind)] +
-                  ' per creare una risorsa statica.'
+                  (' ' + tr('to create a static resource.'))
                 : !provider.writable
-                  ? 'Scritture statiche disabilitate per ' +
+                  ? tr('Static scriptures disabled for') +
+                    ' ' +
                     providers[source(kind)] +
-                    '. Verifica PILOT_STATIC_WRITES e l’origine autorizzata del provider.'
-                  : 'Aggiorna l’inventario prima di creare una risorsa.'}
+                    tr(
+                      '. Check PILOT_STATIC_WRITES and the allowed provider origin.',
+                    )
+                  : tr('Upgrade inventory before creating a resource.')}
             </DialogDescription>
             {provider?.secret_id && provider.writable ? (
               <Button
@@ -1226,21 +1499,60 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
                   sync(provider)
                 }}
               >
-                Aggiorna inventario
+                {tr('Refresh inventory')}
               </Button>
             ) : (
-              <a className="host-link" href="#/providers">
-                Gestisci provider
+              <a className="host-link" href={'#/settings/' + source(kind)}>
+                {tr('Manage providers')}
               </a>
             )}
             <Button variant="ghost" onClick={close}>
-              Chiudi
+              {tr('Close')}
             </Button>
           </DialogContent>
         </Dialog>
       )}
       {dialog?.align && (
         <ServiceAlignment {...dialog.align} close={close} refresh={refresh} />
+      )}
+      {dialog?.maintenance && (
+        <MaintenanceDialog
+          service={dialog.maintenance}
+          close={close}
+          apply={async (values) => {
+            try {
+              await monitorChange({
+                ...values,
+                revision: dialog.maintenance.monitor_revision,
+              })
+            } finally {
+              refresh()
+            }
+          }}
+        />
+      )}
+      {dialog?.health && (
+        <Editor
+          title={tr('Checks for availability')}
+          description={
+            dialog.health.domain +
+            (' ' +
+              tr(
+                '· Pilot runs GET on the domain and destination without credentials and without following redirections.',
+              ))
+          }
+          close={close}
+          submitLabel={tr('Save checks')}
+          save={async (form) => {
+            await saveHealth(dialog.health, healthValues(form))
+            refresh()
+          }}
+        >
+          <HealthFields
+            config={dialog.health.health_config}
+            upstream={dialog.health.upstream}
+          />
+        </Editor>
       )}
       {dialog?.publish && (
         <ServicePublication
@@ -1250,7 +1562,21 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
         />
       )}
       {dialog?.service && (
-        <ServiceEditor item={dialog.service} close={close} refresh={refresh} />
+        <ServiceEditor
+          proxyIP={proxyIP}
+          item={dialog.service}
+          managedProxy={
+            !lab &&
+            !!dialog.service.id &&
+            data.routes?.some(
+              (r) =>
+                r.service_id === dialog.service.id &&
+                r.domain === dialog.service.domain,
+            )
+          }
+          close={close}
+          refresh={refresh}
+        />
       )}
       {dialog?.action === 'edit' && (
         <StaticEditor
@@ -1258,7 +1584,7 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
             kind,
             desired: dialog.item.desired,
             revision: dialog.item.revision,
-            writable: true,
+            writable: provider?.writable,
           }}
           close={close}
           refresh={() => {
@@ -1273,15 +1599,38 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
           provider={provider}
           item={dialog.item}
           close={close}
-          refresh={refresh}
+          refresh={() => {
+            notify(
+              dialog.action === 'migrate'
+                ? tr(
+                    'DNS-01 migration completed. Automatic renewal is active on the new certificate.',
+                  )
+                : '',
+            )
+            refresh()
+          }}
         />
       )}
       {dialog?.resource && (
         <ResourceEditor
           kind={kind}
           item={dialog.resource}
+          adopt={
+            provider?.status === 'ready' && dialog.resource.type === 'external'
+              ? () => edit({ adopt: dialog.resource })
+              : null
+          }
+          canDelete={provider?.writable}
           mutate={
-            provider?.writable && dialog.resource.type === 'static'
+            provider?.status === 'ready' &&
+            (provider.writable ||
+              (kind === 'certs'
+                ? provider.dns01
+                : kind !== 'records' ||
+                  ['A', 'AAAA', 'CNAME'].includes(
+                    dialog.resource.record_type,
+                  ))) &&
+            dialog.resource.type === 'static'
               ? (action) => edit({ action, item: dialog.resource })
               : null
           }
@@ -1290,27 +1639,55 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
           refresh={refresh}
         />
       )}
+      {dialog?.adopt && (
+        <Confirm
+          title={tr('Take the resource in management?')}
+          description={tr(
+            'Pilot will check the configuration on the provider and save it as a static reference.',
+          )}
+          action={tr('Confirm takeover')}
+          close={close}
+          run={async () => {
+            await adoptResource(kind, dialog.adopt)
+            notify(
+              resourceName(dialog.adopt) +
+                (' ' + tr('· Resource taken in management as static.')),
+            )
+            refresh()
+          }}
+        >
+          <strong>{resourceName(dialog.adopt)}</strong>
+          <p className="catalog-url">
+            {dialog.adopt.record_type || titles[kind]} · {dialog.adopt.key}
+          </p>
+          <p>
+            {providers[source(kind)]} {tr('· External → Static')}
+          </p>
+          <p>
+            {kind === 'certs'
+              ? tr(
+                  'The certificate and the proxies remain unchanged. The DNS-01 renewal requires a separate confirmation.',
+                )
+              : tr(
+                  'No changes to the provider. Writing permissions remain unchanged.',
+                )}
+          </p>
+        </Confirm>
+      )}
       {dialog?.remove && (
         <Confirm
-          title="Rimuovere il servizio?"
-          description="Pilot rimuove le associazioni locali. Le risorse sul provider e il container restano invariati."
+          title={tr('Remove the service?')}
+          description={removalDescription(service || dialog.remove)}
           close={close}
-          action="Rimuovi"
+          action={tr('Remove')}
           run={async () => {
-            await saveService(dialog.remove.id, null)
-            location.hash = '/services'
-          }}
-        />
-      )}
-      {dialog?.disconnect && (
-        <Confirm
-          title="Scollegare il provider?"
-          description="Pilot rimuove l’inventario e le associazioni locali del provider. Le risorse remote restano invariate."
-          close={close}
-          action="Scollega"
-          run={async () => {
-            await configureProvider(dialog.disconnect, null)
-            refresh()
+            try {
+              await saveService(dialog.remove.id, null)
+              location.hash = '/services'
+            } catch (e) {
+              refresh()
+              throw e
+            }
           }}
         />
       )}
@@ -1319,11 +1696,11 @@ export function Catalog({ page, kind, id, query, Inventory, agentAddress }) {
 }
 
 const comparisonStates = {
-  aligned: ['Allineata', 'success'],
-  changed: ['Differenze', 'warning'],
-  conflict: ['Conflitto', 'danger'],
-  missing: ['Assente', 'danger'],
-  unknown: ['Sconosciuta', 'neutral'],
+  aligned: [tr('Aligned'), 'success'],
+  changed: [tr('Differences'), 'warning'],
+  conflict: [tr('Conflict'), 'danger'],
+  missing: [tr('Absent'), 'danger'],
+  unknown: [tr('Unknown [feminine]'), 'neutral'],
 }
 
 export function Reconciliation() {
@@ -1401,13 +1778,13 @@ export function Reconciliation() {
     try {
       for (const plan of batch) {
         if (Date.parse(plan.expires_at) <= Date.now())
-          throw Error('Anteprima scaduta.')
+          throw Error(tr('Expired preview.'))
         const row = plan.comparison
         const report = (await comparison()).find(
           (x) => x.kind === source(row.kind),
         )
         if (!report?.ready || !report.writable)
-          throw Error('Inventario non disponibile.')
+          throw Error(tr('Inventory not available.'))
         const now = await planProvider(
           row.kind,
           row.desired.key,
@@ -1419,19 +1796,20 @@ export function Reconciliation() {
           now.certificate !== plan.certificate
         )
           throw Error(
-            'Le differenze sono cambiate. Prepara una nuova anteprima.',
+            tr('The differences have changed. Prepare a new preview.'),
           )
         await confirmProvider(now.id)
         count++
       }
       await refresh()
-      inform(count + ' modifiche verificate.')
+      inform(count + (' ' + tr('Verified changes.')))
     } catch (e) {
       await refresh()
       fail(
-        'Interrotto dopo ' +
+        tr('Interrupted after') +
+          ' ' +
           count +
-          ' modifiche verificate su ' +
+          (' ' + tr('Verified changes on') + ' ') +
           batch.length +
           '. ' +
           e.message,
@@ -1446,7 +1824,7 @@ export function Reconciliation() {
       const data = await planProvider(row.kind, row.desired.key, revision)
       if (data.writes === 0) {
         await refresh(true)
-        inform('Risorsa già allineata. Nessuna scrittura.')
+        inform(tr('Resource already aligned. No writing.'))
       } else preview(data)
     } catch (e) {
       fail(e.message)
@@ -1481,22 +1859,23 @@ export function Reconciliation() {
     <main className="wrap">
       <div className="heading">
         <div>
-          <h1>Riconciliazione</h1>
+          <h1>{tr('Reconciliation')}</h1>
           <p>
-            Confronta l’inventario con le regole statiche e i servizi.{' '}
+            {tr('Compare inventory with static rules and services.')}{' '}
             {reports.some((p) => p.writable)
-              ? 'Ogni scrittura sul provider richiede conferma.'
-              : 'Le modifiche restano in Pilot.'}
+              ? tr('Each writing on the provider requires confirmation.')
+              : tr('The changes remain in Pilot.')}
           </p>
         </div>
         <div className="actions">
           {changes.length > 1 && (
             <Button disabled={busy} onClick={prepareAll}>
-              Anteprima di gruppo ({changes.length})
+              {tr('Group Preview (')}
+              {changes.length})
             </Button>
           )}
-          <a className="host-link" href="#/providers">
-            Provider
+          <a className="host-link" href="#/settings">
+            {tr('Manage providers')}
           </a>
           <Button
             variant="secondary"
@@ -1504,35 +1883,35 @@ export function Reconciliation() {
             onClick={() => refresh(true)}
           >
             <RefreshCw className={busy ? 'spin' : ''} />
-            Verifica inventari
+            {tr('Verification of inventories')}
           </Button>
         </div>
       </div>
-      <div className="catalog-stack catalog comparison-list">
+      <div className="catalog-stack catalog">
         {error && <Alert tone="danger">{error}</Alert>}
         {notice && <Alert tone="success">{notice}</Alert>}
         {!busy && !error && !reports.length && (
           <section className="panel plan">
-            <a className="host-link" href="#/providers">
-              Collega un provider per iniziare
+            <a className="host-link" href="#/settings">
+              {tr('Connect a provider to start')}
             </a>
           </section>
         )}
         {!!reports.length && (
           <div className="plan-row">
             <Input
-              aria-label="Cerca nel confronto"
-              placeholder="Cerca dominio, servizio o valore"
+              aria-label={tr('Search in comparison')}
+              placeholder={tr('Search domain, service or value')}
               value={query}
               onValueChange={search}
             />
             <Picker
-              aria-label="Stato del confronto"
+              aria-label={tr('Comparison status')}
               value={status}
               onValueChange={filter}
               options={['', ...Object.keys(comparisonStates)].map((k) => [
                 k,
-                (k ? comparisonStates[k][0] : 'Tutti gli stati') +
+                (k ? comparisonStates[k][0] : tr('All states')) +
                   ' (' +
                   (counts[k] || 0) +
                   ')',
@@ -1546,7 +1925,7 @@ export function Reconciliation() {
                   filter('')
                 }}
               >
-                Azzera filtri
+                {tr('Reset filters')}
               </Button>
             )}
           </div>
@@ -1559,17 +1938,19 @@ export function Reconciliation() {
             </div>
             {!p.ready && (
               <Alert tone="warning">
-                Inventario non disponibile o scaduto. Verifica il provider prima
-                di confrontare le risorse.
+                {tr(
+                  'Inventory not available or expired. Check the provider before comparing the resources.',
+                )}
               </Alert>
             )}
             {!!p.total && !p.items.length && (
-              <p>Nessuna risorsa corrisponde ai filtri.</p>
+              <p>{tr('No resource matches the filters.')}</p>
             )}
             {!p.total && (
               <p>
-                Qui compaiono le risorse create manualmente in Pilot e quelle
-                gestite dai servizi.
+                {tr(
+                  'Here are the resources created manually in Pilot and those managed by the services.',
+                )}
               </p>
             )}
             <div className="actions">
@@ -1602,8 +1983,10 @@ export function Reconciliation() {
                       </strong>
                       <p>
                         {item.record_type || titles[row.kind]} ·{' '}
-                        {row.service || 'Statica'} ·{' '}
-                        {item.upstream || item.value || 'Certificato associato'}
+                        {row.service || tr('Static')} ·{' '}
+                        {item.upstream ||
+                          item.value ||
+                          tr('Associated certificate')}
                       </p>
                     </div>
                     <div className="actions">
@@ -1616,7 +1999,7 @@ export function Reconciliation() {
                             disabled={busy}
                             onClick={() => prepare(row, p.revision)}
                           >
-                            Anteprima
+                            {tr('Preview')}
                           </Button>
                         )}
                       {editable && (
@@ -1633,7 +2016,7 @@ export function Reconciliation() {
                           }
                         >
                           <Pencil />
-                          Modifica
+                          {tr('Edit')}
                         </Button>
                       )}
                     </div>
@@ -1641,9 +2024,9 @@ export function Reconciliation() {
                   {row.reason && <Alert tone="warning">{row.reason}</Alert>}
                   {!!row.changes.length && (
                     <div className="comparison-fields">
-                      <strong>Campo</strong>
-                      <strong>Osservato</strong>
-                      <strong>Atteso</strong>
+                      <strong>{tr('Field')}</strong>
+                      <strong>{tr('Observed')}</strong>
+                      <strong>{tr('Expected')}</strong>
                       {row.changes.map((c) => (
                         <React.Fragment key={c.field}>
                           <span>{c.field}</span>
@@ -1661,9 +2044,13 @@ export function Reconciliation() {
       </div>
       {batch && (
         <Editor
-          title="Riconciliazione di gruppo"
-          description="Le modifiche vengono applicate in ordine. Se un controllo fallisce, le modifiche già verificate restano attive."
-          submitLabel={'Conferma ' + batch.length + ' modifiche'}
+          title={tr('Group Reconciliation')}
+          description={tr(
+            'The changes are applied in order. If a control fails, the changes already verified remain active.',
+          )}
+          submitLabel={
+            tr('Confirm') + ' ' + batch.length + (' ' + tr('changes'))
+          }
           close={() => setBatch(null)}
           save={applyAll}
         >
@@ -1684,20 +2071,20 @@ export function Reconciliation() {
       )}
       {plan && (
         <Editor
-          title="Conferma modifica sul provider"
-          submitLabel="Conferma e applica"
+          title={tr('Confirm change on provider')}
+          submitLabel={tr('Confirm and apply')}
           description={
             providers[source(plan.comparison.kind)] +
             ' · ' +
             (plan.comparison.desired.domain || plan.comparison.desired.name) +
-            ' · 1 scrittura'
+            (' ' + tr('· 1 write'))
           }
           close={() => preview(null)}
           save={async () => {
             try {
               await confirmProvider(plan.id)
               await refresh()
-              inform('Modifica applicata e verificata.')
+              inform(tr('Applied and verified modification.'))
             } catch (e) {
               await refresh()
               fail(e.message)
@@ -1718,7 +2105,7 @@ export function Reconciliation() {
           </p>
           {plan.comparison.kind === 'streams' && (
             <p>
-              Nessuna pubblicazione sull’host. SSH amministrativo invariato.
+              {tr('No publication on the host. Administrative SSH unchanged.')}
             </p>
           )}
           {plan.comparison.changes.map((c) => (
@@ -1726,8 +2113,15 @@ export function Reconciliation() {
               <strong>{c.field}</strong> · {c.actual} → {c.expected}
             </p>
           ))}
-          {!!plan.certificate && <p>Certificato NPM #{plan.certificate}</p>}
-          <p>Scadenza del piano · {date(plan.expires_at)}</p>
+          {!!plan.certificate && (
+            <p>
+              {tr('NPM certificate #')}
+              {plan.certificate}
+            </p>
+          )}
+          <p>
+            {tr('Expiry of the plan ·')} {date(plan.expires_at)}
+          </p>
         </Editor>
       )}
       {editing && (
@@ -1744,13 +2138,16 @@ export function Reconciliation() {
 function StaticEditor({ editing, close, refresh }) {
   return (
     <Editor
-      submitLabel="Salva configurazione"
-      title="Modifica configurazione statica"
+      submitLabel={tr('Save configuration')}
+      title={tr('Change static configuration')}
       description={
-        'Salva il valore atteso per ' +
+        tr('Save the expected value for') +
+        ' ' +
         (editing.desired.domain || editing.desired.name) +
         (editing.desired.path || '') +
-        '. Apri Riconciliazione per verificare e applicare le differenze sul provider.'
+        tr(
+          '. Open Reconciliation to review and apply the changes to the provider.',
+        )
       }
       close={close}
       save={async (form) => {
@@ -1777,10 +2174,10 @@ function StaticEditor({ editing, close, refresh }) {
       <FormField
         label={
           editing.kind === 'streams'
-            ? 'Destinazione (host:porta)'
+            ? tr('Destination (host:port)')
             : editing.kind !== 'records'
-              ? 'Destinazione HTTP o HTTPS'
-              : 'Valore ' + editing.desired.record_type
+              ? tr('HTTP or HTTPS destination')
+              : tr('Value') + ' ' + editing.desired.record_type
         }
       >
         <Input
@@ -1790,16 +2187,16 @@ function StaticEditor({ editing, close, refresh }) {
         />
       </FormField>
       {editing.kind === 'streams' && (
-        <FormField label="Ascolto interno NPM (IP:porta)">
+        <FormField label={tr('Internal listening NPM (IP:port)')}>
           <Input required name="listen" defaultValue={editing.desired.listen} />
         </FormField>
       )}
       {editing.kind === 'locations' && (
-        <p>Le altre regole e le direttive personalizzate restano invariate.</p>
+        <p>{tr('The other custom rules and directives remain unchanged.')}</p>
       )}
       {editing.kind === 'redirects' && (
         <>
-          <FormField label="Codice HTTP">
+          <FormField label={tr('HTTP code')}>
             <Input
               name="code"
               required
@@ -1813,7 +2210,7 @@ function StaticEditor({ editing, close, refresh }) {
               name="preserve"
               defaultChecked={editing.desired.preserve}
             />{' '}
-            Mantieni percorso e query
+            {tr('Keep path and queries')}
           </label>
         </>
       )}
@@ -1824,7 +2221,7 @@ function StaticEditor({ editing, close, refresh }) {
             type="checkbox"
             defaultChecked={editing.desired.tls}
           />{' '}
-          TLS con certificato verificato
+          {tr('TLS with verified certificate')}
         </label>
       )}
     </Editor>
@@ -1835,19 +2232,19 @@ function ServiceAlignment({ kind, row, service, close, refresh }) {
   const [plan, setPlan] = useState(null)
   return (
     <Editor
-      title="Allinea al servizio"
+      title={tr('Align with service')}
       description={
         plan?.writes === 0
-          ? 'La risorsa è già allineata.'
-          : 'Pilot applica solo i valori definiti dal servizio.'
+          ? tr('The resource is already aligned.')
+          : tr('Pilot only applies the values defined by the service.')
       }
       close={close}
       submitLabel={
         plan
           ? plan.writes
-            ? 'Conferma sul provider'
-            : 'Chiudi'
-          : 'Prepara piano'
+            ? tr('Confirm on provider')
+            : tr('Close')
+          : tr('Prepare plan')
       }
       save={async () => {
         if (!plan) {
