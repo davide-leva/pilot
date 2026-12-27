@@ -28,7 +28,11 @@ import (
 )
 
 type Hub struct {
-	deployments dispatch
+	BeforeDocker func(context.Context, string)
+	streams      streamRegistry
+	deployments  dispatch
+	volumes      volumeDispatch
+	files        fileRegistry
 	pb.UnimplementedAgentsServer
 	LogsBroker *logs.Broker
 	consoles   consoleRegistry
@@ -144,6 +148,8 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 	if leaf == nil {
 		return denied
 	}
+	ctx, release := h.streams.watch(ctx, leaf.Subject.CommonName)
+	defer release()
 	fingerprint := sha256.Sum256(leaf.Raw)
 	var ip string
 	if p, ok := peer.FromContext(ctx); ok {
@@ -152,10 +158,31 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 		}
 	}
 	ack := &pb.Receipt{AgentId: leaf.Subject.CommonName}
+	// Recv blocks between heartbeats. Let revocation end the RPC immediately.
+	beats := make(chan *pb.Heartbeat)
+	ended := make(chan error, 1)
+	go func() {
+		for {
+			beat, err := stream.Recv()
+			if err != nil {
+				ended <- err
+				return
+			}
+			select {
+			case beats <- beat:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	for {
-		beat, err := stream.Recv()
-		if err != nil {
+		var beat *pb.Heartbeat
+		select {
+		case <-ctx.Done():
+			return denied
+		case err := <-ended:
 			return err
+		case beat = <-beats:
 		}
 		if time.Now().After(leaf.NotAfter) {
 			return denied
@@ -164,9 +191,17 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 			return status.Error(codes.InvalidArgument, "heartbeat non valido")
 		}
 		caps, _ := json.Marshal(append([]string{}, beat.Capabilities...))
-		err = h.db.QueryRowContext(ctx, `UPDATE agents SET last_seen=now(), version=$1, peer_ip=NULLIF($5,'')::inet,
- capabilities=ARRAY(SELECT jsonb_array_elements_text($2::jsonb))
- WHERE id=$3 AND certificate_hash=$4 RETURNING host_id`, beat.Version, string(caps), ack.AgentId, fingerprint[:], ip).Scan(&ack.HostId)
+		err := h.db.QueryRowContext(ctx, `UPDATE agents SET last_seen=now(), version=$1, peer_ip=NULLIF($5,'')::inet,
+ capabilities=ARRAY(SELECT jsonb_array_elements_text($2::jsonb)),
+ update_status=CASE
+  WHEN update_status NOT IN ('queued','checking') THEN update_status
+  WHEN update_until <= now() THEN 'expired'
+  WHEN version <> $1 THEN 'updated'
+  WHEN update_id=$6 AND $7::text IN ('checking','current','missing','failed') THEN $7
+  ELSE update_status END
+ WHERE id=$3 AND certificate_hash=$4 RETURNING host_id,
+ CASE WHEN update_status IN ('queued','checking') THEN update_id ELSE '' END, update_repo`,
+			beat.Version, string(caps), ack.AgentId, fingerprint[:], ip, beat.UpdateId, beat.UpdateStatus).Scan(&ack.HostId, &ack.UpdateId, &ack.AgentUpstream)
 		if errors.Is(err, sql.ErrNoRows) {
 			return denied
 		}
@@ -174,6 +209,9 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 			return unavailable
 		}
 		ack.Command = nil
+		if ack.UpdateId == "" || !slices.Contains(beat.Capabilities, "agent.manual-update.v1") {
+			ack.UpdateId, ack.AgentUpstream = "", ""
+		}
 		if beat.Snapshot != nil {
 			if err := inventory.Save(ctx, h.db, ack.HostId, beat.Snapshot); err != nil {
 				return status.Error(codes.Internal, "snapshot non salvato")
@@ -187,21 +225,27 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 			if err != nil {
 				return unavailable
 			}
+			if ack.Command != nil && h.BeforeDocker != nil {
+				h.BeforeDocker(ctx, ack.Command.Operation)
+			}
 		}
 		ack.ScanRequested = 0
 		if slices.Contains(beat.Capabilities, "docker.update.v1") && beat.Snapshot != nil {
-			err = h.db.QueryRowContext(ctx, `UPDATE docker_environments SET scan_completed=CASE WHEN scan_requested=$2 AND available THEN $2 ELSE scan_completed END
-   WHERE host_id=$1 AND local_id='local' AND scan_requested>scan_completed AND scan_requested_at>now()-interval '2 minutes'
-   RETURNING CASE WHEN scan_requested>scan_completed THEN scan_requested ELSE 0 END`, ack.HostId, beat.ScanCompleted).Scan(&ack.ScanRequested)
+			ack.ScanRequested, err = h.imageScan(ctx, ack.HostId, beat.ScanCompleted, ack.Command == nil)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return unavailable
 			}
 		}
 		ack.Deployment = nil
 		if ack.Command == nil && slices.Contains(beat.Capabilities, "compose.deploy.v1") {
-			ack.Deployment = h.deployments.exchange(ack.AgentId, beat.Deployment)
+			ack.Deployment = h.deployments.exchange(ack.AgentId, beat.Deployment, slices.Contains(beat.Capabilities, "compose.deploy.v3"))
 		}
-		err = stream.Send(ack)
+		ack.VolumeCommand = h.volumes.exchange(ack.AgentId, beat.VolumeResult, ack.Command == nil && ack.Deployment == nil && slices.Contains(beat.Capabilities, "docker.volumes.v1"))
+		if ctx.Err() != nil {
+			err = denied
+		} else {
+			err = stream.Send(ack)
+		}
 		if ack.Deployment != nil {
 			for _, entry := range ack.Deployment.Environment {
 				clear(entry)
@@ -216,10 +260,10 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 func (h *Hub) List(ctx context.Context) (json.RawMessage, error) {
 	var result json.RawMessage
 	err := h.db.QueryRowContext(ctx, `SELECT coalesce(json_agg(row_to_json(a)), '[]') FROM (
- SELECT agents.id,i.id AS invitation_id,host_id,hostname,version,capabilities,last_seen,host(peer_ip) AS ip,
- (SELECT available FROM docker_environments d WHERE d.host_id=agents.host_id AND d.local_id='local') AS docker,
+ SELECT a.id,i.id AS invitation_id,host_id,hostname,version,capabilities,last_seen,host(peer_ip) AS ip,`+UpdateFields+`,
+ (SELECT available FROM docker_environments d WHERE d.host_id=a.host_id AND d.local_id='local') AS docker,
  coalesce(last_seen > now()-interval '30 seconds',false) AS online
- FROM agents JOIN hosts ON hosts.id=host_id LEFT JOIN setup_invites i ON i.agent_id=agents.id ORDER BY host_id) a`).Scan(&result)
+ FROM agents a JOIN hosts ON hosts.id=host_id LEFT JOIN setup_invites i ON i.agent_id=a.id ORDER BY host_id) a`).Scan(&result)
 	return result, err
 }
 

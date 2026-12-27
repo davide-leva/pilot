@@ -72,13 +72,14 @@ func TestEnrollmentAndHeartbeat(t *testing.T) {
 	if bytes.Equal(one.DER, two.DER) {
 		t.Fatal("shared certificate")
 	}
+	beat := &pb.Heartbeat{Version: "test", Capabilities: []string{"heartbeat.v1", "agent.manual-update.v1"}}
 	heartbeat := func(pair KeyPair) (*pb.Receipt, error) {
 		conn, err := Dial(address, pair)
 		check(err)
 		defer conn.Close()
 		stream, err := pb.NewAgentsClient(conn).Connect(ctx)
 		check(err)
-		if err = stream.Send(&pb.Heartbeat{Version: "test", Capabilities: []string{"heartbeat.v1"}}); err != nil && err != io.EOF {
+		if err = stream.Send(beat); err != nil && err != io.EOF {
 			return nil, err
 		}
 		return stream.Recv()
@@ -93,6 +94,30 @@ func TestEnrollmentAndHeartbeat(t *testing.T) {
 	if a.HostId == b.HostId || a.AgentId == b.AgentId {
 		t.Fatal("hostname collision")
 	}
+	_, err = db.Exec("UPDATE agents SET update_id='check',update_status='queued',update_until=now()+interval '10 minutes',update_repo=$1 WHERE id=$2", DefaultUpstream, a.AgentId)
+	check(err)
+	pending, err := heartbeat(one)
+	check(err)
+	if pending.UpdateId != "check" || pending.AgentUpstream != DefaultUpstream {
+		t.Fatal(pending)
+	}
+	other, err := heartbeat(two)
+	check(err)
+	if other.UpdateId != "" || other.AgentUpstream != "" {
+		t.Fatal("request sent to wrong host")
+	}
+	beat.UpdateId, beat.UpdateStatus = "check", "current"
+	done, err := heartbeat(one)
+	check(err)
+	if done.UpdateId != "" || done.AgentUpstream != "" {
+		t.Fatal("completed request sent again")
+	}
+	var state string
+	check(db.QueryRow("SELECT update_status FROM agents WHERE id=$1", a.AgentId).Scan(&state))
+	if state != "current" {
+		t.Fatal(state)
+	}
+	beat.UpdateId, beat.UpdateStatus = "", ""
 	online := func() bool {
 		rows, err := hub.List(ctx)
 		check(err)
@@ -129,5 +154,57 @@ func TestEnrollmentAndHeartbeat(t *testing.T) {
 	check(err)
 	if a.HostId != again.HostId || a.AgentId != again.AgentId || !online() {
 		t.Fatal("identity changed")
+	}
+
+	// Remove only the selected identity while its channels are open.
+	conn, err := Dial(address, one)
+	check(err)
+	defer conn.Close()
+	client := pb.NewAgentsClient(conn)
+	active, err := client.Connect(ctx)
+	check(err)
+	check(active.Send(&pb.Heartbeat{Version: "test"}))
+	_, err = active.Recv()
+	check(err)
+	console, err := client.Console(ctx)
+	check(err)
+	logs, err := client.Logs(ctx)
+	check(err)
+	var term *Terminal
+	for term == nil {
+		term, err = hub.OpenConsole(ctx, a.HostId)
+		if err == ErrConsolePending && ctx.Err() == nil {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		check(err)
+	}
+	var actor int64
+	check(db.QueryRow("INSERT INTO users(username,password_hash) VALUES('admin','unused') RETURNING id").Scan(&actor))
+	check(hub.Remove(ctx, a.AgentId, actor))
+	if _, err = active.Recv(); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("active stream: %v", err)
+	}
+	if _, err = console.Recv(); err == nil || status.Code(err) == codes.DeadlineExceeded {
+		t.Fatalf("console: %v", err)
+	}
+	if _, err = logs.Recv(); err == nil || status.Code(err) == codes.DeadlineExceeded {
+		t.Fatalf("logs: %v", err)
+	}
+	select {
+	case <-term.Done:
+	case <-ctx.Done():
+		t.Fatal("terminal still open")
+	}
+	if _, err = heartbeat(one); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("revoked certificate: %v", err)
+	}
+	_, err = heartbeat(two)
+	check(err)
+	var kept bool
+	check(db.QueryRow(`SELECT EXISTS(SELECT FROM hosts WHERE id=$1) AND NOT EXISTS(SELECT FROM setup_invites WHERE id=$2)
+ AND EXISTS(SELECT FROM catalog_events WHERE actor_id=$3)`, a.HostId, first.ID, actor).Scan(&kept))
+	if !kept {
+		t.Fatal("host history, invitation cleanup or audit missing")
 	}
 }

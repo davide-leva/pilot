@@ -117,7 +117,7 @@ func Load(path string) (KeyPair, error) {
 	return pair, nil
 }
 
-func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bool, shell string) error {
+func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bool, shell, deployRoot string, updates *Updater) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stream, err := pb.NewAgentsClient(conn).Connect(ctx)
@@ -125,9 +125,10 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 		return err
 	}
 	go logClient(ctx, conn)
-	caps := []string{"heartbeat.v1", "inventory.v1", "network.v1", "docker.control.v1", "docker.update.v1", "logs.v1"}
+	go fileClient(ctx, conn)
+	caps := []string{"heartbeat.v1", "inventory.v1", "network.v1", "docker.control.v1", "docker.update.v1", "logs.v1", "docker.volumes.v1", "files.v1"}
 	if exec.CommandContext(ctx, "docker", "compose", "version").Run() == nil {
-		caps = append(caps, "compose.deploy.v1")
+		caps = append(caps, "compose.deploy.v1", "compose.deploy.v2", "compose.deploy.v3")
 	}
 	var deployment *pb.DeployResult
 	var deployed chan *pb.DeployResult
@@ -138,7 +139,7 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 		caps = append(caps, "console.assistant.v1")
 		entries, _ := os.ReadDir("/usr/local/lib/pilot-console")
 		for _, entry := range entries {
-			if len(caps) >= 28 {
+			if len(caps) >= 27 {
 				break
 			}
 			if ConsoleTool.MatchString(entry.Name()) && consoleProgram(entry.Name()) {
@@ -156,6 +157,9 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 			return err
 		}
 		caps = append(caps, "console.shell.v1")
+		if _, err := exec.LookPath("/bin/bash"); err == nil {
+			caps = append(caps, "console.shell.pty.v1")
+		}
 	}
 	if console || assistant || shell != "" {
 		go consoleClient(ctx, conn, console, assistant, shell)
@@ -164,6 +168,7 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 	defer tick.Stop()
 	var collector inventory.Collector
 	var result *pb.DockerResult
+	var volume *pb.VolumeResult
 	var updateDigest string
 	var commandDone chan *pb.DockerResult
 	var scanDone chan map[string]inventory.ImageUpdate
@@ -173,7 +178,7 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 	for {
 		watchdog := time.AfterFunc(15*time.Second, cancel)
 		snapshot := collector.Collect(ctx)
-		err = stream.Send(&pb.Heartbeat{Deployment: deployment, Result: result, Version: "0.8.0", Capabilities: caps, Snapshot: snapshot, ScanCompleted: completed})
+		err = stream.Send(&pb.Heartbeat{VolumeResult: volume, UpdateId: updates.requestID, UpdateStatus: updates.status, Deployment: deployment, Result: result, Version: updates.version, Capabilities: updates.capabilities(caps), Snapshot: snapshot, ScanCompleted: completed})
 		if err != nil {
 			watchdog.Stop()
 			return err
@@ -189,13 +194,22 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 		}
 		result = nil
 		deployment = nil
+		volume = nil
+		if ack.VolumeCommand != nil {
+			if deployed != nil || commandDone != nil {
+				volume = &pb.VolumeResult{Id: ack.VolumeCommand.Id, Error: "busy"}
+			} else {
+				volume = inventory.VolumeAction(ctx, socket, ack.VolumeCommand)
+			}
+			continue
+		}
 		if ack.Deployment != nil {
 			if deployed != nil || commandDone != nil {
 				deployment = &pb.DeployResult{Id: ack.Deployment.Id}
 			} else {
 				done := make(chan *pb.DeployResult, 1)
 				deployed = done
-				go func() { done <- compose(ctx, ack.Deployment) }()
+				go func() { done <- compose(ctx, ack.Deployment, deployRoot) }()
 			}
 		}
 		if ack.Command != nil && commandDone == nil {
@@ -211,6 +225,10 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 			done := make(chan map[string]inventory.ImageUpdate, 1)
 			scanDone = done
 			go func() { done <- inventory.ScanImages(ctx, socket, snapshot) }()
+		}
+		updates.request(ack.UpdateId)
+		if updates.poll(ctx, ack.AgentUpstream, deployed == nil && commandDone == nil && scanDone == nil) {
+			return errors.New("aggiornamento agent in corso")
 		}
 		select {
 		case <-ctx.Done():
