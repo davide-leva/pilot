@@ -36,9 +36,36 @@ func TestAssistant(t *testing.T) {
 		}
 	}
 	history(200)
+	thread := "assistant/conversations/" + id
+	call(t, h, "PUT", thread, `{}`, token, 400)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("SELECT id FROM conversations WHERE id=$1 FOR UPDATE", id); err != nil {
+		t.Fatal(err)
+	}
+	call(t, h, "DELETE", thread, "", token, 409)
+	call(t, h, "PUT", thread, `{"archived":true}`, token, 409)
+	tx.Rollback()
+	call(t, h, "PUT", thread, `{"archived":true}`, token, 200)
+	history(200)
+	call(t, h, "POST", path, body, token, 409)
+	call(t, h, "PUT", thread, `{"archived":false}`, token, 200)
+	call(t, h, "POST", path, body, token, 200)
+	other := call(t, h, "POST", path, `{"message":"Stato host"}`, token, 200)["conversation_id"].(string)
+	call(t, h, "DELETE", "assistant/conversations/"+other, "", token, 200)
+	var remaining int
+	if err := db.QueryRow("SELECT count(*) FROM assistant_turns WHERE conversation_id=$1", other).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatal(err, remaining)
+	}
+
 	if _, err := db.Exec("INSERT INTO users(username,password_hash) VALUES('other','unused');UPDATE conversations SET owner_id=2"); err != nil {
 		t.Fatal(err)
 	}
 	history(404)
+	call(t, h, "DELETE", thread, "", token, 404)
+	call(t, h, "PUT", thread, `{"archived":true}`, token, 404)
 	call(t, h, "POST", path, body, token, 409)
 }

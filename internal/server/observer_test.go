@@ -58,7 +58,7 @@ func TestObserverServicePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := observer{api: api{db: db}}
-	p := principal{user: 1, client: "test", allow: grants{"services:read": {"1"}}}
+	p := principal{lang: "it", user: 1, client: "test", allow: grants{"services:read": {"1"}}}
 	r, err := o.respond(ctx, p, "Studio non risponde", nil)
 	if err != nil || !strings.Contains(r.Answer, "manca il permesso per proxy") || strings.Contains(r.Answer, "disattivato") {
 		t.Fatal(err, r)

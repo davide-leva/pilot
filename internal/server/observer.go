@@ -20,6 +20,9 @@ import (
 // always denies access. Resource keys are stable IDs, never display labels.
 type grants map[string][]string
 type principal struct {
+	lang                        chatLanguage
+	titleReview                 *titleReview
+	mentions                    []chatMention
 	view                        string
 	session                     [32]byte
 	terminal                    *consoleGrant
@@ -37,23 +40,19 @@ type observer struct {
 }
 type readTool struct{ name, scope, description, link, query string }
 type observation struct {
-	Tool    string           `json:"tool"`
-	Link    string           `json:"link"`
-	Read    time.Time        `json:"read_at"`
-	Items   []map[string]any `json:"items"`
-	Partial bool             `json:"partial,omitempty"`
+	Recovery *recoveryHint    `json:"recovery,omitempty"`
+	Tool     string           `json:"tool"`
+	Link     string           `json:"link"`
+	Read     time.Time        `json:"read_at"`
+	Items    []map[string]any `json:"items"`
+	Partial  bool             `json:"partial,omitempty"`
 }
 
 var deniedRead = errors.New("Strumento o risorsa non autorizzati.")
 var badRead = errors.New("Parametri della lettura non validi.")
 var missingRead = errors.New("Dati non disponibili.")
 var readTools = []readTool{
-	{"service_history", "services:read", "Ultima ora per ID servizio. Distingue campioni HTTP sulla destinazione corrente e altri segnali, con latenza p95, errori e ultimi allarmi.", "#/services", `SELECT s.id::text resource,s.name,last_sample observed_at,coalesce(last_sample<now()-interval '30 seconds',true) stale,samples,http_samples,failed_http,p95_ms,last_failed_http,
- (SELECT json_agg(ev) FROM (SELECT occurred_at,kind,severity,channel,delivery FROM monitor_events WHERE resource='service/'||s.id::text AND occurred_at>now()-interval '1 hour' ORDER BY occurred_at DESC LIMIT 5) ev) events
- FROM services s CROSS JOIN LATERAL (SELECT max(sampled_at) last_sample,count(*) samples,count(*) FILTER(WHERE http_target=md5(s.upstream)) http_samples,count(*) FILTER(WHERE http_target=md5(s.upstream) AND status IN ('down','error')) failed_http,
- percentile_disc(0.95) WITHIN GROUP (ORDER BY response_ms) FILTER(WHERE http_target=md5(s.upstream)) p95_ms,
- max(sampled_at) FILTER(WHERE http_target=md5(s.upstream) AND status IN ('down','error')) last_failed_http
- FROM monitor_samples WHERE service_id=s.id AND sampled_at>now()-interval '1 hour') stats`},
+	{"service_history", "services:read", "Ultima ora per ID servizio. samples conta i campioni, http_samples le verifiche distinte del dominio pubblico o della destinazione diretta indicata da http_scope. origin_checks e origin_errors riguardano il backend.", "#/services", serviceHistorySQL},
 	{"release_history", "projects:read", "Rilasci confermati per nome progetto. Mostra stato, commit, esecuzione, ripristino e migrazioni irreversibili.", "#/deployment/projects", `SELECT project resource,confirmed_at observed_at,finished_at,state,plan->>'sha' sha,plan->>'run_id' run_id,plan->>'irreversible' irreversible,restored_id IS NOT NULL restored,owner_id IS NULL automatic FROM deployments WHERE confirmed_at IS NOT NULL`},
 	{"host_status", "hosts:read", "Disponibilità, CPU e memoria degli host per ID host.", "#/dashboard", `SELECT h.id::text resource,h.hostname name,'console.shell.v1'=ANY(a.capabilities) shell,s.collected_at observed_at,` + online + ` online,NOT (` + fresh + ` AND ` + online + `) stale,s.metrics#>>'{cpu,usage_percent}' cpu_percent,s.metrics#>>'{memory,used}' memory_used,s.metrics#>>'{memory,total}' memory_total` + latest},
 	{"network_status", "network:read", "Indirizzi, interfacce e porte in ascolto per ID host.", "#/network", `SELECT h.id::text resource,h.hostname name,s.collected_at observed_at,NOT (` + fresh + ` AND ` + online + `) stale,s.address,
@@ -62,7 +61,10 @@ var readTools = []readTool{
 	{"docker_status", "docker:read", "Stato, immagine e aggiornamenti dei container per ID host.", "#/docker", `SELECT h.id::text resource,h.hostname name,d.collected_at observed_at,NOT coalesce(d.available AND d.collected_at>now()-interval '30 seconds' AND ` + online + `,false) stale,
  c->>'id' container_id,c->'names'->>0 container,c->>'state' state,c->>'image' image,c->'labels'->>'com.docker.compose.project' stack,c->>'network_mode' network_mode,c->'image_update'->'available' update_available,c->'image_update'->'checked_at' update_checked_at,c->'image_update'->'stale' update_stale
  FROM hosts h JOIN agents a ON a.host_id=h.id JOIN docker_environments d ON d.host_id=h.id LEFT JOIN LATERAL jsonb_array_elements(nullif(d.containers,'null')) c ON true`},
-	{"service_diagnose", "services:read", "Stato e manutenzione per ID servizio. Solo http_probe=true conferma una misura HTTP diretta.", "#/services", `SELECT s.id::text resource,s.name,s.domain,s.tls,s.maintenance_until,m.sampled_at observed_at,coalesce(m.sampled_at<now()-interval '30 seconds',true) stale,coalesce(m.status,'unknown') status,m.response_ms,coalesce(m.http_target=md5(s.upstream),false) http_probe FROM services s LEFT JOIN LATERAL (SELECT * FROM monitor_samples WHERE service_id=s.id ORDER BY sampled_at DESC LIMIT 1)m ON true`},
+	{"service_diagnose", "services:read", "Diagnosi per ID servizio. reason spiega lo stato. checks.public misura il dominio, checks.origin il backend, checks.tls il certificato pubblico. Ogni verifica ha esito, dettaglio e data.", "#/services", `SELECT s.id::text resource,s.name,s.domain,s.tls,s.maintenance_until,m.sampled_at observed_at,m.sampled_at IS NULL stale,
+ h.status->>'code' status,h.status->>'message' reason,h.status->'checks' checks,h.status->'response_ms' response_ms,
+ (h.status#>>'{checks,public,http}' IS NOT NULL OR coalesce(m.http_target=md5(s.upstream),false)) http_probe
+ FROM services s JOIN service_health h USING(id) LEFT JOIN LATERAL (SELECT * FROM monitor_samples WHERE service_id=s.id AND health_revision=s.health_revision AND sampled_at>now()-interval '16 seconds' ORDER BY sampled_at DESC LIMIT 1)m ON true`},
 	{"dns_status", "dns:read", "Verifica record DNS e differenze rispetto ai valori gestiti per dominio.", "#/resources/records", `SELECT item->>'name' resource,item->>'record_type' record_type,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale,(b.desired->>'value'=item->>'value') aligned FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'records') item LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind='records' AND b.resource=item->>'key' WHERE p.kind='cloudflare'`},
 	{"proxy_status", "proxy:read", "Verifica proxy, TLS e corrispondenza della destinazione per dominio.", "#/resources/routes", `SELECT item->>'domain' resource,item->'enabled' enabled,item->'tls' tls,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale,(item->>'upstream'=coalesce(s.upstream,b.desired->>'upstream')) aligned FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'routes') item LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind='routes' AND b.resource=item->>'key' LEFT JOIN services s ON s.id=b.service_id WHERE p.kind='npm'`},
 	{"certificate_status", "certs:read", "Scadenze dei certificati per dominio.", "#/resources/certs", `SELECT c->>'domain' resource,c->>'expires_at' expires_at,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'certs') c WHERE p.kind='npm'`},
@@ -84,22 +86,71 @@ func (p principal) tools() []readTool {
 			out = append(out, t)
 		}
 	}
+	if p.client == "chat" && p.allow.permits("catalog:read", "*") {
+		for _, list := range [][]readTool{chatInventory, chatChecks} {
+			for _, t := range list {
+				if p.allow.permits(t.scope, "*") {
+					out = append(out, t)
+				}
+			}
+		}
+	}
+	if p.client == "chat" && copilotEnabled() {
+		for _, s := range chatActions {
+			if s.allowed(p, "*") {
+				out = append(out, readTool{s.name, s.scope(), s.description, "#/operations", ""})
+			}
+		}
+		if p.allow.permits("docker:plan", "*") && p.allow.permits("hosts:read", "*") {
+			out = append(out, readTool{"host_check_plan", "docker:plan", "Richiede all'agent una nuova verifica di inventario per ID host.", "#/operations", ""})
+		}
+	}
+	if p.client == "chat" && p.allow.permits("dns:plan", "") && p.allow.permits("dns:read", "") {
+		out = append(out, readTool{"dns_create_plan", "dns:plan", "Crea un nuovo record DNS Cloudflare nella zona configurata. resource è il nome completo. Usa A per IPv4, AAAA per IPv6, CNAME per un alias. Solo su richiesta esplicita. Non modifica record esistenti.", "#/operations", ""})
+	}
 	if p.client == "chat" && p.allow.permits("services:read", "") && p.allow.permits("docker:plan", "") && p.allow.permits("docker:read", "") {
 		out = append(out, readTool{"service_recovery_plan", "services:read", "Su richiesta di ripristino di un servizio con container fermo prepara un piano di avvio. resource è l’ID numerico del servizio. Controlla manutenzione e inventario.", "#/operations", ""})
 	}
 	if p.terminal.matches(p) && p.allow.permits("console:session", "") {
-		out = append(out, readTool{"host_console", "console:session", "Esegue un comando shell su un host abilitato. resource è l’ID numerico dell’host. Ogni comando parte da / in una nuova shell.", "#/dashboard", ""})
+		if canPublishService(p) {
+			out = append(out, readTool{"service_create", "services:read", "Crea e pubblica un Servizio Pilot con proxy, certificato TLS e DNS gestiti. resource è il dominio. Per Docker usa ID ambiente e ID completo container, altrimenti 0 e stringa vuota.", "#/services", ""})
+		}
+		out = append(out, readTool{"host_console", "console:session", "Esegue un comando shell su un host abilitato. resource è l’ID numerico dell’host. La shell può essere persistente. Usa percorsi assoluti.", "#/dashboard", ""})
 	}
 	return out
 }
 func (t readTool) schema() map[string]any {
+	if s, ok := catalogTool(t.name); ok {
+		return s.schema()
+	}
 	if t.name == "stack_plan" {
 		return stackSchema()
 	}
 	props := object{"resource": object{"type": "string", "description": "ID o nome indicato nella descrizione. Stringa vuota per elencare le risorse autorizzate."}}
-	required := []string{"resource"}
+	required := extraSchema(t, props, []string{"resource"})
+	if t.name == "dns_create_plan" {
+		props["resource"] = object{"type": "string", "description": "Nome DNS completo in minuscolo"}
+		props["record_type"] = object{"type": "string", "enum": []string{"A", "AAAA", "CNAME"}}
+		props["value"] = object{"type": "string", "description": "IP o destinazione CNAME richiesta"}
+		props["ttl"] = object{"type": "integer", "description": "1 (automatico) salvo esplicita indicazione da 60 a 86400 secondi"}
+		props["proxied"] = object{"type": "boolean", "description": "false salvo richiesta esplicita di proxy Cloudflare. Sempre false per IP privati."}
+		required = append(required, "record_type", "value", "ttl", "proxied")
+	}
+	if t.name == "service_create" {
+		for _, field := range []string{"name", "upstream", "tls", "websocket", "docker_env_id", "docker_container_id"} {
+			kind := "string"
+			switch field {
+			case "tls", "websocket":
+				kind = "boolean"
+			case "docker_env_id":
+				kind = "integer"
+			}
+			props[field] = object{"type": kind}
+			required = append(required, field)
+		}
+	}
 	if t.name == "host_console" {
-		props["command"] = object{"type": "string", "description": "Comando /bin/sh senza input interattivo"}
+		props["command"] = object{"type": "string", "description": "Comando shell senza input interattivo"}
 		required = append(required, "command")
 	}
 	if t.name == "logs_search" {
@@ -121,8 +172,11 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 			break
 		}
 	}
+	action, mutating := catalogTool(name)
+	inventory := chatTool(chatInventory, t.name)
+	check := chatTool(chatChecks, t.name)
 	var params map[string]any
-	if json.Unmarshal(args, &params) != nil || (name != "logs_search" && name != "stack_plan" && name != "host_console" && len(params) != 1) {
+	if json.Unmarshal(args, &params) != nil || (name != "service_create" && !mutating && !inventory && !check && name != "dns_create_plan" && name != "logs_search" && name != "stack_plan" && name != "host_console" && len(params) != 1) {
 		return result, badRead
 	}
 	key, ok := params["resource"].(string)
@@ -137,8 +191,13 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		outcome := "ok"
 		if err != nil {
 			outcome = "unavailable"
-			if errors.Is(err, deniedRead) {
+			switch {
+			case errors.Is(err, deniedRead):
 				outcome = "denied"
+			case err == commandSensitive:
+				outcome = "sensitive_command"
+			case err == commandInvalid || err == badRead:
+				outcome = "invalid_parameters"
 			}
 		}
 		if err != nil || len(result.Items) == 0 {
@@ -153,7 +212,35 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 		return result, deniedRead
 	}
 	result = observation{Tool: name, Link: t.link, Read: time.Now().UTC(), Items: []map[string]any{}}
+	if mutating {
+		return o.catalogProposal(ctx, p, action, key, params, result)
+	}
+	offset := 0
+	if inventory || check {
+		schema := t.schema()["properties"].(object)
+		for k := range params {
+			if schema[k] == nil {
+				return result, badRead
+			}
+		}
+		if n, ok := params["offset"]; ok {
+			num, ok := n.(float64)
+			if !ok || num < 0 || num > 10000 || num != float64(int(num)) {
+				return result, badRead
+			}
+			offset = int(num)
+		}
+	}
 	switch name {
+	case "service_check", "port_lookup", "gitea_repositories", "gitea_branches", "pilot_validate":
+		err = o.readCheck(ctx, p, key, params, &result)
+		result.Items = result.Items[min(offset, len(result.Items)):]
+	case "service_create":
+		return o.createChatService(ctx, p, key, params, args, result)
+	case "host_check_plan":
+		return o.checkHostPlan(ctx, p, key, result)
+	case "dns_create_plan":
+		return o.createDNSPlan(ctx, p, key, args, params, result)
 	case "service_recovery_plan":
 		return o.servicePlan(ctx, p, key, result)
 	case "host_console":
@@ -166,6 +253,9 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 			return result, e
 		}
 		result.Items = append(result.Items, item)
+		// The console has its own byte limit. Keep the receipt even for a large result.
+		result.Partial = item["truncated"] == true
+		return result, nil
 	case "proxy_plan", "dns_plan", "deploy_plan":
 		return o.domainPlan(ctx, p, t, key, result)
 	case "stack_plan":
@@ -187,6 +277,10 @@ func (o observer) read(ctx context.Context, p principal, name string, args json.
 			arguments = append(arguments, p.user, services)
 		}
 		q := `SELECT coalesce(json_agg(r),'[]') FROM (SELECT * FROM (` + t.query + `) f WHERE ($1='' OR resource=$1) AND ($2::jsonb ? '*' OR $2::jsonb ? resource) ORDER BY observed_at DESC NULLS LAST,resource LIMIT 31)r`
+		if inventory {
+			q = `SELECT coalesce(json_agg(r),'[]') FROM (SELECT * FROM (` + t.query + `) f WHERE ($1='' OR resource=$1) AND ($2::jsonb ? '*' OR $2::jsonb ? resource) ORDER BY observed_at DESC NULLS LAST,resource,to_jsonb(f) LIMIT 31 OFFSET $3)r`
+			arguments = append(arguments, offset)
+		}
 		if e := o.db.QueryRowContext(ctx, q, arguments...).Scan(&raw); e != nil || json.Unmarshal(raw, &result.Items) != nil {
 			err = missingRead
 		}
@@ -301,7 +395,7 @@ func (o observer) logFacts(ctx context.Context, key string, r *observation, minu
 }
 
 func adminGrants() grants {
-	g := grants{}
+	g := grants{"catalog:read": {"*"}}
 	for _, t := range readTools {
 		g[t.scope] = []string{"*"}
 	}
@@ -344,9 +438,7 @@ func (o observer) diagnose(ctx context.Context, p principal, items []map[string]
 					continue
 				}
 				matched = append(matched, f)
-				if f["stale"] == true {
-					item["stale"] = true
-				}
+				// Provider inventory has its own freshness, independent of live checks.
 			}
 			if len(matched) > 0 {
 				item[tool.name] = matched
