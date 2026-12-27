@@ -66,7 +66,14 @@ func Open(ctx context.Context, db *sql.DB, path string) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Vault{db, aead}, nil
+	v := &Vault{db, aead}
+	if err := v.migrateSystemRef(ctx, legacyGiteaRef, GiteaRef); err != nil {
+		return nil, fmt.Errorf("migrazione credenziale Gitea: %w", err)
+	}
+	if err := v.migrateSystemRef(ctx, legacyOpenAIRef, OpenAIRef); err != nil {
+		return nil, fmt.Errorf("migrazione credenziale OpenAI: %w", err)
+	}
+	return v, nil
 }
 
 func aad(id, ref string, version int64) []byte {
@@ -79,4 +86,71 @@ func (v *Vault) SealFactor(seed string) []byte {
 }
 func (v *Vault) OpenFactor(ciphertext []byte) ([]byte, error) {
 	return v.aead.Open(nil, nil, ciphertext, []byte("pilot/admin/totp/v1"))
+}
+
+// Keep the panel login separate from secrets that can be injected into stacks.
+func (v *Vault) SealNPMLogin(endpoint string, login []byte) []byte {
+	return v.aead.Seal(nil, nil, login, []byte("pilot/npm/login/v1:"+endpoint))
+}
+func (v *Vault) OpenNPMLogin(endpoint string, sealed []byte) ([]byte, error) {
+	return v.aead.Open(nil, nil, sealed, []byte("pilot/npm/login/v1:"+endpoint))
+}
+
+// Router credentials are never available to application deployments.
+func (v *Vault) SealRouter(origin string, login []byte) []byte {
+	return v.aead.Seal(nil, nil, login, []byte("pilot/router/nx200/v1:"+origin))
+}
+func (v *Vault) OpenRouter(origin string, sealed []byte) ([]byte, error) {
+	return v.aead.Open(nil, nil, sealed, []byte("pilot/router/nx200/v1:"+origin))
+}
+
+// Signing keys are internal to the connector and cannot be listed or injected.
+func (v *Vault) SealGiteaHook(binding string, key []byte) []byte {
+	return v.aead.Seal(nil, nil, key, []byte("pilot/gitea/hook/v1:"+binding))
+}
+func (v *Vault) OpenGiteaHook(binding string, data []byte) ([]byte, error) {
+	return v.aead.Open(nil, nil, data, []byte("pilot/gitea/hook/v1:"+binding))
+}
+
+// The reference is authenticated alongside the ID and version. Rename and
+// reseal together, keeping the same ID for bindings and audit history.
+func (v *Vault) migrateSystemRef(ctx context.Context, oldRef, newRef string) error {
+	tx, err := v.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var id string
+	var version int64
+	var ciphertext []byte
+	err = tx.QueryRowContext(ctx, `SELECT id,version,ciphertext FROM secrets WHERE ref=$1
+ AND ($2 OR EXISTS (SELECT FROM pilot_setup WHERE settings->>'PILOT_GITEA_URL'<>'')) FOR UPDATE`, oldRef, oldRef != legacyGiteaRef).Scan(&id, &version, &ciphertext)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	token, err := v.aead.Open(nil, nil, ciphertext, aad(id, oldRef, version))
+	if err != nil {
+		return err
+	}
+	defer clear(token)
+	sealed := v.aead.Seal(nil, nil, token, aad(id, newRef, version))
+	if _, err = tx.ExecContext(ctx, "UPDATE secrets SET ref=$1,ciphertext=$2,revision=revision+1,updated_at=now() WHERE id=$3", newRef, sealed, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func PVEBinding(id, endpoint, tokenID, ca string) string {
+	return id + "\x00" + endpoint + "\x00" + tokenID + "\x00" + ca
+}
+
+// PVE API tokens are bound to their source and never exposed to deployments.
+func (v *Vault) SealPVE(binding string, token []byte) []byte {
+	return v.aead.Seal(nil, nil, token, []byte("pilot/pve/v1:"+binding))
+}
+func (v *Vault) OpenPVE(binding string, sealed []byte) ([]byte, error) {
+	return v.aead.Open(nil, nil, sealed, []byte("pilot/pve/v1:"+binding))
 }

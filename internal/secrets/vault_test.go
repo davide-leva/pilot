@@ -108,3 +108,78 @@ func TestVault(t *testing.T) {
 		t.Fatal("missing key replaced")
 	}
 }
+
+func TestGiteaReferenceMigration(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	path := t.TempDir() + "/key"
+	v, err := Open(ctx, db, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO users(username,password_hash) VALUES ('admin','test');
+ UPDATE pilot_setup SET settings='{"PILOT_GITEA_URL":"https://git.example.org"}'`); err != nil {
+		t.Fatal(err)
+	}
+	id, err := v.Apply(ctx, 1, "", "create", Change{Ref: legacyGiteaRef, Value: "test-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		v, err = Open(ctx, db, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := v.GiteaToken(ctx)
+		if err != nil || string(token) != "test-token" {
+			t.Fatal("Gitea credential unavailable after migration", err)
+		}
+		clear(token)
+		var preserved bool
+		if err = db.QueryRow(`SELECT EXISTS(SELECT FROM secrets WHERE id=$1 AND ref=$2 AND version=1 AND revision=2)`, id, GiteaRef).Scan(&preserved); err != nil || !preserved {
+			t.Fatal("unexpected identity or revision", err)
+		}
+	}
+	if _, err = v.Apply(ctx, 1, id, "bind", Change{Revision: 2, Binding: &Binding{Env: 1, Stack: "test", Variable: "TOKEN"}}); !errors.Is(err, ErrDenied) {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenAIReferenceMigration(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	path := t.TempDir() + "/key"
+	v, err := Open(ctx, db, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO users(username,password_hash) VALUES ('admin','test')"); err != nil {
+		t.Fatal(err)
+	}
+	const id = "openai-test"
+	encrypted := v.aead.Seal(nil, nil, []byte("fixture"), aad(id, legacyOpenAIRef, 3))
+	if _, err = db.Exec("INSERT INTO secrets(id,ref,ciphertext,version) VALUES($1,$2,$3,3)", id, legacyOpenAIRef, encrypted); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		v, err = Open(ctx, db, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := v.AssistantKey(ctx)
+		if err != nil || string(key) != "fixture" {
+			t.Fatal("OpenAI credential unavailable", err)
+		}
+		clear(key)
+		var preserved bool
+		if err = db.QueryRow("SELECT ref=$1 AND version=3 AND revision=2 FROM secrets WHERE id=$2", OpenAIRef, id).Scan(&preserved); err != nil || !preserved {
+			t.Fatal("unexpected identity or revision", err)
+		}
+	}
+	if _, err = v.Apply(ctx, 1, id, "bind", Change{Revision: 2, Binding: &Binding{Env: 1, Stack: "test", Variable: "TOKEN"}}); !errors.Is(err, ErrDenied) {
+		t.Fatal(err)
+	}
+	if _, err = v.Apply(ctx, 1, "", "create", Change{Ref: legacyOpenAIRef, Value: "fixture"}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}

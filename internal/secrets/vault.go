@@ -12,6 +12,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+const OpenAIRef = "secret://pilot/openai"
+const legacyOpenAIRef = "secret://assistant/openai"
+
 var (
 	ErrInvalid      = errors.New("riferimento, valore o associazione non validi")
 	ErrConflict     = errors.New("riferimento o variabile già in uso")
@@ -57,7 +60,7 @@ func (v *Vault) List(ctx context.Context, user int64, targets bool) (json.RawMes
 	if err := admin(ctx, v.db, user); err != nil {
 		return nil, err
 	}
-	query := `SELECT s.id,s.ref,s.version,s.revision,s.updated_at,coalesce((SELECT json_agg(kind) FROM providers WHERE secret_id=s.id),'[]') providers,
+	query := `SELECT s.id,s.ref,s.version,s.revision,s.updated_at,coalesce((SELECT json_agg(kind) FROM (SELECT kind FROM providers WHERE secret_id=s.id UNION ALL SELECT 'pve' FROM pve_sources WHERE secret_id=s.id) kinds),'[]') providers,
  coalesce((SELECT json_agg(json_build_object('env_id',b.env_id,'hostname',h.hostname,'stack',b.stack,'service',b.service,'variable',b.variable)
  ORDER BY b.env_id,b.stack,b.service,b.variable) FROM secret_bindings b JOIN docker_environments d ON b.env_id=d.id JOIN hosts h ON h.id=d.host_id WHERE b.secret_id=s.id),'[]') bindings,
  (SELECT json_agg(t) FROM (SELECT e.action,e.version,e.occurred_at,u.username FROM secret_events e JOIN users u ON e.actor_id=u.id WHERE e.secret_id=s.id ORDER BY e.id DESC LIMIT 20)t) events
@@ -80,7 +83,7 @@ func (v *Vault) Apply(ctx context.Context, user int64, id, action string, c Chan
 		return "", ErrInvalid
 	}
 	if action == "create" {
-		if id != "" || c.Revision != 0 || !refPattern.MatchString(c.Ref) {
+		if id != "" || c.Revision != 0 || c.Ref == legacyOpenAIRef || !refPattern.MatchString(c.Ref) {
 			return "", ErrInvalid
 		}
 		id = rand.Text()
@@ -102,12 +105,34 @@ func (v *Vault) Apply(ctx context.Context, user int64, id, action string, c Chan
 			return "", err
 		}
 	}
+	var pveID, endpoint, tokenID, ca string
+	if action != "create" {
+		err = tx.QueryRowContext(ctx, "SELECT id,endpoint,token_id,ca_pem FROM pve_sources WHERE secret_id=$1 FOR UPDATE", id).Scan(&pveID, &endpoint, &tokenID, &ca)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		if pveID != "" && action != "rotate" {
+			return "", ErrBound
+		}
+	}
 	switch action {
 	case "create", "rotate":
 		if action == "rotate" {
 			version++
 		}
-		sealed := v.aead.Seal(nil, nil, []byte(c.Value), aad(id, ref, version))
+		var sealed []byte
+		if pveID != "" {
+			if !regexp.MustCompile(`^[a-zA-Z0-9_-]{1,256}$`).MatchString(c.Value) {
+				return "", ErrInvalid
+			}
+			sealed = v.SealPVE(PVEBinding(pveID, endpoint, tokenID, ca), []byte(c.Value))
+			_, err = tx.ExecContext(ctx, `UPDATE pve_sources SET revision=$2,attempted_at=now()-interval '4 minutes',failure='Token aggiornato. Sincronizzazione in attesa' WHERE id=$1`, pveID, rand.Text())
+			if err != nil {
+				return "", err
+			}
+		} else {
+			sealed = v.aead.Seal(nil, nil, []byte(c.Value), aad(id, ref, version))
+		}
 		if action == "create" {
 			_, err = tx.ExecContext(ctx, "INSERT INTO secrets(id,ref,ciphertext) VALUES($1,$2,$3)", id, ref, sealed)
 		} else {
@@ -116,6 +141,9 @@ func (v *Vault) Apply(ctx context.Context, user int64, id, action string, c Chan
 	case "bind", "unbind":
 		b := c.Binding
 		if action == "bind" {
+			if ref == GiteaRef || ref == OpenAIRef {
+				return "", ErrDenied
+			}
 			var exists bool
 			err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM secret_targets WHERE env_id=$1 AND stack=$2 AND ($3='' OR service=$3))", b.Env, b.Stack, b.Service).Scan(&exists)
 			if err != nil {
@@ -157,7 +185,7 @@ func (v *Vault) Apply(ctx context.Context, user int64, id, action string, c Chan
 	}
 	if action == "rotate" {
 		// Discard the freshness of reads made with the previous token, including in-flight requests.
-		if _, err = tx.ExecContext(ctx, "UPDATE providers SET healthy=false,checked_at=NULL,revision=$1 WHERE secret_id=$2", rand.Text(), id); err != nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE providers SET npm_login=NULL,npm_renew_at=NULL,healthy=false,checked_at=NULL,revision=$1 WHERE secret_id=$2", rand.Text(), id); err != nil {
 			return "", err
 		}
 	}
@@ -187,6 +215,9 @@ func (v *Vault) Resolve(ctx context.Context, user int64, id string, version int6
 	}
 	if err != nil {
 		return nil, err
+	}
+	if ref == OpenAIRef {
+		return nil, ErrDenied
 	}
 	return v.aead.Open(nil, nil, encrypted, aad(id, ref, version))
 }
@@ -234,7 +265,7 @@ func (v *Vault) readSystem(ctx context.Context, ref string) ([]byte, error) {
 
 // AssistantKey is reserved for the fixed OpenAI endpoint.
 func (v *Vault) AssistantKey(ctx context.Context) ([]byte, error) {
-	return v.readSystem(ctx, "secret://assistant/openai")
+	return v.readSystem(ctx, OpenAIRef)
 }
 
 func (v *Vault) NotificationToken(ctx context.Context, channel string) ([]byte, error) {
@@ -250,7 +281,7 @@ func (v *Vault) NotificationToken(ctx context.Context, channel string) ([]byte, 
 // transaction. Never rotate a secret already shared with a provider or stack.
 func (v *Vault) SaveIntegration(ctx context.Context, tx *sql.Tx, user int64, ref, value string) error {
 	switch ref {
-	case "secret://pilot/cloudflare", "secret://pilot/npm", "secret://assistant/openai", "secret://monitor/telegram", "secret://monitor/gotify", "secret://monitor/webhook", "secret://git-pilot_setup/reader":
+	case "secret://pilot/cloudflare", "secret://pilot/npm", OpenAIRef, "secret://monitor/telegram", "secret://monitor/gotify", "secret://monitor/webhook", GiteaRef:
 	default:
 		return ErrDenied
 	}

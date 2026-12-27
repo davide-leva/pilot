@@ -11,15 +11,19 @@ import (
 )
 
 func secretError(w http.ResponseWriter, err error) {
+	status, message := secretFailure(err)
+	fail(w, status, message)
+}
+func secretFailure(err error) (int, string) {
 	switch {
 	case errors.Is(err, secrets.ErrDenied):
-		fail(w, 403, err.Error())
+		return 403, err.Error()
 	case errors.Is(err, secrets.ErrInvalid):
-		fail(w, 400, err.Error())
+		return 400, err.Error()
 	case errors.Is(err, secrets.ErrConflict), errors.Is(err, secrets.ErrStale), errors.Is(err, secrets.ErrBound), errors.Is(err, secrets.ErrTarget):
-		fail(w, 409, err.Error())
+		return 409, err.Error()
 	default:
-		fail(w, 503, "Archivio secret non disponibile")
+		return 503, "Archivio secret non disponibile"
 	}
 }
 
