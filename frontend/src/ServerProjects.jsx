@@ -1,9 +1,12 @@
+import { activityMessage } from './activity.js'
+import { tr, locale } from './i18n.js'
 import React, { useEffect, useState } from 'react'
 import { Alert, Badge, Button } from '@avel/ui'
 import {
   ArrowRight,
   CheckCircle2,
   FileCode2,
+  BookMarked,
   GitBranch,
   GitCommitHorizontal,
   KeyRound,
@@ -14,18 +17,23 @@ import {
 } from 'lucide-react'
 import {
   projectList,
+  repositoryList,
   createProject,
+  unlinkProject,
+  checkProjectBuild,
+  registerProjectHook,
   editProject,
   verifyInjection,
   deployProject,
   secretList,
-  list,
+  inspectRepository,
   lab,
 } from './api'
 import { ManifestTabs, ProjectNav, ProjectIndex, sections } from './Projects'
 import { projectLink } from './projects'
-import { asProject, projectInput, injectionPlan } from './projectServer'
+import { asProject, injectionPlan } from './projectServer'
 import { SecretEditor, ServerSecrets } from './ServerSecrets'
+import { Repositories } from './Repositories'
 import { Picker } from './Picker'
 import { Confirm } from './Overview'
 import './management.css'
@@ -33,36 +41,46 @@ import './projects.css'
 
 const short = (sha) => sha?.slice(0, 8) || '—'
 const date = (value) =>
-  new Date(value).toLocaleString('it-IT', {
+  new Date(value).toLocaleString(locale, {
     dateStyle: 'short',
     timeStyle: 'short',
   })
 const status = (b) =>
   !b
-    ? 'In attesa'
+    ? tr('Pending')
     : b.status === 'failed'
-      ? 'Build non riuscita'
+      ? tr('Build failed')
       : b.status === 'blocked'
-        ? 'Verifica bloccata'
+        ? tr('Blocked verification')
         : !b.current_policy
-          ? 'Permessi cambiati'
-          : 'Riuscita'
+          ? tr('Changed permits')
+          : tr('Successful')
 function badge(p) {
+  const d = lastDeployment(p)
+  if (d)
+    return (
+      <Badge tone={deploymentTone(d)}>
+        {deployStates[d.state] || tr('Unknown outcome')}
+      </Badge>
+    )
+
   const label = !p.builds.length
-    ? 'In attesa di build'
+    ? p.webhook_incomplete
+      ? tr('Webhook to configure')
+      : tr('Waiting for build')
     : !p.builds[0].compose
       ? status(p.builds[0])
       : p.missing.length
-        ? 'Secret mancanti'
+        ? tr('Missing Secrets')
         : !injectionPlan(p, p.builds[0]) || p.blockers.length
-          ? 'Deploy sospeso'
-          : 'Release verificata'
+          ? tr('Deploy not available')
+          : tr('Ready to deploy')
   return (
     <Badge
       tone={
-        label === 'Release verificata'
-          ? 'success'
-          : p.builds.length
+        label === tr('Ready to deploy')
+          ? 'info'
+          : p.builds.length || p.webhook_incomplete
             ? 'warning'
             : 'neutral'
       }
@@ -79,21 +97,23 @@ export function ServerDeployment({ tab, ...route }) {
       <div className="management">
         <div className="heading">
           <div>
-            <h1>Deployment</h1>
+            <h1>{tr('Deployment')}</h1>
             <p>
-              Gitea Actions prepara le immagini. Pilot verifica release, risorse
-              e secret.
+              {tr(
+                'Gitea Actions prepares images. Pilot verifies releases, resources and secret.',
+              )}
             </p>
           </div>
         </div>
         <div className="p-tabs">
           {[
-            ['projects', 'Progetti', GitBranch],
+            ['projects', tr('Projects'), GitBranch],
+            ['repositories', 'Repository', BookMarked],
             ['secrets', 'Secrets', KeyRound],
           ].map(([key, title, Icon]) => (
             <button
               key={key}
-              aria-pressed={key === (secrets ? 'secrets' : 'projects')}
+              aria-pressed={key === (tab || 'projects')}
               onClick={() => (location.hash = '/deployment/' + key)}
             >
               <Icon />
@@ -101,9 +121,102 @@ export function ServerDeployment({ tab, ...route }) {
             </button>
           ))}
         </div>
-        {secrets ? <ServerSecrets embedded /> : <ServerProjects {...route} />}
+        {secrets ? (
+          <ServerSecrets embedded />
+        ) : tab === 'repositories' ? (
+          <ServerRepositories />
+        ) : (
+          <ServerProjects {...route} />
+        )}
       </div>
     </main>
+  )
+}
+
+function ServerRepositories() {
+  const [index, setIndex] = useState(null)
+  const [busy, wait] = useState(true)
+  const [error, fail] = useState('')
+  const [selected, select] = useState(null)
+  const [removing, setRemoving] = useState(null)
+  const [result, setResult] = useState(null)
+  async function reload() {
+    wait(true)
+    fail('')
+    try {
+      setIndex(await repositoryList())
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      wait(false)
+    }
+  }
+  useEffect(() => {
+    reload()
+  }, [])
+  return (
+    <div className="management config-panel">
+      <section className="panel p-card">
+        {error && <Alert tone="danger">{error}</Alert>}
+        {index?.warning && <Alert tone="warning">{index.warning}</Alert>}
+        {result && !selected && (
+          <Alert tone={result.warning ? 'warning' : 'success'}>
+            {tr('Project')} {result.id}{' '}
+            {tr('disconnected and eliminated by Pilot.')} {result.warning}
+          </Alert>
+        )}
+        {removing && (
+          <Confirm
+            title={
+              tr('Disconnect and delete the project') + ' ' + removing.id + '?'
+            }
+            description={[removing.repo, removing.branch, removing.environment]
+              .filter(Boolean)
+              .join(' · ')}
+            action={tr('Disconnect and delete')}
+            close={() => setRemoving(null)}
+            run={async () => {
+              const deleted = await unlinkProject(removing)
+              setResult(deleted)
+              setIndex((current) => ({
+                ...current,
+                projects: current.projects.filter((p) => p.id !== removing.id),
+              }))
+              await reload()
+            }}
+          >
+            <p>
+              {tr(
+                'Pilot will permanently delete configuration, permissions, associations to the secret and historical build and deploy of this project.',
+              )}
+            </p>
+            <p>
+              {tr(
+                'The repository, secret values and already distributed stacks will remain intact.',
+              )}
+            </p>
+          </Confirm>
+        )}
+        {selected ? (
+          <Add
+            repository={selected}
+            cancel={() => select(null)}
+            created={(id) => {
+              location.hash = projectLink({ id }, 'overview')
+            }}
+          />
+        ) : (
+          <Repositories
+            projects={index?.projects || []}
+            index={index}
+            busy={busy}
+            refresh={reload}
+            connect={select}
+            disconnect={setRemoving}
+          />
+        )}
+      </section>
+    </div>
   )
 }
 
@@ -127,6 +240,11 @@ function ServerProjects({ projectId, section }) {
   useEffect(() => {
     reload()
   }, [])
+  useEffect(() => {
+    if (busy || !rows?.some((row) => row.deployments?.some(inProgress))) return
+    const id = setTimeout(reload, 4000)
+    return () => clearTimeout(id)
+  }, [rows, busy])
   const p = rows?.find((x) => x.id === projectId)
   return (
     <div className="management config-panel">
@@ -135,7 +253,7 @@ function ServerProjects({ projectId, section }) {
           <Button
             size="sm"
             variant="ghost"
-            aria-label="Aggiorna progetti"
+            aria-label={tr('Update projects')}
             disabled={busy}
             onClick={reload}
           >
@@ -143,7 +261,7 @@ function ServerProjects({ projectId, section }) {
           </Button>
         </div>
         {error && <Alert tone="danger">{error}</Alert>}
-        {busy && !rows && <p>Caricamento…</p>}
+        {busy && !rows && <p>{tr('Loading…')}</p>}
         {rows &&
           (p && !adding ? (
             <>
@@ -166,7 +284,7 @@ function ServerProjects({ projectId, section }) {
                     variant="secondary"
                     onClick={() => add(true)}
                   >
-                    Aggiungi destinazione
+                    {tr('Import or update environment')}
                   </Button>
                 )}
               </div>
@@ -179,22 +297,24 @@ function ServerProjects({ projectId, section }) {
               created={async (id) => {
                 add(false)
                 await reload()
-                location.hash = projectLink({ id }, 'settings')
+                location.hash = projectLink({ id }, 'overview')
               }}
             />
           ) : (
             <>
               {projectId && (
-                <Alert tone="warning">Progetto non disponibile.</Alert>
+                <Alert tone="warning">{tr('Project not available.')}</Alert>
               )}
               <ProjectIndex
                 projects={rows}
-                add={() => add(true)}
+                add={() => {
+                  location.hash = '/deployment/repositories'
+                }}
                 getPlan={(p) => p}
                 badge={badge}
               />
               {!rows.length && (
-                <p>Collega il primo repository Gitea per iniziare.</p>
+                <p>{tr('Connect the first Gitea repository to start.')}</p>
               )}
             </>
           ))}
@@ -203,134 +323,207 @@ function ServerProjects({ projectId, section }) {
   )
 }
 
-function Add({ created, cancel, base }) {
-  const defaults = base
-    ? {
-        repo: base.repo,
-        repo_id: base.repo_id,
-        branch: base.branch,
-        workflow: base.policy.Workflow,
-        stack: base.stack,
-        service: base.policy.Service,
-        image: base.policy.Image,
-        variables: base.refs.join(', '),
-        port: base.policy.Port || '',
-        publish: base.policy.Publish || '',
-      }
-    : {}
-  const [hosts, setHosts] = useState([]),
-    [error, fail] = useState(''),
-    [busy, wait] = useState(false)
+function DeployMounts({ policy }) {
+  const mounts = Object.entries(policy.services || {}).flatMap(
+    ([service, spec]) =>
+      (spec.volumes || []).map((mount) => ({
+        service,
+        label:
+          typeof mount === 'string'
+            ? mount
+            : (mount.source || mount.type) +
+              ' → ' +
+              mount.target +
+              (mount.read_only ? ' · ro' : ''),
+      })),
+  )
+  if (!mounts.length) return null
+  return (
+    <details open>
+      <summary>
+        {tr('Volumes and mounts ·')} {mounts.length}
+      </summary>
+      {mounts.map(({ service, label }, i) => (
+        <div key={i} style={{ overflowWrap: 'anywhere' }}>
+          <strong>{service}</strong> · <code>{label}</code>
+        </div>
+      ))}
+      <small>
+        {tr(
+          'The relative routes start from the stack folder. The bind mounts can expose any path of the host to the container.',
+        )}
+      </small>
+    </details>
+  )
+}
+function Add({ created, cancel, base, repository }) {
+  const source = repository || base
+  const [automatic, setAutomatic] = useState(true)
+  const repo_id = source.repo_id
+  const [branches, setBranches] = useState([])
+  const [branch, setBranch] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [environment, select] = useState('')
+  const [error, fail] = useState('')
+  const [busy, wait] = useState(true)
+  const choice = preview?.choices.find((p) => p.environment === environment)
   useEffect(() => {
-    list('docker')
-      .then(setHosts)
-      .catch((e) => fail(e.message))
-  }, [])
+    let live = true
+    inspectRepository({ repo_id })
+      .then(({ branches }) => {
+        if (!live) return
+        if (!branches?.length) throw Error(tr('No branch available.'))
+        setBranches(branches)
+        const preferred = source.branch || source.policy?.Branch
+        setBranch(
+          branches.find((b) => b.name === preferred)?.name || branches[0].name,
+        )
+      })
+      .catch((e) => {
+        if (live) {
+          fail(e.message)
+          wait(false)
+        }
+      })
+    return () => {
+      live = false
+    }
+  }, [repo_id])
+  useEffect(() => {
+    if (!branch) return
+    let live = true
+    wait(true)
+    fail('')
+    setPreview(null)
+    inspectRepository({ repo_id, branch })
+      .then((data) => {
+        if (live) {
+          setPreview(data)
+          select(data.choices[0].environment)
+        }
+      })
+      .catch((e) => {
+        if (live) fail(e.message)
+      })
+      .finally(() => {
+        if (live) wait(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [repo_id, branch])
   async function submit(e) {
     e.preventDefault()
-    if (!e.currentTarget.checkValidity())
-      return fail('Completa i campi obbligatori e verifica gli indirizzi.')
+    if (!choice || busy) return
     wait(true)
+    fail('')
     try {
-      const input = projectInput(
-        Object.fromEntries(new FormData(e.currentTarget)),
-      )
-      await createProject(input)
-      await created(input.name)
+      const result = await createProject({
+        repo_id,
+        branch,
+        environment,
+        sha: preview.sha,
+        automatic,
+      })
+      await created(result.id)
     } catch (e) {
-      fail(e instanceof TypeError ? 'Verifica gli URL inseriti.' : e.message)
+      fail(e.message)
       wait(false)
     }
   }
   return (
-    <form className="mg-form" noValidate onSubmit={submit}>
-      <h2>Nuovo progetto</h2>
+    <form className="mg-form" onSubmit={submit}>
+      <h2>{tr('Import project')}</h2>
       <p>
-        Collega un repository Gitea e definisci la destinazione autorizzata.
-        Ogni destinazione ha un nome di progetto univoco, permessi, credenziali,
-        webhook e storico indipendenti. Se specifichi un ambiente, Pilot legge i
-        file da .pilot/targets/ambiente/. Potrai aggiungere le credenziali dalla
-        scheda Secrets.
+        {tr(
+          'Pilot reads the configuration from the repository and records the webhook with the token of the Gitea provider.',
+        )}{' '}
+        <a
+          className="host-link"
+          href="/api/schemas/pilot.json"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {tr('Scheme for VS Code')}
+        </a>
       </p>
       <div className="mg-fields">
-        {[
-          ['name', 'Nome progetto', 'studio'],
-          [
-            'repo',
-            'Repository Gitea',
-            'https://git.example.org/team/studio.git',
-          ],
-          ['environment', 'Ambiente di deploy', 'staging'],
-          ['repo_id', 'ID repository Gitea', '13'],
-          ['branch', 'Ramo', 'main', 'main'],
-          ['workflow', 'Workflow', 'build', 'build'],
-          ['stack', 'Stack', 'studio'],
-          ['service', 'Servizio Compose', 'studio'],
-          ['image', 'Immagine senza tag', 'registry.example.org/team/studio'],
-          [
-            'health',
-            'URL di verifica facoltativo',
-            'https://studio.example.org/api/health',
-          ],
-          ['port', 'Porta interna del servizio', '8080'],
-          ['publish', 'Porta pubblicata sull’host', '18080'],
-          [
-            'variables',
-            'Secret richiesti · solo nomi',
-            'DATABASE_URL, API_KEY',
-          ],
-        ].map(([name, label, placeholder, initial]) => (
-          <label key={name}>
-            {label}
-            <input
-              className="avel-input"
-              required={
-                name === 'environment'
-                  ? !!base
-                  : !['health', 'port', 'publish', 'variables'].includes(name)
-              }
-              name={name}
-              readOnly={!!base && ['repo', 'repo_id'].includes(name)}
-              defaultValue={defaults[name] ?? initial}
-              placeholder={placeholder}
-              autoComplete="off"
-            />
-          </label>
-        ))}
         <label>
-          Host autorizzato
-          {hosts.length ? (
-            <Picker name="host" options={hosts.map((h) => [h.name, h.name])} />
-          ) : (
-            <input
-              className="avel-input"
-              required
-              name="host"
-              placeholder="harbor"
-            />
-          )}
+          {tr('Branch')}
+          <select
+            className="avel-input"
+            value={branch}
+            disabled={busy}
+            onChange={(e) => {
+              setPreview(null)
+              setBranch(e.target.value)
+            }}
+          >
+            {branches.map((b) => (
+              <option key={b.name}>{b.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {tr('Deploy environment')}
+          <select
+            className="avel-input"
+            value={environment}
+            disabled={busy || !preview}
+            onChange={(e) => select(e.target.value)}
+          >
+            {preview?.choices.map((p) => (
+              <option key={p.environment}>{p.environment}</option>
+            ))}
+          </select>
         </label>
       </div>
-      <label className="mg-toggle">
-        <input type="checkbox" name="private_registry" />
-        Registro privato con token Bearer
-      </label>
-      <label className="mg-toggle">
-        <input type="checkbox" name="rollback" />
-        Consenti il ripristino in caso di verifica HTTP fallita
-      </label>
+      {busy && <p>{tr('Checking…')}</p>}
+      {choice && (
+        <div>
+          <strong>{choice.Name}</strong>
+          <p>
+            {choice.Host} · Stack {choice.Stack} · Workflow {choice.Workflow}
+          </p>
+          <p>
+            {tr('Services ·')} {Object.keys(choice.services).join(', ')}
+          </p>
+          <DeployMounts policy={choice} />
+          <small>
+            .pilot/{environment}/ · {short(preview.sha)}
+          </small>
+          <label>
+            <input
+              type="checkbox"
+              checked={automatic}
+              disabled={busy}
+              onChange={(e) => setAutomatic(e.target.checked)}
+            />{' '}
+            {tr('Authorize automatic deployment on')} {choice.Host}
+            {choice.Domain &&
+              ' ' +
+                tr('and the management of proxy and certificates for') +
+                ' ' +
+                choice.Domain}
+          </label>
+          <small>
+            {automatic
+              ? tr(
+                  'From the next verified build Pilot will also apply changes to services, ports and mount the stack.',
+                )
+              : tr(
+                  'The deployment will remain disabled until the authorization.',
+                )}
+          </small>
+        </div>
+      )}
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="mg-buttons">
-        <Button
-          type="button"
-          disabled={busy}
-          variant="secondary"
-          onClick={cancel}
-        >
-          Annulla
+        <Button type="button" variant="secondary" onClick={cancel}>
+          {tr('Cancel')}
         </Button>
-        <Button disabled={busy} type="submit">
-          Collega progetto
+        <Button type="submit" disabled={!choice || busy}>
+          {automatic ? tr('Import and authorise') : tr('Import project')}
         </Button>
       </div>
     </form>
@@ -338,24 +531,74 @@ function Add({ created, cancel, base }) {
 }
 
 const deployStates = {
-  queued: 'In coda',
-  running: 'In corso',
-  healthy: 'Verificato',
-  rolled_back: 'Ripristinato',
-  manual: 'Intervento richiesto',
-  blocked: 'Bloccato',
-  superseded: 'Superato',
+  queued: tr('Deploy in queue'),
+  running: tr('Deploy in progress'),
+  healthy: tr('Deploy successful'),
+  rolled_back: tr('Previous version restored'),
+  manual: tr('Deploy not confirmed'),
+  blocked: tr('Deploy blocked'),
+  superseded: tr('Superseded deployment'),
 }
+const inProgress = (d) => ['queued', 'running'].includes(d.state)
+const lastDeployment = (p) =>
+  p.deployments?.find(inProgress) || p.deployments?.[0]
+const deploymentTone = (d) =>
+  d.state === 'healthy' ? 'success' : inProgress(d) ? 'info' : 'warning'
+const sameRelease = (d, b) =>
+  !!d &&
+  !!b &&
+  d.run_id === b.run_id &&
+  d.attempt === b.attempt &&
+  d.sha === b.sha
+
+function DeploymentResult({ p, deployment: d }) {
+  if (!d) return null
+  const Icon =
+    d.state === 'healthy'
+      ? CheckCircle2
+      : inProgress(d)
+        ? RefreshCw
+        : TriangleAlert
+  return (
+    <section
+      className="deployment-result"
+      data-tone={deploymentTone(d)}
+      role="status"
+      aria-live="polite"
+    >
+      <Icon aria-hidden="true" size={24} />
+      <div>
+        <strong>{deployStates[d.state] || tr('Unknown outcome')}</strong>
+        <div>
+          {p.policy.environment && p.policy.environment + ' · '}
+          {p.host.name} / {p.stack} {tr('· Execution #')}
+          {d.run_id} · <code>{short(d.sha)}</code>
+        </div>
+        <div>
+          {d.finished_at ? tr('End') : tr('Startup')} ·{' '}
+          {date(d.finished_at || d.confirmed_at)} ·{' '}
+          {d.automatic ? tr('Automatic') : tr('Manual')}
+        </div>
+        {d.message && <div>{activityMessage(d.message, 'deploy')}</div>}
+        {d.restored && (
+          <div>
+            {tr('Restored the execution #')}
+            {d.restored}
+          </div>
+        )}
+      </div>
+      <a className="host-link" href={projectLink(p, 'history')}>
+        {tr('History [timeline]')} <ArrowRight size={16} />
+      </a>
+    </section>
+  )
+}
+
 function Detail({ p, section, reload }) {
   const history = p.deployments || []
-  const latest = history[0]
+  const latest = lastDeployment(p)
   const healthy = history.find((d) => d.state === 'healthy')
-  const active = history.some((d) => ['queued', 'running'].includes(d.state))
-  useEffect(() => {
-    if (!active) return
-    const id = setTimeout(reload, 4000)
-    return () => clearTimeout(id)
-  }, [active, p])
+  const active = history.some(inProgress)
 
   const tab = Object.hasOwn(sections, section) ? section : 'overview'
   const [selected, select] = useState(''),
@@ -367,6 +610,55 @@ function Detail({ p, section, reload }) {
     p.builds.find((x) => x.compose) ||
     p.builds[0]
   const [review, showReview] = useState(null)
+  const [checkMessage, report] = useState('')
+  async function checkBuild() {
+    wait(true)
+    fail('')
+    report('')
+    try {
+      const result = await checkProjectBuild(p.id)
+      if (result.release === 'verified') {
+        select('')
+        await reload()
+        report(
+          tr('Release audited for') +
+            ' ' +
+            short(result.sha) +
+            tr('. No deployment started.'),
+        )
+      } else if (result.issue) fail(result.issue)
+      else if (result.artifacts_http !== 200 || result.tasks_http !== 200)
+        fail(
+          tr(
+            'Gitea does not allow reading of executions or artifacts. Check the token of the provider.',
+          ),
+        )
+      else if (result.status === 'success')
+        fail(
+          tr(
+            'The job managed. No pilot-release artifact valid for this workflow on the commit',
+          ) +
+            ' ' +
+            short(result.sha) +
+            '.',
+        )
+      else
+        report(
+          result.status
+            ? tr('Status on Gitea ·') + ' ' + result.status
+            : tr('No build push found for') +
+                ' ' +
+                short(result.sha) +
+                (' ' + tr('on the branch') + ' ') +
+                p.branch +
+                '.',
+        )
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      wait(false)
+    }
+  }
   const plan = injectionPlan(p, b)
   async function prepare() {
     wait(true)
@@ -413,37 +705,40 @@ function Detail({ p, section, reload }) {
         <>
           <Button variant="secondary" disabled={!plan || busy} onClick={verify}>
             <KeyRound />
-            Verifica iniezione
+            {tr('Injection Verification')}
           </Button>
           {verified === signature && plan ? (
             <Alert tone="success">
-              Pilot ha verificato{' '}
+              {tr('Pilot has verified')}{' '}
               {p.refs.length === 1
-                ? 'una variabile'
-                : p.refs.length + ' variabili'}{' '}
-              per la release #{b.number}. Nessun container è stato modificato.
+                ? tr('a variable')
+                : p.refs.length + (' ' + tr('variables'))}{' '}
+              {tr('for the release #')}
+              {b.number}
+              {tr('. No containers were changed.')}
             </Alert>
           ) : (
             <p>
-              La verifica prepara le variabili in memoria. Saranno applicate al
-              container durante il deploy.
+              {tr(
+                'The verification prepares the variables in memory. They will be applied to the container during the deployment.',
+              )}
             </p>
           )}
           {!plan && (
             <p>
               {!b?.compose ? (
-                'Seleziona una release verificata.'
+                tr('Select a verified release.')
               ) : p.missing.length ? (
                 tab === 'secrets' ? (
-                  'Crea o collega i secret mancanti.'
+                  tr('Create or connect missing secret.')
                 ) : (
                   <a className="host-link" href={projectLink(p, 'secrets')}>
-                    Completa i riferimenti <ArrowRight />
+                    {tr('Complete references')} <ArrowRight />
                   </a>
                 )
               ) : (
                 <a className="host-link" href={projectLink(p, 'settings')}>
-                  Verifica le autorizzazioni della destinazione
+                  {tr('Check destination permissions')}
                 </a>
               )}
             </p>
@@ -464,39 +759,51 @@ function Detail({ p, section, reload }) {
       {error && <Alert tone="danger">{error}</Alert>}
       {tab === 'overview' && (
         <>
-          {latest && (
-            <p>
-              <a className="host-link" href={projectLink(p, 'history')}>
-                Deploy #{latest.run_id} · {deployStates[latest.state]}
-              </a>{' '}
-              {latest.message}
-            </p>
+          <DeploymentResult p={p} deployment={latest} />
+          {policy.imported && (
+            <div className="mg-buttons">
+              <Button variant="secondary" disabled={busy} onClick={checkBuild}>
+                <RefreshCw />
+                {tr('Check build on Gitea')}
+              </Button>
+              <small>
+                {tr('Check the latest commit')} {p.branch}{' '}
+                {tr('without starting the deployment.')}
+              </small>
+            </div>
           )}
+          {checkMessage && <p role="status">{checkMessage}</p>}
           <div className="release-grid">
             <div>
               <small>
                 <GitCommitHorizontal />
-                Gitea Actions
+                {tr('Gitea Actions')}
               </small>
               <strong>
-                {p.builds[0] ? 'Build #' + p.builds[0].number : 'In attesa'}
+                {p.builds[0]
+                  ? tr('Run #') + p.builds[0].number
+                  : tr('No registered builds')}
               </strong>
               <span>
-                {short(p.builds[0]?.sha)} · {status(p.builds[0])}
+                {p.builds.length
+                  ? short(p.builds[0]?.sha) + ' · ' + status(p.builds[0])
+                  : p.webhook_incomplete
+                    ? tr('Webhook to configure')
+                    : tr('Waiting for an event')}
               </span>
             </div>
             <div>
               <small>
                 <Server />
-                Ultima release sana
+                {tr('Last successful deployment')}
               </small>
               <strong>
-                {healthy ? 'Build #' + healthy.run_id : 'Nessuna'}
+                {healthy ? tr('Run #') + healthy.run_id : tr('None')}
               </strong>
               <span>
                 {healthy
                   ? short(healthy.sha) + ' · ' + date(healthy.finished_at)
-                  : 'In attesa di una verifica riuscita'}
+                  : tr('No successful deployment so far')}
               </span>
             </div>
             <a href={projectLink(p, 'secrets')}>
@@ -505,24 +812,39 @@ function Detail({ p, section, reload }) {
                 Secrets
               </small>
               <strong>
-                {p.refs.length - p.missing.length} di {p.refs.length}
+                {p.refs.length - p.missing.length} {tr('of')} {p.refs.length}
               </strong>
               <span>
                 {p.missing.length
-                  ? 'Completa i riferimenti'
-                  : 'Vedi associazioni'}{' '}
+                  ? tr('Complete references')
+                  : tr('See associations')}{' '}
                 <ArrowRight />
               </span>
             </a>
           </div>
           <div className="project-columns">
             <section>
-              <h3>Piano di deploy</h3>
+              <h3>{tr('Deployment plan')}</h3>
+              {latest?.state === 'healthy' && sameRelease(latest, b) && (
+                <p>
+                  {tr('You have already distributed this version on')}{' '}
+                  {p.host.name}.
+                </p>
+              )}
+              {latest?.state === 'healthy' &&
+                b?.compose &&
+                !sameRelease(latest, b) && (
+                  <p>
+                    {tr(
+                      'The selected version is different from that of the last successful deployment.',
+                    )}
+                  </p>
+                )}
               {b && (
                 <label>
-                  Release da esaminare
+                  {tr('Release to examine')}
                   <Picker
-                    aria-label="Release da esaminare"
+                    aria-label={tr('Release to examine')}
                     value={b.key}
                     onValueChange={select}
                     options={p.builds.map((x) => [
@@ -535,17 +857,24 @@ function Detail({ p, section, reload }) {
               <div className="deploy-plan">
                 {[
                   [
-                    'Workflow e commit',
+                    tr('Workflow and commit'),
                     policy.Workflow + ' · ' + short(b?.sha),
                     !!b?.compose,
                   ],
                   [
-                    'Immagine',
-                    b?.digest ? b.digest.slice(0, 19) + '…' : 'Digest assente',
+                    tr('Images'),
+                    policy.imported
+                      ? Object.keys(b?.digests || {}).length +
+                        (' ' + tr('of') + ' ') +
+                        Object.keys(policy.services).length +
+                        (' ' + tr('verified'))
+                      : b?.digest
+                        ? b.digest.slice(0, 19) + '…'
+                        : tr('Digest absent'),
                     !!b?.compose,
                   ],
                   [
-                    'Destinazione',
+                    tr('Destination'),
                     policy.Host + ' / ' + p.stack,
                     p.inventory_known && p.settings.allowed,
                   ],
@@ -553,7 +882,7 @@ function Detail({ p, section, reload }) {
                     'Secrets',
                     p.missing.length
                       ? p.missing.join(', ')
-                      : p.refs.length + ' richiesti',
+                      : p.refs.length + (' ' + tr('required')),
                     !p.missing.length,
                   ],
                 ].map(([name, value, ok]) => (
@@ -568,15 +897,20 @@ function Detail({ p, section, reload }) {
                   .map((name) => (
                     <p key={name}>
                       {name} ·{' '}
-                      {p.versions[name] ? 'v' + p.versions[name] : 'Mancante'}
+                      {p.versions[name]
+                        ? 'v' + p.versions[name]
+                        : tr('Missing')}
                     </p>
                   ))}
                 {b?.issue && <Alert tone="danger">{b.issue}</Alert>}
                 {b && !b.current_policy && (
-                  <p>I permessi sono cambiati. Serve una nuova build.</p>
+                  <p>{tr('Permissions have changed, needs a new build.')}</p>
                 )}
+                <DeployMounts policy={policy} />
                 <details>
-                  <summary>Ingressi · {policy.Domain ? 1 : 0}</summary>
+                  <summary>
+                    {tr('Inputs ·')} {policy.Domain ? 1 : 0}
+                  </summary>
                   {policy.Domain && (
                     <p>
                       {policy.Domain} → {policy.Service}:{policy.Port}
@@ -584,39 +918,48 @@ function Detail({ p, section, reload }) {
                   )}
                 </details>
                 <details>
-                  <summary>Dettagli della release</summary>
-                  <p>Commit · {b?.sha || '—'}</p>
-                  <p>Immagine · {b?.digest || '—'}</p>
+                  <summary>{tr('Release Details')}</summary>
                   <p>
-                    Immagine attuale ·{' '}
+                    {tr('Commit ·')} {b?.sha || '—'}
+                  </p>
+                  <p>
+                    {tr('Image ·')} {b?.digest || '—'}
+                  </p>
+                  <p>
+                    {tr('Current image ·')}{' '}
                     {p.observed_image ||
                       (p.inventory_known
-                        ? 'Servizio da creare'
-                        : 'Inventario non disponibile')}
+                        ? tr('Service to create')
+                        : tr('Inventory not available'))}
                   </p>
                 </details>
                 {p.blockers
                   .filter(
-                    (reason) => !reason.startsWith('Manca il secret per '),
+                    (reason) =>
+                      !/^(Missing secret for|Manca il secret per) /.test(
+                        reason,
+                      ),
                   )
                   .map((reason) => (
-                    <p key={reason}>{reason}</p>
+                    <p key={reason}>{activityMessage(reason, 'deploy')}</p>
                   ))}
                 {!p.settings.allowed && (
-                  <p>Il deploy sulla destinazione è disabilitato.</p>
+                  <p>{tr('The deployment on the destination is disabled.')}</p>
                 )}
                 {injection}
                 <Button
                   disabled={busy || active || !plan || !!p.blockers.length}
                   onClick={prepare}
                 >
-                  Verifica e distribuisci
+                  {latest?.state === 'healthy' && sameRelease(latest, b)
+                    ? tr('Redistribute this version')
+                    : tr('Check and distribute')}
                 </Button>
                 {review && (
                   <Confirm
-                    title="Conferma deploy"
-                    description={`Pilot aggiornerà lo stack ${p.stack} su ${p.host.name}. Il piano resta valido per cinque minuti.`}
-                    action="Distribuisci"
+                    title={tr('Confirm deployment')}
+                    description={`${tr('Pilot will update the stack')} ${p.stack} ${tr('on')} ${p.host.name}${tr('. The plan is valid for five minutes.')}`}
+                    action={tr('Deploy')}
                     close={() => showReview(null)}
                     run={async () => {
                       await deployProject(p.id, { id: review.id })
@@ -631,28 +974,32 @@ function Detail({ p, section, reload }) {
                       }}
                     >
                       <p>
-                        Build #{review.plan.run_id} · {review.plan.sha}
+                        {tr('Run #')}
+                        {review.plan.run_id} · {review.plan.sha}
                       </p>
                       <p>
-                        Immagine attuale ·{' '}
-                        {review.plan.before || 'Prima installazione'}
+                        {tr('Current image ·')}{' '}
+                        {review.plan.before || tr('First installation')}
                       </p>
-                      <p>Nuova immagine · {review.plan.target}</p>
+                      <p>
+                        {tr('New image ·')} {review.plan.target}
+                      </p>
                       {review.plan.irreversible && (
                         <Alert tone="warning">
-                          Questa release dichiara una migrazione irreversibile.
-                          In caso di errore dovrai intervenire manualmente.
+                          {tr(
+                            'This release declares an irreversible migration. In case of error you will have to manually intervene.',
+                          )}
                         </Alert>
                       )}
                       {Object.entries(review.plan.pins || {}).map(([k, v]) => (
                         <p key={k}>
-                          {k} · versione {v.version}
+                          {k} {tr('· version')} {v.version}
                         </p>
                       ))}
                       {policy.Domain && (
                         <p>
-                          DNS, certificato e proxy per {policy.Domain}
-                          {policy.Monitor && ' con monitoraggio'}
+                          {tr('DNS, certificate and proxy for')} {policy.Domain}
+                          {policy.Monitor && ' ' + tr('with monitoring')}
                         </p>
                       )}
                       {review.plan.resources?.map(({ change }) => (
@@ -661,7 +1008,7 @@ function Detail({ p, section, reload }) {
                             {
                               {
                                 records: 'DNS',
-                                certs: 'Certificato',
+                                certs: tr('Certificate'),
                                 routes: 'Proxy',
                               }[change.kind]
                             }
@@ -678,7 +1025,7 @@ function Detail({ p, section, reload }) {
                                     d.expected,
                                 )
                                 .join(', ')
-                            : 'già configurato'}
+                            : tr('already configured')}
                         </div>
                       ))}
                     </div>
@@ -691,25 +1038,27 @@ function Detail({ p, section, reload }) {
               <p>{p.repo}</p>
               {p.sha && (
                 <p>
-                  Ultimo push · {short(p.sha)} · {date(p.received_at)}
+                  {tr('Last push ·')} {short(p.sha)} · {date(p.received_at)}
                 </p>
               )}
               {p.issue && <Alert tone="warning">{p.issue}</Alert>}
               <a href={projectLink(p, 'files')} className="host-link">
                 <FileCode2 />
-                Apri manifest <ArrowRight />
+                {tr('Open the port')} <ArrowRight />
               </a>
-              <h3>Webhook Gitea</h3>
-              <code>
-                {location.origin}/api/projects/{p.id}/gitea
-              </code>
-              <p>
-                Il completamento dell’intero workflow autorizza la verifica
-                della release.
-              </p>
+              {policy.imported ? (
+                <Webhook p={p} reload={reload} />
+              ) : (
+                <>
+                  <h3>{tr('Gitea webhook')}</h3>
+                  <code>
+                    {location.origin}/api/projects/{p.id}/gitea
+                  </code>
+                </>
+              )}
               <a href={projectLink(p, 'settings')} className="host-link">
                 <ShieldCheck />
-                Autorizzazioni
+                {tr('Permissions')}
               </a>
             </aside>
           </div>
@@ -719,15 +1068,17 @@ function Detail({ p, section, reload }) {
         <>
           <h3>
             {p.policy.environment
-              ? '.pilot/targets/' + p.policy.environment + '/'
+              ? (p.policy.imported ? '.pilot/' : '.pilot/targets/') +
+                p.policy.environment +
+                '/'
               : '.pilot/'}{' '}
             · {short(b?.sha)}
           </h3>
           <p>
-            File ricostruiti dai permessi di Pilot.{' '}
+            {tr("Files rebuilt by Pilot's permissions.")}{' '}
             {b?.compose
-              ? 'Il Compose della release usa il digest verificato.'
-              : 'Modello per il repository. Nessuna release verificata selezionata.'}
+              ? tr('The Compose of the release uses the verified digest.')
+              : tr('Model for the repository. No verified releases selected.')}
           </p>
           <ManifestTabs
             files={{
@@ -745,33 +1096,38 @@ function Detail({ p, section, reload }) {
       )}
       {tab === 'history' && (
         <>
-          <h3>Deploy e ripristini</h3>
-          {!history.length && <p>Nessun deploy registrato.</p>}
+          <h3>{tr('Deploy and Restoration')}</h3>
+          {!history.length && <p>{tr('No recorded deployments.')}</p>}
           {history.map((d) => (
             <details key={d.id}>
               <summary>
-                #{d.run_id} · {deployStates[d.state]} ·{' '}
-                {d.automatic ? 'Automatico' : 'Manuale'} ·{' '}
+                {tr('Run #')}
+                {d.run_id} · {deployStates[d.state]} ·{' '}
+                {d.automatic ? tr('Automatic') : tr('Manual')} ·{' '}
                 {date(d.confirmed_at)}
               </summary>
               {d.events?.map((event, i) => (
                 <p key={i}>
-                  {date(event.at)} · {event.message}
+                  {date(event.at)} · {activityMessage(event.message, 'deploy')}
                 </p>
               ))}
               <p>
-                {d.message}{' '}
-                {d.restored && 'Release ripristinata #' + d.restored}
+                {activityMessage(d.message, 'deploy')}{' '}
+                {d.restored && tr('Restored release #') + d.restored}
               </p>
               <p style={{ overflowWrap: 'anywhere' }}>
-                Commit {d.sha} · tentativo {d.attempt}
+                Commit {d.sha} {tr('· attempt')} {d.attempt}
                 <br />
                 {d.digest}
               </p>
-              {d.finished_at && <p>Concluso il {date(d.finished_at)}</p>}
+              {d.finished_at && (
+                <p>
+                  {tr('Concluded the')} {date(d.finished_at)}
+                </p>
+              )}
             </details>
           ))}
-          <h3>Build Gitea</h3>
+          <h3>{tr('Gitea build')}</h3>
           {p.builds.map((x) => (
             <div className="project-ref" key={x.key}>
               <strong>
@@ -784,7 +1140,7 @@ function Detail({ p, section, reload }) {
                 onClick={() => select(x.key)}
                 href={projectLink(p)}
               >
-                Esamina <ArrowRight />
+                {tr('Review')} <ArrowRight />
               </a>
               {x.issue && <p>{x.issue}</p>}
             </div>
@@ -794,6 +1150,59 @@ function Detail({ p, section, reload }) {
       {tab === 'settings' && (
         <Settings p={p} save={save} busy={busy} key={p.settings.revision} />
       )}
+    </div>
+  )
+}
+
+function Webhook({ p, reload }) {
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState('')
+  const hook = p.webhook || {}
+  async function sync() {
+    wait(true)
+    fail('')
+    try {
+      await registerProjectHook(p.id)
+      await reload()
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <div className="project-hook">
+      <h3>{tr('Gitea webhook')}</h3>
+      <Badge tone={hook.registered ? 'success' : 'warning'}>
+        {hook.registered ? tr('Registered') : tr('To register')}
+      </Badge>
+      {hook.url && (
+        <p>
+          <code>{hook.url}</code>
+        </p>
+      )}
+      {hook.local && (
+        <Alert tone="warning">
+          {tr(
+            'Pilot’s public URL points to this computer. A remote Gitea server cannot reach it.',
+          )}
+        </Alert>
+      )}
+      {(error || hook.issue) && (
+        <Alert tone="warning">{error || hook.issue}</Alert>
+      )}
+      <p>
+        {hook.received_at
+          ? tr('Last signed event ·') + ' ' + date(hook.received_at)
+          : tr('No signed event received.')}
+      </p>
+      <Button variant="secondary" size="sm" disabled={busy} onClick={sync}>
+        {busy
+          ? tr('Registering…')
+          : hook.registered
+            ? tr('Sync webhook')
+            : tr('Register webhook')}
+      </Button>
     </div>
   )
 }
@@ -827,16 +1236,18 @@ function ProjectSecrets({ p, reload, save, busy, children }) {
           show({ action: item ? 'rotate' : 'create', item, fixedRef: ref })
         }
       >
-        {item ? 'Ruota' : 'Crea secret'}
+        {item ? tr('Rotate') : tr('Create secret')}
       </Button>
     )
   }
   return (
     <>
       <h3>
-        Riferimenti in{' '}
+        {tr('References in')}{' '}
         {p.policy.environment
-          ? '.pilot/targets/' + p.policy.environment + '/'
+          ? (p.policy.imported ? '.pilot/' : '.pilot/targets/') +
+            p.policy.environment +
+            '/'
           : '.pilot/'}
         pilot.yml
       </h3>
@@ -846,14 +1257,14 @@ function ProjectSecrets({ p, reload, save, busy, children }) {
           ref = p.policy.Secrets[name],
           linked = pin.ref !== ref
         const options = [
-          ['', 'Secret del progetto'],
+          ['', tr('Project secret')],
           ...Object.values(p.choices).map((x) => [
             x.id,
             x.ref + ' · v' + x.version,
           ]),
         ]
         if (linked && !p.choices[pin.id])
-          options.push([pin.id, 'Associazione non disponibile'])
+          options.push([pin.id, tr('Association not available')])
         return (
           <div key={name} className="project-ref">
             <strong>{name}</strong>
@@ -862,7 +1273,7 @@ function ProjectSecrets({ p, reload, save, busy, children }) {
               <Picker
                 disabled={busy}
                 className="secret-binding"
-                aria-label={'Associazione ' + name}
+                aria-label={tr('Association') + ' ' + name}
                 value={linked ? pin.id : ''}
                 onValueChange={(secret_id) =>
                   save({ variable: name, secret_id })
@@ -871,26 +1282,34 @@ function ProjectSecrets({ p, reload, save, busy, children }) {
               />
             )}
             <Badge tone={pin.version ? 'success' : 'warning'}>
-              {pin.version ? 'v' + pin.version : 'Mancante'}
+              {pin.version ? 'v' + pin.version : tr('Missing')}
             </Badge>
             {!linked ? (
               action(ref)
             ) : (
               <a href="#/deployment/secrets" className="host-link">
-                Apri Secrets <ArrowRight />
+                {tr('Open Secrets')} <ArrowRight />
               </a>
             )}
           </div>
         )
       })}
-      {!p.refs.length && <p>Il manifest non richiede secret.</p>}
+      {!p.refs.length && <p>{tr('The poster does not require secret.')}</p>}
       {children}
-      {!(lab && p.id === 'studio') && (
+      {p.policy.imported && (
+        <p>
+          {tr(
+            'The connector uses the token of the provider Gitea. Pilot manages the signature of the webhook.',
+          )}
+        </p>
+      )}
+      {!p.policy.imported && !(lab && p.id === 'studio') && (
         <>
-          <h3>Credenziali del connettore</h3>
+          <h3>{tr('Connector credentials')}</h3>
           <p>
-            La chiave del webhook richiede almeno 32 byte. Il token Gitea deve
-            avere accesso in lettura al repository e ad Actions.
+            {tr(
+              'The webhook key requires at least 32 bytes. Gitea token must have read access to the repository and Actions.',
+            )}
           </p>
           {['hook', 'reader', 'registry'].map((kind) => {
             const ref = 'secret://git-' + p.id + '/' + kind
@@ -929,10 +1348,11 @@ function Settings({ p, save, busy }) {
         await save(s)
       }}
     >
-      <h3>Autorizzazioni Pilot</h3>
+      <h3>{tr('Pilot permissions')}</h3>
       <p>
-        Queste scelte sono salvate fuori dal repository. Il manifest non può
-        estenderle.
+        {tr(
+          'These choices are saved out of the repository. The poster cannot extend them.',
+        )}
       </p>
       <div className="project-ref">
         <ShieldCheck />
@@ -940,21 +1360,26 @@ function Settings({ p, save, busy }) {
           {policy.Host} / {policy.Stack}
         </strong>
         <span>
-          Compose · {policy.Service} · {policy.Domain || 'Nessun ingresso'}
+          {tr('Compose ·')}{' '}
+          {policy.imported
+            ? Object.keys(policy.services).join(', ')
+            : policy.Service}{' '}
+          · {policy.Domain || tr('No ingress')}
         </span>
       </div>
+      <DeployMounts policy={policy} />
       {[
-        ['allowed', 'Consenti il deploy su questa destinazione', false],
+        ['allowed', tr('Allow deployment to this destination'), false],
         [
           'resources',
           policy.Domain
-            ? 'Consenti certificati e proxy per ' + policy.Domain
-            : 'Nessuna risorsa proxy autorizzata',
+            ? tr('Enable certificates and proxies for') + ' ' + policy.Domain
+            : tr('No licensed proxy resource'),
           !policy.Domain,
         ],
         [
           'automatic',
-          'Deploy automatico dopo una build verificata',
+          tr('Automatic Deploy After A Verified Build'),
           !s.allowed || (!!policy.Domain && !s.resources),
         ],
       ].map(([key, title, disabled]) => (
@@ -978,19 +1403,20 @@ function Settings({ p, save, busy }) {
         </label>
       ))}
       <p>
-        Il deploy automatico si applica alle prossime build verificate. Se
-        arrivano più release mentre l’host è occupato, Pilot distribuisce la più
-        recente.
+        {tr(
+          'The automatic deployment applies to the next verified builds. If more releases arrive while the host is busy, Pilot distributes the most recent.',
+        )}
       </p>
+
       <p>
-        Immagine · <code>{policy.Image}</code>
+        {tr('Restoration on error ·')}{' '}
+        {policy.Rollback ? tr('active') : tr('disabled')}
       </p>
-      <p>Ripristino su errore · {policy.Rollback ? 'attivo' : 'disattivato'}</p>
       <Button
         type="submit"
         disabled={busy || JSON.stringify(s) === JSON.stringify(p.settings)}
       >
-        Salva autorizzazioni
+        {tr('Save permissions')}
       </Button>
     </form>
   )

@@ -1,3 +1,4 @@
+import { tr } from './i18n.js'
 import { refName } from './projects.js'
 
 export function projectInput(values) {
@@ -16,19 +17,17 @@ export function projectInput(values) {
     parts.some((x) => !x)
   )
     throw Error(
-      'Usa un URL HTTPS con proprietario e repository, senza credenziali.',
+      tr('Use an HTTPS URL with owner and repository, without credentials.'),
     )
   const names = values.variables.split(/[\s,]+/).filter(Boolean)
   if (
     names.some((n) => !/^[A-Z_][A-Z0-9_]{0,127}$/.test(n)) ||
     new Set(names).size !== names.length
   )
-    throw Error(
-      'Indica nomi di variabile distinti in maiuscolo, ad esempio API_KEY.',
-    )
+    throw Error(tr('Use unique uppercase variable names, such as API_KEY.'))
   const id = Number(values.repo_id)
   if (!Number.isSafeInteger(id) || id < 1)
-    throw Error('Inserisci l’ID numerico del repository Gitea.')
+    throw Error(tr('Enter the numeric ID of the Gitea repository.'))
   const input = {
     name: values.name,
     origin: repo.origin,
@@ -50,21 +49,19 @@ export function projectInput(values) {
   }
   if (values.environment) {
     if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(values.environment))
-      throw Error(
-        'Ambiente non valido. Usa lettere minuscole, numeri, trattini o underscore.',
-      )
+      throw Error(tr('It uses tiny letters, numbers, dashes or underscores.'))
     input.environment = values.environment
   }
   if (values.publish) {
     const ports = [values.port, values.publish].map(Number)
     if (ports.some((n) => !Number.isInteger(n) || n < 1 || n > 65535))
-      throw Error('Indica porte comprese tra 1 e 65535.')
+      throw Error(tr('Indicates ports between 1 and 65535.'))
     input.port = ports[0]
     input.publish = ports[1]
   }
   if (!values.health && ((values.port && !values.publish) || values.rollback))
     throw Error(
-      'Specifica l’URL di verifica per configurare il proxy o il ripristino.',
+      tr('Specifies the verification URL to configure the proxy or restore.'),
     )
   if (values.health) {
     const health = new URL(values.health)
@@ -76,7 +73,9 @@ export function projectInput(values) {
       values.health.includes('/.')
     )
       throw Error(
-        'Usa un percorso HTTPS sul dominio del progetto, senza credenziali, query o frammenti.',
+        tr(
+          'Use an HTTPS path on the project domain, without credentials, queries or fragments.',
+        ),
       )
     if (health.pathname !== '/api/health') input.health_path = health.pathname
     Object.assign(input, {
@@ -87,7 +86,8 @@ export function projectInput(values) {
       monitor: true,
       rollback: !!values.rollback,
     })
-    if (!input.port) throw Error('Indica la porta interna del servizio.')
+    if (!input.port)
+      throw Error(tr('Indicates the internal port of the service.'))
   }
   return input
 }

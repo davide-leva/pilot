@@ -1,6 +1,3 @@
-.management:has(.project-index, .project-detail) {
-  max-width: 1120px;
-}
 .project-row,
 .project-name,
 .project-state,
@@ -273,4 +270,87 @@
 }
 .project-detail .project-files pre {
   min-width: 0;
+}
+
+.repository-bar, .repository-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 0;
+}
+.repository-bar h2 { margin: 0 auto 0 0; }
+.repository-bar .avel-input { width: min(100%, 300px); }
+.repository-row {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.repository-row small { display: block; margin-top: 6px; }
+.repository-row svg { vertical-align: middle; }
+.repository-row .actions { flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .management .p-tabs:has(> button:nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.pipeline-fields {
+  min-width: 0;
+  padding: 0;
+  margin: 16px 0;
+  border: none;
+}
+.pipeline-code {
+  max-height: 340px;
+  overflow: auto;
+  padding: 14px;
+  background: var(--paper);
+  font-size: 12px;
+}
+
+.deployment-result {
+  --result-color: var(--blue);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--result-color) 36%, var(--line));
+  background: color-mix(in srgb, var(--result-color) 7%, var(--avel-surface-subtle));
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.deployment-result[data-tone='success'] {
+  --result-color: var(--green);
+}
+.deployment-result[data-tone='warning'] {
+  --result-color: var(--avel-danger, #ba4537);
+}
+.deployment-result > svg,
+.deployment-result strong {
+  color: var(--result-color);
+}
+.deployment-result strong {
+  display: block;
+  font-size: 18px;
+  line-height: 24px;
+  margin-bottom: 4px;
+}
+@media (max-width: 700px) {
+  .deployment-result {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px;
+  }
+  .deployment-result a {
+    grid-column: 2;
+  }
+}
+.project-hook {
+  overflow-wrap: anywhere;
+  margin-bottom: 16px;
 }
