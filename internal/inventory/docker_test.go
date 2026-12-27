@@ -102,3 +102,47 @@ func TestDockerCommandGuard(t *testing.T) {
 		t.Fatal("expected exactly one restart")
 	}
 }
+
+func TestVolumeAction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "docker.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const row = `{"Name":"demo","Driver":"local","Scope":"local","CreatedAt":"today","UsageData":{"Size":128,"RefCount":0}}`
+	var deletes atomic.Int64
+	s := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.RequestURI() {
+		case "GET /system/df?type=volume", "GET /volumes":
+			fmt.Fprint(w, `{"Volumes":[`+row+`]}`)
+		case "GET /volumes/demo":
+			fmt.Fprint(w, row)
+		case "DELETE /volumes/demo":
+			deletes.Add(1)
+			w.WriteHeader(409)
+		case "POST /volumes/create":
+			w.WriteHeader(201)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+			w.WriteHeader(404)
+		}
+	})}
+	go s.Serve(l)
+	defer s.Close()
+	call := func(action, name, created string) *pb.VolumeResult {
+		return VolumeAction(context.Background(), path, &pb.VolumeCommand{Id: "id", Action: action, Name: name, Created: created, Expires: time.Now().Unix() + 30})
+	}
+	list := call("list", "", "")
+	if len(list.Volumes) != 1 || !list.Volumes[0].Removable || list.Volumes[0].Size != 128 {
+		t.Fatal(list)
+	}
+	if call("delete", "demo", "old").Error != "changed" || call("delete", "../demo", "today").Error == "" || deletes.Load() != 0 {
+		t.Fatal("unsafe delete")
+	}
+	if call("delete", "demo", "today").Error != "in_use" || deletes.Load() != 1 {
+		t.Fatal("missing Docker conflict")
+	}
+	if call("create", "demo", "").Error != "exists" || call("create", "new", "").Error != "" {
+		t.Fatal("create")
+	}
+}

@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	ErrDependency = errors.New("dipendenze di rete non verificabili o ancora attive: controlla Rete → Reti condivise")
+	ErrDependency = errors.New("dipendenze di rete non verificabili o ancora attive: controlla Docker → Dipendenze di rete")
 	ErrHealth     = errors.New("il proprietario della rete deve essere attivo con healthcheck Docker healthy prima di avviare o riavviare gli utilizzatori")
 	ErrTarget     = errors.New("destinazione Docker assente, cambiata o senza container nello stato richiesto")
 )

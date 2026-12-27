@@ -116,6 +116,7 @@ type Origin struct {
 }
 
 type Plan struct {
+	Docker  *dockerPlan           `json:"docker,omitempty"`
 	ID      string                `json:"id"`
 	Version string                `json:"version"`
 	State   string                `json:"state"`
@@ -152,11 +153,12 @@ func (e *Engine) Propose(ctx context.Context, user, host int64, action string, t
 			return p, err
 		}
 	}
-	if action == inventory.UpdateAction {
+	if action != CheckHost {
 		var preview struct{ Docker dockerPlan }
 		if err = json.Unmarshal(base, &preview); err != nil {
 			return p, err
 		}
+		p.Docker = &preview.Docker
 		p.Update = preview.Docker.Update
 	}
 	p.ID = rand.Text()
@@ -213,7 +215,7 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 			}
 		}
 		p.State = "cancelled"
-		_, err = tx.ExecContext(ctx, "UPDATE operations SET state='cancelled',message='Annullata dall’utente' WHERE id=$1", id)
+		_, err = tx.ExecContext(ctx, "UPDATE operations SET state='cancelled',message='Cancelled by user' WHERE id=$1", id)
 		if err != nil {
 			return p, err
 		}
@@ -244,7 +246,7 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 		if expired {
 			p.State = "expired"
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE operations SET state=$2,message='Prepara un nuovo piano' WHERE id=$1", id, p.State)
+		_, err = tx.ExecContext(ctx, "UPDATE operations SET state=$2,message='Prepare a new plan' WHERE id=$1", id, p.State)
 		if err != nil {
 			return p, err
 		}
@@ -269,7 +271,7 @@ func (e *Engine) Decide(ctx context.Context, user int64, id, version string, can
 	}
 	p.Job = sql.NullInt64{Int64: result.Job.ID, Valid: true}
 	p.State = "queued"
-	_, err = tx.ExecContext(ctx, `UPDATE operations SET confirmed_at=now(),job_id=$2,state='queued',progress=10,message='Piano confermato e accodato' WHERE id=$1`, id, p.Job.Int64)
+	_, err = tx.ExecContext(ctx, `UPDATE operations SET confirmed_at=now(),job_id=$2,state='queued',progress=10,message='Plan confirmed and queued' WHERE id=$1`, id, p.Job.Int64)
 	if err != nil {
 		return p, err
 	}

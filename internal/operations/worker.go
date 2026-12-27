@@ -49,7 +49,7 @@ func (w *worker) run(ctx context.Context, job *river.Job[Args], timeout time.Dur
 			if job.Attempt >= job.MaxAttempts {
 				state = "failed"
 			}
-			_, err = w.engine.db.ExecContext(ctx, `UPDATE operations SET state=$2,message='Tempo scaduto in attesa di un nuovo campione' WHERE id=$1 AND state='running'`, id, state)
+			_, err = w.engine.db.ExecContext(ctx, `UPDATE operations SET state=$2,message='Timed out waiting for a new sample' WHERE id=$1 AND state='running'`, id, state)
 			if err != nil {
 				return err
 			}
@@ -84,13 +84,13 @@ func (e *Engine) verify(ctx context.Context, id string, jobID int64, attempt int
 		return false, err
 	}
 	if err != nil || action != CheckHost {
-		_, err = tx.ExecContext(ctx, "UPDATE operations SET state='failed',message='Autorizzazione revocata' WHERE id=$1", id)
+		_, err = tx.ExecContext(ctx, "UPDATE operations SET state='failed',message='Authorization revoked' WHERE id=$1", id)
 		if err != nil {
 			return false, err
 		}
 		return true, tx.Commit()
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE operations SET state='running',attempt=$2,progress=40,message='In attesa di un nuovo campione dell’agent'
+	_, err = tx.ExecContext(ctx, `UPDATE operations SET state='running',attempt=$2,progress=40,message='Waiting for a new sample from the agent'
  WHERE id=$1 AND (state!='running' OR attempt!=$2)`, id, attempt)
 	if err != nil {
 		return false, err
@@ -105,11 +105,11 @@ func (e *Engine) verify(ctx context.Context, id string, jobID int64, attempt int
 		return false, err
 	}
 	if string(current) != string(base) {
-		_, err = tx.ExecContext(ctx, "UPDATE operations SET state='obsolete',message='Inventario cambiato durante la verifica' WHERE id=$1", id)
+		_, err = tx.ExecContext(ctx, "UPDATE operations SET state='obsolete',message='Inventory changed during verification' WHERE id=$1", id)
 	} else if !received.After(confirmed) {
 		return false, tx.Commit()
 	} else {
-		_, err = tx.ExecContext(ctx, `UPDATE operations SET state='verified',verified_at=$2,progress=90,message='Nuovo campione verificato' WHERE id=$1`, id, received)
+		_, err = tx.ExecContext(ctx, `UPDATE operations SET state='verified',verified_at=$2,progress=90,message='New sample verified' WHERE id=$1`, id, received)
 	}
 	if err != nil {
 		return false, err
@@ -117,16 +117,16 @@ func (e *Engine) verify(ctx context.Context, id string, jobID int64, attempt int
 	return true, tx.Commit()
 }
 func (e *Engine) finish(ctx context.Context, id string) error {
-	_, err := e.db.ExecContext(ctx, `UPDATE operations SET state='completed',progress=100,message='Inventario confermato dall’agent' WHERE id=$1 AND state='verified' AND verified_at IS NOT NULL`, id)
+	_, err := e.db.ExecContext(ctx, `UPDATE operations SET state='completed',progress=100,message='Inventory confirmed by the agent' WHERE id=$1 AND state='verified' AND verified_at IS NOT NULL`, id)
 	return err
 }
 func (e *Engine) reconcile(ctx context.Context) {
 	for _, query := range []string{
 		`DELETE FROM deployments WHERE state='planned' AND created_at<now()-interval '5 minutes'`,
-		`UPDATE deployments d SET state='manual',finished_at=now(),message='Job interrotto. Verifica lo stato dello stack.' FROM river_job j WHERE j.id=d.job_id AND j.state IN ('discarded','cancelled','completed') AND d.state IN ('running','queued')`,
-		`UPDATE operations SET state='expired',message='Piano scaduto' WHERE state='planned' AND expires_at<=now()`,
-		`UPDATE operations SET state='completed',progress=100,message='Verifica recuperata' WHERE state='verified' AND verified_at IS NOT NULL`,
-		`UPDATE operations o SET state='failed',message='Tentativi esauriti o job interrotto' FROM river_job j WHERE j.id=o.job_id AND j.state IN ('discarded','cancelled','completed') AND o.state IN ('running','queued','retrying')`,
+		`UPDATE deployments d SET state='manual',finished_at=now(),message='Job interrupted. Check the stack status.' FROM river_job j WHERE j.id=d.job_id AND j.state IN ('discarded','cancelled','completed') AND d.state IN ('running','queued')`,
+		`UPDATE operations SET state='expired',message='Plan expired' WHERE state='planned' AND expires_at<=now()`,
+		`UPDATE operations SET state='completed',progress=100,message='Verification recovered' WHERE state='verified' AND verified_at IS NOT NULL`,
+		`UPDATE operations o SET state='failed',message='Retries exhausted or job interrupted' FROM river_job j WHERE j.id=o.job_id AND j.state IN ('discarded','cancelled','completed') AND o.state IN ('running','queued','retrying')`,
 	} {
 		if _, err := e.db.ExecContext(ctx, query); err != nil && ctx.Err() == nil {
 			log.Printf("Riconciliazione operazioni: %v", err)

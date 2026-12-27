@@ -135,7 +135,7 @@ func (e *Engine) queueRecovery(ctx context.Context, rule string) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO operations(id,owner_id,host_id,action,version,baseline,proposed_by,grant_id,confirmed_at,state,job_id,progress,message)
- VALUES($1,$2,$3,'docker.restart',$4,$5,'autonomous',$6,now(),'queued',$7,10,'Riavvio preautorizzato per errori HTTP consecutivi')`, id, actor, host, version, base, rule, job.Job.ID)
+ VALUES($1,$2,$3,'docker.restart',$4,$5,'autonomous',$6,now(),'queued',$7,10,'Restart preauthorized for consecutive HTTP errors')`, id, actor, host, version, base, rule, job.Job.ID)
 	if err != nil {
 		return err
 	}

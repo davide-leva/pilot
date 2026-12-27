@@ -25,22 +25,23 @@ type dockerPlan struct {
 	Steps  []inventory.Step      `json:"steps"`
 }
 
-func containers(ctx context.Context, tx *sql.Tx, host int64) ([]inventory.Container, error) {
+func containers(ctx context.Context, tx *sql.Tx, host int64) ([]inventory.Container, time.Time, error) {
 	var data []byte
-	err := tx.QueryRowContext(ctx, `SELECT d.containers FROM docker_environments d JOIN agents a ON a.host_id=d.host_id
+	var collected time.Time
+	err := tx.QueryRowContext(ctx, `SELECT d.containers,d.collected_at FROM docker_environments d JOIN agents a ON a.host_id=d.host_id
  WHERE d.host_id=$1 AND d.local_id='local' AND d.available AND d.collected_at>now()-interval '30 seconds'
- AND 'docker.control.v1'=ANY(a.capabilities)`, host).Scan(&data)
+ AND 'docker.control.v1'=ANY(a.capabilities)`, host).Scan(&data, &collected)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrDocker
+		return nil, collected, ErrDocker
 	}
 	if err != nil {
-		return nil, err
+		return nil, collected, err
 	}
 	var rows []inventory.Container
-	if json.Unmarshal(data, &rows) != nil {
-		return nil, ErrDocker
+	if json.Unmarshal(data, &rows) != nil || rows == nil {
+		return nil, collected, ErrDocker
 	}
-	return rows, nil
+	return rows, collected, nil
 }
 
 var ErrDocker = errors.New("Docker non disponibile, inventario obsoleto o agent da aggiornare")
@@ -62,7 +63,7 @@ func dockerBaseline(ctx context.Context, tx *sql.Tx, host int64, action string, 
 	if !target.serviceValid(ctx, tx, host, action) {
 		return nil, ErrDocker
 	}
-	rows, err := containers(ctx, tx, host)
+	rows, _, err := containers(ctx, tx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -98,12 +99,12 @@ func dockerBaseline(ctx context.Context, tx *sql.Tx, host int64, action string, 
 // A lost receipt must never cause a restart to be replayed.
 func (e *Engine) runDocker(ctx context.Context, id string, job int64) error {
 	var state string
-	err := e.db.QueryRowContext(ctx, `UPDATE operations SET state='running',attempt=1,progress=15,message='In attesa dell’agent'
+	err := e.db.QueryRowContext(ctx, `UPDATE operations SET state='running',attempt=1,progress=15,message='Waiting for the agent'
  WHERE id=$1 AND job_id=$2 AND state='queued' RETURNING state`, id, job).Scan(&state)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	_, err = e.db.ExecContext(ctx, `UPDATE operations SET state='failed',results=CASE WHEN dispatched_at IS NOT NULL THEN results||'["unknown"]'::jsonb ELSE results END,message='Tempo scaduto. Verifica lo stato dei container prima di riprovare.'
+	_, err = e.db.ExecContext(ctx, `UPDATE operations SET state='failed',results=CASE WHEN dispatched_at IS NOT NULL THEN results||'["unknown"]'::jsonb ELSE results END,message='Timed out. Check container status before retrying.'
  WHERE id=$1 AND job_id=$2 AND state='running' AND (dispatched_at<now()-CASE WHEN action='docker.update' THEN interval '6 minutes' ELSE interval '45 seconds' END
  OR (dispatched_at IS NULL AND confirmed_at<now()-interval '45 seconds'))`, id, job)
 	if err != nil {
@@ -129,9 +130,9 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 	var user int64
 	var data []byte
 	var pos int
-	var sent sql.NullTime
-	err = tx.QueryRowContext(ctx, `SELECT id,action,owner_id,baseline->'docker',jsonb_array_length(results),dispatched_at,proposed_by
- FROM operations WHERE host_id=$1 AND baseline->>'agent'=$2 AND state='running' AND baseline ? 'docker' FOR UPDATE`, host, agent).Scan(&id, &action, &user, &data, &pos, &sent, &origin)
+	var sent, stopSample sql.NullTime
+	err = tx.QueryRowContext(ctx, `SELECT id,action,owner_id,baseline->'docker',jsonb_array_length(results),dispatched_at,proposed_by,stop_receipt_sample
+ FROM operations WHERE host_id=$1 AND baseline->>'agent'=$2 AND state='running' AND baseline ? 'docker' FOR UPDATE`, host, agent).Scan(&id, &action, &user, &data, &pos, &sent, &origin, &stopSample)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -151,35 +152,40 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 		return nil, tx.Commit()
 	}
 	if err = allowed(ctx, tx, user); errors.Is(err, ErrForbidden) {
-		return fail("Autorizzazione revocata")
+		return fail("Authorization revoked")
 	} else if err != nil {
 		return nil, err
 	}
-	rows, err := containers(ctx, tx, host)
+	rows, collected, err := containers(ctx, tx, host)
 	if errors.Is(err, ErrDocker) {
-		return fail("Inventario Docker non disponibile")
+		return fail("Docker inventory unavailable")
 	} else if err != nil {
 		return nil, err
 	}
 	if !sent.Valid && origin == "autonomous" && (!recoveryValid(ctx, tx, id, host, plan.Container) || len(plan.Steps) != 1) {
-		return fail("Regola sospesa, guasto rientrato o destinazione cambiata")
+		return fail("Rule suspended, issue resolved or target changed")
 	}
 	if !sent.Valid && !plan.Target.serviceValid(ctx, tx, host, action) {
-		return fail("Servizio in manutenzione o destinazione cambiata")
+		return fail("Service under maintenance or target changed")
 	}
 	if !sent.Valid && action == inventory.UpdateAction {
 		current, err := inventory.PlanUpdate(rows, step.ID)
 		if err != nil || !reflect.DeepEqual(current, plan.Update) {
-			return fail("Immagine o dipendenze cambiate")
+			return fail("Image or dependencies changed")
 		}
 	} else if !sent.Valid {
 		reviewed, err := inventory.Steps(rows, action, plan.Container, plan.Stack)
 		if err != nil || !slices.Equal(reviewed, plan.Steps) {
-			return fail("Piano cambiato prima dell’esecuzione")
+			return fail("Plan changed before execution")
 		}
 	}
 	if sent.Valid {
-		if result == nil || result.Operation != id || result.Id != step.ID {
+		confirmedStop := action == "docker.stop" && stopSample.Valid
+		if confirmedStop {
+			if !collected.After(stopSample.Time) {
+				return nil, nil
+			}
+		} else if result == nil || result.Operation != id || result.Id != step.ID {
 			return nil, nil
 		}
 		verified := inventory.Verified(action, step, rows)
@@ -188,24 +194,50 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 			if !result.Success {
 				switch result.FailureStage {
 				case "pull":
-					return fail("Download o digest non verificato")
+					return fail("Download or digest unverified")
 				case "network":
-					return fail("Rete o VPN non verificata. Controlla i dipendenti prima di riavviarli.")
+					return fail("Network or VPN unverified. Check dependent containers before restarting them.")
 				case "recreate":
-					return fail("Ricreazione incompleta. Controlla i container e le copie arrestate.")
+					return fail("Recreation incomplete. Check containers and stopped copies.")
 				default:
-					return fail("Controllo preliminare non superato. Verifica configurazione e immagine.")
+					return fail("Preflight check failed. Check configuration and image.")
 				}
 			}
 		}
-		if !result.Success || !verified {
-			return fail("Esito non verificato. Controlla il container.")
+		if !confirmedStop && !result.Success {
+			return fail("The agent did not confirm the command. Check the container.")
+		}
+		outcome, message := "completed", "State verified"
+		if action == "docker.stop" {
+			// Docker can acknowledge stop before --rm has finished. The first
+			// list may still contain the ID even if inspect already returned 404.
+			index := slices.IndexFunc(rows, func(c inventory.Container) bool { return c.ID == step.ID })
+			switch {
+			case index < 0:
+				outcome, message = "removed", "Stop and removal verified"
+			case !confirmedStop:
+				_, err = tx.ExecContext(ctx, `UPDATE operations SET stop_receipt_sample=$2,message=$3 WHERE id=$1`,
+					id, collected, step.Name+" · Stop confirmed by the agent. Checking inventory.")
+				if err != nil {
+					return nil, err
+				}
+				return nil, tx.Commit()
+			case verified:
+				message = "Stop verified"
+			case rows[index].State == "removing" || rows[index].Detail == nil:
+				// Keep the original dispatch deadline while removal is in progress.
+				return nil, nil
+			default:
+				return fail("Stop unverified. Check the container status.")
+			}
+		} else if !verified {
+			return fail("Result unverified. Check the container.")
 		}
 		pos++
 		done := pos == len(plan.Steps)
-		_, err = tx.ExecContext(ctx, `UPDATE operations SET results=results||'["completed"]'::jsonb,dispatched_at=NULL,
+		_, err = tx.ExecContext(ctx, `UPDATE operations SET results=results||jsonb_build_array($5::text),dispatched_at=NULL,stop_receipt_sample=NULL,
   progress=$2,message=$3,state=CASE WHEN $4 THEN 'completed' ELSE 'running' END,
-  verified_at=CASE WHEN $4 THEN now() END WHERE id=$1`, id, 15+85*pos/len(plan.Steps), step.Name+" · Stato verificato", done)
+  verified_at=CASE WHEN $4 THEN now() END WHERE id=$1`, id, 15+85*pos/len(plan.Steps), step.Name+" · "+message, done, outcome)
 		if err != nil {
 			return nil, err
 		}
@@ -216,11 +248,27 @@ func Exchange(ctx context.Context, db *sql.DB, host int64, agent string, result 
 	}
 	current, err := inventory.Steps(rows, action, step.ID, "")
 	if err != nil || current[0] != step {
-		return fail("Stato o dipendenze cambiati")
+		return fail("State or dependencies changed")
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE operations SET dispatched_at=now(),message=$2 WHERE id=$1`, id, step.Name+" · Invio all’agent")
+	_, err = tx.ExecContext(ctx, `UPDATE operations SET dispatched_at=now(),message=$2 WHERE id=$1`, id, step.Name+" · Sending to the agent")
 	if err != nil {
 		return nil, err
+	}
+	if action == "docker.restart" || action == inventory.UpdateAction || action == "docker.stop" {
+		ids := []string{step.ID}
+		if plan.Update != nil {
+			for _, dep := range plan.Update.Dependents {
+				ids = append(ids, dep.ID)
+			}
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO maintenance_jobs(service_id,job,reason,deadline)
+            SELECT t.id,$1,$2,now()+interval '8 minutes' FROM service_targets t
+            JOIN docker_environments d ON d.id=t.docker_env_id
+            WHERE t.host_id=$3 AND d.local_id='local' AND t.resolved_id=ANY($4::text[])
+            ON CONFLICT(service_id,job) DO UPDATE SET deadline=excluded.deadline`, id, action, host, ids)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
