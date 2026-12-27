@@ -22,26 +22,22 @@ import (
 	instance "pilot/internal/settings"
 )
 
-const setupStateSQL = `SELECT json_build_object('step',step,'revision',revision,'deferred',deferred,'settings',settings,
+const setupStateSQL = `SELECT json_build_object('step',step,'mfa',EXISTS(SELECT FROM users WHERE username='admin' AND factor IS NOT NULL),'revision',revision,'deferred',deferred,'settings',settings,'router',router,
  'hosts',coalesce((SELECT json_agg(h ORDER BY h.label,h.id) FROM (
- SELECT i.id,i.label,i.expires_at,i.expires_at<=now() expired,a.id agent_id,a.host_id,host(a.peer_ip) ip,a.version,a.capabilities,a.last_seen,
+ SELECT i.id,i.label,i.expires_at,i.expires_at<=now() expired,a.id agent_id,a.host_id,host(a.peer_ip) ip,a.version,a.capabilities,a.last_seen,` + agents.UpdateFields + `,
  coalesce(a.last_seen>now()-interval '30 seconds',false) online,hosts.hostname,d.available docker
  FROM setup_invites i FULL JOIN agents a ON i.agent_id=a.id LEFT JOIN hosts ON hosts.id=a.host_id
  LEFT JOIN docker_environments d ON d.host_id=a.host_id AND d.local_id='local') h),'[]')) FROM pilot_setup`
 
 func (a api) setupRoutes(r chi.Router, hub *agents.Hub, v *secrets.Vault) {
-	admin := func(fn http.HandlerFunc) http.HandlerFunc {
-		return a.authorized(func(w http.ResponseWriter, r *http.Request) {
-			var ok bool
-			if a.db.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT FROM users WHERE username='admin' AND id=$1)", r.Context().Value(userKey{})).Scan(&ok) != nil || !ok {
-				fail(w, 403, "Accesso riservato all’amministratore")
-				return
-			}
-			fn(w, r)
-		})
-	}
+	admin := a.admin
 	r.Get("/setup", admin(a.setupState))
+	r.Post("/setup/mfa", admin(a.manageFactor(v)))
 	r.Post("/setup/provider-check", admin(a.connectProvider(v)))
+	r.Post("/network/router/change", admin(a.changeRouter(v, runRouterChange)))
+	r.Get("/network/router", admin(a.routerStatus(v)))
+	r.Post("/network/router", admin(a.routerStatus(v)))
+	r.Post("/setup/router", admin(a.routerSetup(v, probeRouter)))
 	r.Post("/setup", admin(a.advanceSetup))
 	r.Post("/setup/options", admin(a.options(v)))
 	r.Post("/setup/test", admin(func(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +79,13 @@ func (a api) setupState(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	w.Write(data)
+	var result map[string]json.RawMessage
+	if json.Unmarshal(data, &result) != nil {
+		unavailable(w)
+		return
+	}
+	result["ai_limits"], _ = json.Marshal(aiLimits())
+	json.NewEncoder(w).Encode(result)
 }
 func (a api) advanceSetup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -139,6 +141,8 @@ func secureEndpoint(raw string) bool {
 }
 
 type setupOptions struct {
+	Limits                                map[string]string
+	Enabled                               bool
 	Revision                              int64
 	Section, Name, URL, Timezone, Address string
 	Channel, Destination, Provider, Model string
@@ -148,11 +152,28 @@ type setupOptions struct {
 func (in setupOptions) changes() (map[string]string, error) {
 	invalid := errors.New("Controlla i valori inseriti. Usa HTTPS per i servizi esterni.")
 	switch in.Section {
+	case "assistant-limits":
+		return aiLimitChanges(in.Limits)
 	case "instance":
 		if _, err := time.LoadLocation(in.Timezone); err != nil || in.Timezone == "" || in.Timezone == "Local" || strings.TrimSpace(in.Name) == "" || len(in.Name) > 100 || !catalog.ValidEndpoint(in.URL) {
 			return nil, invalid
 		}
 		return map[string]string{"name": in.Name, "url": in.URL, "timezone": in.Timezone}, nil
+	case "proxy":
+		ip, err := catalog.ProxyIP(in.Address)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"PILOT_PROXY_IP": ip}, nil
+	case "agent-updates":
+		if in.Enabled {
+			return nil, errors.New("Gli aggiornamenti degli agent richiedono la conferma sul singolo host.")
+		}
+		repo := strings.TrimSuffix(strings.TrimSpace(in.URL), "/")
+		if !agents.ValidUpstream(repo) {
+			return nil, errors.New("Usa https://github.com/owner/repository")
+		}
+		return map[string]string{"agent_upstream": repo}, nil
 	case "agent":
 		if !validAddress(in.Address) {
 			return nil, errors.New("Usa un indirizzo nella forma host:porta")
@@ -170,7 +191,7 @@ func (in setupOptions) changes() (map[string]string, error) {
 		}
 		return map[string]string{key: in.Destination}, nil
 	case "assistant":
-		changes := map[string]string{"PILOT_AI_MODE": "observer", "PILOT_AI_ENABLED": "1", "PILOT_AI_PROVIDER": in.Provider, "PILOT_AI_MODEL": in.Model}
+		changes := map[string]string{"PILOT_AI_ENABLED": "1", "PILOT_AI_PROVIDER": in.Provider, "PILOT_AI_MODEL": in.Model}
 		switch in.Provider {
 		case "off":
 			changes["PILOT_AI_ENABLED"] = "0"
@@ -233,6 +254,11 @@ func (a api) options(v *secrets.Vault) http.HandlerFunc {
 			unavailable(w)
 			return
 		}
+		if in.Section == "assistant" {
+			// Older setup forms saved a read-only override on every provider change.
+			delete(values, "PILOT_AI_MODE")
+		}
+		syncHooks := in.Section == "gitea" || in.Section == "instance" && values["url"] != changes["url"]
 		for key, val := range changes {
 			values[key] = val
 		}
@@ -252,9 +278,9 @@ func (a api) options(v *secrets.Vault) http.HandlerFunc {
 		case in.Section == "channel":
 			ref = "secret://monitor/" + strings.ToLower(in.Channel)
 		case in.Section == "assistant" && in.Provider == "openai":
-			ref = "secret://assistant/openai"
+			ref = secrets.OpenAIRef
 		case in.Section == "gitea":
-			ref = "secret://git-pilot_setup/reader"
+			ref = secrets.GiteaRef
 		}
 		user := ctx.Value(userKey{}).(int64)
 		if ref != "" {
@@ -272,11 +298,14 @@ func (a api) options(v *secrets.Vault) http.HandlerFunc {
 			unavailable(w)
 			return
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, "Impostazioni · "+in.Section); err != nil || tx.Commit() != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, "Settings · "+in.Section); err != nil || tx.Commit() != nil {
 			unavailable(w)
 			return
 		}
 		instance.Publish(values)
+		if syncHooks {
+			go a.syncImportedHooks(v)
+		}
 		a.setupState(w, r)
 	}
 }
