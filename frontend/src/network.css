@@ -461,3 +461,152 @@
 .subnet-toolbar > .line {
   flex-wrap: wrap;
 }
+.network-node .router-icon,
+.neighbor .router-icon {
+  width: 48px;
+  height: 32px;
+}
+.host-heading.router-heading .router-icon {
+  float: right;
+  width: 76px;
+  height: 36px;
+}
+.host-heading.router-heading {
+  padding-right: 22px;
+}
+.topology-tools,
+.topology-neighbor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.topology-tools {
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.topology-tools .actions {
+  margin-left: auto;
+  width: auto;
+}
+.topology-help {
+  margin: 10px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.topology-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 550;
+  min-width: 0;
+}
+.topology-form select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  width: 100%;
+  min-width: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+.topology-neighbor .neighbor {
+  flex: 1;
+  min-width: 0;
+}
+.topology-neighbor small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.topology-neighbor .neighbor span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.map-editing .avel-graph-node-handle {
+  cursor: grab;
+}
+.map-editing.has-ports .avel-graph-port {
+  display: block;
+  z-index: 2;
+}
+.map-editing.has-ports .avel-graph-port::after {
+  border-color: var(--blue);
+  inset: 5px;
+}
+.active-link.manual-link {
+  stroke: var(--purple);
+  stroke-width: 2;
+  stroke-dasharray: 6 3;
+}
+.active-link.manual-link.selected {
+  stroke: var(--blue);
+  stroke-width: 3;
+}
+.device.ap,
+.device.firewall {
+  color: var(--green);
+  background: var(--avel-success-subtle);
+}
+.network-node small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--blue);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.network-node .guest-id {
+  font: 600 12px/1.25 var(--avel-font-mono);
+}
+.device.vm,
+.device.lxc {
+  color: var(--purple);
+  background: color-mix(in srgb, currentColor 10%, var(--paper));
+}
+.device.pve {
+  color: #e57919;
+  background: color-mix(in srgb, currentColor 10%, var(--paper));
+}
+.topology-pve {
+  display: grid;
+  gap: 7px;
+}
+.topology-pve label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.topology-pve select {
+  font: inherit;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 8px;
+  min-width: 0;
+  width: 100%;
+}
+.active-link.hosting-link:not(.selected) {
+  stroke: #e57919;
+  stroke-width: 1.5;
+}
+.network-node .pve-ambiguous {
+  color: #b76a12;
+}
+.active-link.pve-wire:not(.selected) {
+  stroke: #17adac;
+  stroke-width: 2;
+}
+.device.pvenet {
+  color: #139b98;
+  background: color-mix(in srgb, #17adac 14%, transparent);
+}
+.subnet-list .pve-network-tab svg {
+  color: var(--green);
+}
+.subnet-list .pve-network-tab[aria-pressed='true'] {
+  border-color: var(--green);
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 8%, var(--paper));
+}

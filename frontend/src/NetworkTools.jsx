@@ -1,3 +1,4 @@
+import { tr, locale } from './i18n.js'
 import { Picker } from './Picker'
 import React, { useState, useEffect } from 'react'
 import { Badge, Alert } from '@avel/ui'
@@ -93,7 +94,7 @@ function Traffic({ ports, updated }) {
     }
   }, [id, name, ports[0]?.node, updated])
   if (!target)
-    return <p>Nessuna interfaccia rilevata dagli agent per questa rete.</p>
+    return <p>{tr('No interface detected by agents for this network.')}</p>
   const end = points.at(-1)?.time || Date.now()
   const latest = points
     .at(-1)
@@ -105,7 +106,7 @@ function Traffic({ ports, updated }) {
   const visible = points.filter((p) => p.time >= start)
   function rate(v) {
     return Number.isFinite(v)
-      ? v.toLocaleString('it', { maximumFractionDigits: 2 }) + ' Mb/s'
+      ? v.toLocaleString(locale, { maximumFractionDigits: 2 }) + ' Mb/s'
       : '—'
   }
   const peak = (k) =>
@@ -119,7 +120,7 @@ function Traffic({ ports, updated }) {
             <Cable />
           </span>
           <div>
-            <h2>Traffico di rete</h2>
+            <h2>{tr('Network traffic')}</h2>
             <small>
               {target.ip} · {target.port.name}
             </small>
@@ -127,7 +128,7 @@ function Traffic({ ports, updated }) {
         </div>
         <Picker
           className="p-select"
-          aria-label="Interfaccia"
+          aria-label={tr('Interface')}
           value={options.indexOf(target)}
           onValueChange={(v) => pick(+v)}
           options={options.map(({ node, ip, port }, i) => [
@@ -141,20 +142,25 @@ function Traffic({ ports, updated }) {
         {[
           [
             ArrowDownLeft,
-            'Ingresso',
+            tr('Ingress'),
             rate(current?.down),
-            'Picco ' + peak('down'),
+            tr('Peak') + ' ' + peak('down'),
           ],
-          [ArrowUpRight, 'Uscita', rate(current?.up), 'Picco ' + peak('up')],
+          [
+            ArrowUpRight,
+            tr('Exit'),
+            rate(current?.up),
+            tr('Peak') + ' ' + peak('up'),
+          ],
           [
             Timer,
-            'Latenza',
+            tr('Latency'),
             latest?.latency_ms != null ? latest.latency_ms + ' ms' : '—',
-            'Ultima lettura',
+            tr('Last reading'),
           ],
           [
             Unplug,
-            'Pacchetti scartati',
+            tr('Discarded packages'),
             Number.isFinite(latest?.drop_in) &&
             Number.isFinite(latest?.drop_out)
               ? latest.drop_in + latest.drop_out
@@ -177,15 +183,15 @@ function Traffic({ ports, updated }) {
       </div>
       <div className="traffic-top">
         <div className="traffic-key">
-          <span>Ingresso</span>
-          <span>Uscita</span>
+          <span>{tr('Ingress')}</span>
+          <span>{tr('Exit')}</span>
           <small>
-            {current && new Date(current.time).toLocaleTimeString('it')}
+            {current && new Date(current.time).toLocaleTimeString(locale)}
           </small>
         </div>
         <Tabs
           value={minutes}
-          items={{ 15: '15 min', 60: '1 ora', all: 'Tutto' }}
+          items={{ 15: '15 min', 60: tr('1 hour'), all: tr('All') }}
           select={(v) => {
             range(v)
             setHover(null)
@@ -193,7 +199,7 @@ function Traffic({ ports, updated }) {
         />
       </div>
       <MetricChart
-        title="Traffico dell’interfaccia"
+        title={tr('Interface Traffic')}
         icon={ArrowDownUp}
         metric="down"
         points={visible}
@@ -207,13 +213,15 @@ function Traffic({ ports, updated }) {
   )
 }
 export function NetworkTools({ tab, view, nodes, data }) {
-  if (!view) return <p>Seleziona o crea una rete per continuare.</p>
+  if (!view) return <p>{tr('Select or create a network to continue.')}</p>
   const ports = nodes.flatMap((node) => portsOf(node, view, data))
   if (tab === 'traffic')
     return <Traffic ports={ports} updated={data.interfaces} />
   return (
     <section className="panel p-card">
-      <h2>Interfacce e indirizzi · {ports.length}</h2>
+      <h2>
+        {tr('Interfaces and addresses ·')} {ports.length}
+      </h2>
       {ports.map(({ node, ip, port }) => (
         <div className="p-row" key={node.id + ip}>
           <a className="host-link" href={'#/network/host/' + node.id}>
@@ -221,23 +229,23 @@ export function NetworkTools({ tab, view, nodes, data }) {
           </a>
           <code>{ip}</code>
           <span>
-            {port?.name || 'Manuale o inventario'}{' '}
+            {port?.name || tr('Manual or inventory')}{' '}
             {port?.technology
               ? '· ' + port.technology
               : port?.physical
-                ? '· Fisica'
+                ? tr('· Physical')
                 : port?.physical === false
-                  ? '· Virtuale'
+                  ? tr('· Virtual')
                   : ''}
           </span>
           <span>{port?.hardware_addr || '—'}</span>
           <span>MTU {port?.mtu || '—'}</span>
           <Badge tone={port?.link_up ? 'success' : 'neutral'}>
             {port?.link_up == null
-              ? 'N/D'
+              ? tr('N/A')
               : port.link_up
-                ? 'Attiva'
-                : 'Inattiva'}
+                ? tr('Active [feminine]')
+                : tr('Inactive')}
           </Badge>
         </div>
       ))}

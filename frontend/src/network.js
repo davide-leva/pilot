@@ -1,3 +1,4 @@
+import { isFritz, routerName } from './router.js'
 import { address } from './dockerData.js'
 
 function identity(value) {
@@ -78,7 +79,7 @@ export function topology(nodes, hosts = [], services = []) {
     let position = positioned[i]
     if (!position) {
       do {
-        position = { x: (slot % 3) * 258, y: Math.floor(slot / 3) * 130 }
+        position = { x: (slot % 3) * 260, y: Math.floor(slot / 3) * 140 }
         slot++
       } while (!free(position))
       occupied.push(position)
@@ -86,4 +87,67 @@ export function topology(nodes, hosts = [], services = []) {
     return { id: item.id, label: item.name, width: 186, position, data: item }
   })
   return { nodes: graphNodes, edges }
+}
+
+// Add the gateway to the map only. It has no agent, Docker environment or
+// interface samples and must not become an editable inventory host.
+export function withRouter(graph, status, views, active) {
+  const { router, snapshot, error } = status || {}
+  if (!router || graph.nodes.some((n) => n.data.kind === 'router')) return graph
+  const { ipv4, network, mobile } = snapshot?.data || {}
+  const address = [ipv4?.lan, network?.lan, identity(router.url)].find(
+    (ip) => ip && ip !== '0.0.0.0',
+  )
+  const stale =
+    !!error ||
+    !Number.isFinite(Date.parse(snapshot?.checked_at)) ||
+    Date.now() - Date.parse(snapshot.checked_at) > 240000
+  const clients = new Set(
+    (network?.devices || []).map((d) => d.ip).filter(Boolean),
+  )
+  const local = views.filter(
+    (v) =>
+      !v.tunnel &&
+      v.port?.link_up !== false &&
+      (!v.port || ['physical', 'bond', 'vlan'].includes(v.port.category)),
+  )
+  const matches = new Set()
+  for (const view of local) {
+    if (active && active !== view) continue
+    for (const [id, ips] of view.members) {
+      if (ips.some((ip) => clients.has(ip))) matches.add(id)
+    }
+  }
+  if (
+    active &&
+    (!local.includes(active) ||
+      (!matches.size && active.manual?.gateway !== address))
+  )
+    return graph
+  const gateway = {
+    id: 'pilot-router',
+    kind: 'router',
+    name: isFritz(router) ? routerName(router) : 'Archer NX200',
+    address,
+    envs: [],
+    services: [],
+    neighbors: new Set(),
+    gateway: {
+      model: router.model,
+      stale,
+      checked: snapshot?.checked_at,
+      mobile,
+      count: network?.devices?.length,
+    },
+  }
+  // LAN membership determines visibility, not physical connectivity.
+  const left = Math.min(0, ...graph.nodes.map((n) => n.position.x))
+  const node = {
+    id: gateway.id,
+    label: gateway.name,
+    width: 186,
+    position: { x: left - 260, y: 0 },
+    data: gateway,
+  }
+  return { nodes: [node, ...graph.nodes], edges: graph.edges }
 }
