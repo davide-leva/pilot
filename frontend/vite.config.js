@@ -1,43 +1,46 @@
-import { assistantServer } from './assistant-server.js'
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
-const target = process.env.PILOT_API
-export default defineConfig(({ command }) => {
-  const demo = process.env.PILOT_DEMO === '1' || (command === 'serve' && !target)
-  const model = demo && command === 'serve' && process.env.PILOT_OLLAMA_MODEL
-  return {
-    // Keep the downloadable demo self-contained.
-    build:
-      process.env.PILOT_DEMO === '1'
-        ? {}
-        : {
-            rollupOptions: {
-              output: { manualChunks: { select: ['@radix-ui/react-select'] } },
-            },
-          },
-    plugins: model ? [assistantServer(model)] : [],
-    define: {
-      __DEMO__: JSON.stringify(demo),
-      __ASSISTANT__: JSON.stringify(
-        demo
-          ? model
-            ? 'local'
-            : 'demo'
-          : process.env.PILOT_AI_ENABLED === '1'
-            ? 'server'
-            : 'off',
-      ),
-    },
-    server: {
-      proxy: {
-        '/api/console/': {
-          target: target || 'http://127.0.0.1:8090',
-          ws: true,
-        },
-        '/api': {
-          target: target || 'http://127.0.0.1:8090',
-          changeOrigin: true,
-        },
+
+const target = process.env.PILOT_API || 'http://127.0.0.1:8090'
+function releaseTag() {
+  const valid = /^v\d+\.\d+\.\d+$/
+  if (
+    process.env.GITHUB_REF_TYPE === 'tag' &&
+    valid.test(process.env.GITHUB_REF_NAME)
+  )
+    return process.env.GITHUB_REF_NAME
+  try {
+    const tags = execFileSync(
+      'git',
+      ['tag', '--points-at', 'HEAD', '--sort=-version:refname'],
+      {
+        cwd: import.meta.dirname,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
       },
-    },
+    )
+    return tags.split('\n').find((tag) => valid.test(tag)) ?? null
+  } catch {
+    // Source archives can be built without Git metadata.
+    return null
   }
-})
+}
+
+export default defineConfig(({ command, mode }) => ({
+  define: {
+    __PILOT_VERSION__: JSON.stringify(
+      command === 'build' && mode !== 'development' ? releaseTag() : null,
+    ),
+  },
+  build: {
+    rollupOptions: {
+      output: { manualChunks: { select: ['@radix-ui/react-select'] } },
+    },
+  },
+  server: {
+    proxy: {
+      '/api/console/': { target, ws: true },
+      '/api': { target, changeOrigin: true },
+    },
+  },
+}))
