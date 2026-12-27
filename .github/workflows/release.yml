@@ -1,0 +1,94 @@
+name: Pilot release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pilot-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: meta
+        name: Validate release version
+        run: |
+          version=0.0.0
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            version=${GITHUB_REF_NAME#v}
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pilot:$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Compile and test
+        run: |
+          (cd frontend && npm ci)
+          make test
+      - name: Package pilot-agent for Ubuntu and Debian
+        run: bash deploy/debian/build.sh "$VERSION" release
+      - name: Build and export Docker image
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: |
+          docker build --tag "$IMAGE" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" deploy
+          docker run --rm --entrypoint sh "$IMAGE" -ec 'test -x /pilot-server && test -w /state'
+          docker save "$IMAGE" | gzip -1 > "release/pilot_${VERSION}_amd64.tar.gz"
+          cd release
+          sha256sum pilot-agent_*.deb *.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pilot-linux-amd64
+          path: release/
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ${{ needs.build.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pilot-linux-amd64
+          path: release
+      - name: Publish image and GitHub Release
+        working-directory: release
+        run: |
+          sha256sum -c SHA256SUMS
+          docker load -i "pilot_${IMAGE##*:}_amd64.tar.gz"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker tag "$IMAGE" "${IMAGE%:*}:latest"
+          docker push "${IMAGE%:*}:latest"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "Pilot $GITHUB_REF_NAME" \
+            pilot-agent_*.deb *.tar.gz SHA256SUMS
