@@ -9,6 +9,53 @@ import (
 	"time"
 )
 
+// A scheduled probe may be copied into several five-second samples.
+// Count it once by its start time, and never mix the domain and backend.
+const serviceHistorySQL = `SELECT s.id::text resource,s.name,last_sample observed_at,
+ coalesce(last_sample<now()-interval '30 seconds',true) stale,stats.*,
+ (SELECT json_agg(ev) FROM (SELECT occurred_at,kind,severity,channel,delivery FROM monitor_events WHERE resource='service/'||s.id::text AND occurred_at>now()-interval '1 hour' ORDER BY occurred_at DESC LIMIT 5) ev) events
+ FROM services s CROSS JOIN LATERAL (
+ WITH recent AS (
+ SELECT sampled_at,status,response_ms,http_target,health#>'{checks,public}' pub,health#>'{checks,origin}' backend
+ FROM monitor_samples WHERE service_id=s.id AND sampled_at>now()-interval '1 hour'
+ AND (health_revision=s.health_revision OR (health_revision IS NULL AND http_target=md5(s.upstream)))
+ ), probes AS (
+ SELECT DISTINCT ON (kind,measured) kind,measured,probe->>'code' code,(probe->>'ms')::bigint ms
+ FROM recent CROSS JOIN LATERAL (VALUES ('public',pub),('origin',backend)) checks(kind,probe)
+ CROSS JOIN LATERAL (SELECT (probe->>'at')::timestamptz measured) t
+ WHERE measured>now()-interval '1 hour' AND probe->>'code' IN ('up','degraded','down','error')
+ ORDER BY kind,measured,sampled_at
+ ), direct AS (
+ SELECT measured,code,ms FROM probes WHERE kind='public'
+ UNION ALL SELECT sampled_at,status,response_ms FROM recent
+ WHERE http_target=md5(s.upstream) AND NOT EXISTS(SELECT FROM recent WHERE pub IS NOT NULL)
+ )
+ SELECT (SELECT max(sampled_at) FROM recent) last_sample,(SELECT count(*) FROM recent) samples,
+ CASE WHEN EXISTS(SELECT FROM recent WHERE pub IS NOT NULL) THEN 'public' ELSE 'upstream' END http_scope,
+ count(*) http_samples,count(*) FILTER(WHERE code IN ('down','error')) failed_http,
+ percentile_disc(0.95) WITHIN GROUP (ORDER BY ms) p95_ms,
+ max(measured) FILTER(WHERE code IN ('down','error')) last_failed_http,
+ (SELECT count(*) FROM probes WHERE kind='origin') origin_checks,
+ (SELECT count(*) FROM probes WHERE kind='origin' AND code IN ('down','error')) origin_errors
+ FROM direct) stats`
+
+func (l chatLanguage) serviceSummary(item object) string {
+	detail := l.stateLabel(item["status"])
+	if reason, _ := item["reason"].(string); reason != "" {
+		detail += " · " + l.diagnostic(reason)
+	}
+	checks, _ := item["checks"].(object)
+	if public, ok := checks["public"].(object); ok {
+		if result, _ := public["detail"].(string); result != "" {
+			detail += l.text(". Public domain · ") + l.diagnostic(result)
+			if public["ms"] != nil {
+				detail += fmt.Sprintf(" in %v ms", public["ms"])
+			}
+		}
+	}
+	return detail
+}
+
 // Resolve only the catalog's exact local target. A model cannot supply an
 // alternative host, image or stack. Operations rechecks the Docker baseline.
 func (o observer) serviceTarget(ctx context.Context, p principal, key string) (string, string, string, bool) {
@@ -17,8 +64,8 @@ func (o observer) serviceTarget(ctx context.Context, p principal, key string) (s
 	}
 	var host, id, state string
 	var maintenance bool
-	err := o.db.QueryRowContext(ctx, `SELECT t.host_id::text,t.resolved_id,t.container_state,coalesce(s.maintenance_until>now(),false)
- FROM service_targets t JOIN services s USING(id) JOIN docker_environments d ON d.id=t.docker_env_id
+	err := o.db.QueryRowContext(ctx, `SELECT t.host_id::text,t.resolved_id,t.container_state,s.active
+ FROM service_targets t JOIN service_maintenance s USING(id) JOIN docker_environments d ON d.id=t.docker_env_id
  WHERE t.id::text=$1 AND d.local_id='local'`, key).Scan(&host, &id, &state, &maintenance)
 	if err != nil || !p.allow.permits("docker:read", host) {
 		return "", "", "", false
@@ -29,7 +76,7 @@ func (o observer) serviceTarget(ctx context.Context, p principal, key string) (s
 func (o observer) servicePlan(ctx context.Context, p principal, key string, r observation) (observation, error) {
 	host, id, _, ok := o.serviceTarget(ctx, p, key)
 	if !ok {
-		r.Items = []object{{"resource": key, "state": "blocked", "reason": "Serve un container locale fermo, con inventario recente, fuori manutenzione e autorizzato."}}
+		r.Items = []object{{"resource": key, "state": "blocked", "reason": p.lang.text("This requires an authorized, stopped local container with a recent inventory and no active maintenance.")}}
 		return r, nil
 	}
 	return o.stackPlan(ctx, p, host, key, object{"resource": host, "action": "docker.start", "container": id, "stack": ""}, r)
@@ -38,19 +85,19 @@ func (o observer) servicePlan(ctx context.Context, p principal, key string, r ob
 func (o observer) serviceQuestion(ctx context.Context, p principal, parts []string) (chatReply, error) {
 	r := chatReply{Model: "guided", Sources: []source{}}
 	if len(parts) != 2 || p.client != "chat" {
-		r.Answer = "Indica l’ID del servizio, per esempio `/diagnosi 1`."
+		r.Answer = p.lang.text("Specify the service ID, for example `/diagnose 1`.")
 		return r, nil
 	}
 	key := parts[1]
 	n, e := strconv.ParseInt(key, 10, 64)
 	if e != nil || n < 1 || strconv.FormatInt(n, 10) != key {
-		r.Answer = "Usa l’identificativo numerico del servizio."
+		r.Answer = p.lang.text("Use the numeric service ID.")
 		return r, nil
 	}
 	args, _ := json.Marshal(object{"resource": key})
-	if parts[0] == "/ripristina" {
+	if parts[0] == "/recover" {
 		if !p.allow.permits("docker:plan", "") {
-			r.Answer = "Passa a Copilot per preparare un intervento."
+			r.Answer = p.lang.text("Switch to Copilot to prepare an operation.")
 			return r, nil
 		}
 		obs, e := o.read(ctx, p, "service_recovery_plan", args)
@@ -62,7 +109,8 @@ func (o observer) serviceQuestion(ctx context.Context, p principal, parts []stri
 			return r, nil
 		}
 		r.cite(obs)
-		r.Answer = "Ho preparato l’avvio del container associato al servizio #" + key + ". Controlla l’impatto con **Esamina piano**. Nessun comando è stato inviato."
+		r.Answer = p.lang.text("Review the target and confirm here in the chat.")
+		o.finishProposal(ctx, p, &r)
 		return r, nil
 	}
 	current, e := o.read(ctx, p, "service_diagnose", args)
@@ -71,7 +119,7 @@ func (o observer) serviceQuestion(ctx context.Context, p principal, parts []stri
 	}
 	r.cite(current)
 	if len(current.Items) == 0 {
-		r.Answer = "Il servizio non è disponibile."
+		r.Answer = p.lang.text("The service is unavailable.")
 		return r, nil
 	}
 	data := current.Items[0]
@@ -80,17 +128,26 @@ func (o observer) serviceQuestion(ctx context.Context, p principal, parts []stri
 		return r, e
 	}
 	r.cite(history)
-	lines := []string{"**Servizio #" + key + "**"}
-	if data["http_probe"] == true && data["stale"] == false {
-		lines = append(lines, "Ultimo controllo HTTP · "+stateLabel(data["status"]))
+	lines := []string{p.lang.text("**Service #") + key + "**"}
+	if data["checks"] != nil || data["reason"] != nil {
+		lines = append(lines, p.lang.serviceSummary(data))
+	} else if data["http_probe"] == true && data["stale"] == false {
+		lines = append(lines, p.lang.text("Latest HTTP check · ")+p.lang.stateLabel(data["status"]))
 	} else {
-		lines = append(lines, "Nessuna misura HTTP recente confermata per la destinazione corrente.")
+		lines = append(lines, p.lang.text("No recent HTTP measurements have been confirmed for this target."))
 	}
 	if len(history.Items) > 0 {
 		h := history.Items[0]
-		line := fmt.Sprintf("Ultima ora · %v controlli HTTP, %v errori", h["http_samples"], h["failed_http"])
+		target := p.lang.text("direct target")
+		if h["http_scope"] == "public" {
+			target = p.lang.text("public domain")
+		}
+		line := fmt.Sprintf(p.lang.text("Last hour · %s · %v HTTP checks, %v errors"), target, h["http_samples"], h["failed_http"])
 		if h["p95_ms"] != nil {
-			line += fmt.Sprintf(", latenza p95 %v ms", h["p95_ms"])
+			line += fmt.Sprintf(p.lang.text(", p95 latency %v ms"), h["p95_ms"])
+		}
+		if n, _ := h["origin_checks"].(float64); n > 0 {
+			line += fmt.Sprintf(p.lang.text(". Backend · %v checks, %v errors"), n, h["origin_errors"])
 		}
 		lines = append(lines, line+".")
 	}
@@ -102,31 +159,31 @@ func (o observer) serviceQuestion(ctx context.Context, p principal, parts []stri
 			}
 			switch {
 			case f["enabled"] == false:
-				lines = append(lines, "La regola proxy è disattivata. Verifica la configurazione in Risorse.")
+				lines = append(lines, p.lang.text("The proxy rule is disabled. Check its configuration under Resources."))
 			case f["aligned"] == false:
 				label := "DNS"
 				if k == "proxy_status" {
 					label = "proxy"
 				}
-				lines = append(lines, "La configurazione "+label+" differisce da quella prevista. Controlla la riconciliazione.")
+				lines = append(lines, p.lang.text("The configuration for ")+label+p.lang.text(" differs from the expected settings. Check Reconciliation."))
 			case k == "certificate_status":
 				expiry, e := time.Parse(time.RFC3339, fmt.Sprint(f["expires_at"]))
 				if e == nil && time.Until(expiry) < 7*24*time.Hour {
-					lines = append(lines, "Controlla il rinnovo del certificato con scadenza "+expiry.Format("02/01/2006")+".")
+					lines = append(lines, p.lang.text("Check renewal of the certificate expiring on ")+expiry.Format("02/01/2006")+".")
 				}
 			}
 		}
 	}
 	host, _, state, canStart := o.serviceTarget(ctx, p, key)
 	if state != "" {
-		lines = append(lines, "Container sull’host #"+host+" · "+state+".")
+		lines = append(lines, p.lang.text("Container on host #")+host+" · "+state+".")
 	}
 	if canStart {
 		r.Sources[0].Recovery = key
-		lines = append(lines, "Il container è fermo. Posso preparare un piano di avvio per questa destinazione.")
+		lines = append(lines, p.lang.text("The container is stopped. I can prepare a startup plan for this target."))
 	}
 	if state == "running" && (data["status"] == "down" || data["status"] == "error") {
-		lines = append(lines, "Il container è in esecuzione. Verifica i log applicativi e la porta esposta prima di riavviarlo.")
+		lines = append(lines, p.lang.text("The container is running. Check the application logs and exposed port before restarting it."))
 	}
 	r.Answer = strings.Join(lines, "\n\n")
 	return r, nil

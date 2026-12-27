@@ -1,0 +1,58 @@
+package server
+
+// The chat inventory is separate from MCP grants. Only selected columns leave
+// Pilot. Never return whole provider documents, Compose files or secret values.
+const hostFields = `SELECT h.id::text resource,h.hostname,s.collected_at observed_at,NOT (` + fresh + ` AND ` + online + `) stale,`
+const dockerFields = `SELECT h.id::text resource,h.hostname,d.collected_at observed_at,NOT coalesce(d.available AND d.collected_at>now()-interval '30 seconds' AND ` + online + `,false) stale,
+ c->>'id' container_id,c->'names'->>0 container,c->'labels'->>'com.docker.compose.project' stack,c->'labels'->>'com.docker.compose.service' service,`
+const dockerFrom = ` FROM hosts h JOIN agents a ON a.host_id=h.id JOIN docker_environments d ON d.host_id=h.id CROSS JOIN LATERAL jsonb_array_elements(d.containers)c `
+
+func catalogInventory(kind, key, fields string) string {
+	// kind, key and fields are fixed by the declarations below.
+	provider := "npm"
+	if kind == "records" {
+		provider = "cloudflare"
+	}
+	return `SELECT item->>'` + key + `' resource,item->>'key' provider_key,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale,
+ b.resource IS NOT NULL managed,b.service_id,` + fields + ` FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'` + kind + `') item
+ LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind='` + kind + `' AND b.resource=item->>'key' WHERE p.kind='` + provider + `'`
+}
+
+var chatInventory = []readTool{
+	{"project_config", "projects:read", "Progetti importati, repository, branch, workflow, ambiente, host e stack per nome.", "#/deployment/projects", `SELECT name resource,config->>'Repo' repository,config->>'repo_id' repo_id,config->>'Branch' branch,config->>'Workflow' workflow,config->>'environment' environment,config->>'Host' host,config->>'Stack' stack,config->>'Domain' domain,now() observed_at FROM project_configs`},
+	{"project_services", "projects:read", "Servizi, immagini e porte delle monorepo importate per nome progetto. Nessuna variabile ambiente.", "#/deployment/projects", `SELECT name resource,svc.key service,svc.value->>'Image' image,svc.value->'ports' ports,now() observed_at FROM project_configs CROSS JOIN jsonb_each(nullif(config->'services','null')) svc`},
+	{"agent_status", "hosts:read", "Versione, ultimo contatto, capacità e stato aggiornamento per ID host.", "#/network", `SELECT h.id::text resource,h.hostname,a.version,a.capabilities,a.last_seen observed_at,` + online + ` online,a.update_status,a.update_until FROM hosts h JOIN agents a ON a.host_id=h.id`},
+	{"host_system", "hosts:read", "Sistema operativo, kernel, architettura, uptime e CPU per ID host.", "#/network", hostFields + `s.metrics->'identity' identity,s.metrics->'cpu' cpu` + latest},
+	{"host_capacity", "hosts:read", "Memoria e filesystem monitorati per ID host. Dimensioni in byte.", "#/network", hostFields + `s.metrics->'memory' memory,s.metrics#>'{disk,filesystems}' filesystems` + latest},
+	{"host_history", "hosts:read", "Medie e picchi CPU, RAM e disco in intervalli di 5 minuti nelle ultime 2 ore per ID host.", "#/network", `SELECT host_id::text resource,max(collected_at) observed_at,count(*) samples,
+ round(avg((metrics#>>'{cpu,usage_percent}')::numeric),2) cpu_avg,max((metrics#>>'{cpu,usage_percent}')::numeric) cpu_peak,
+ round(avg((metrics#>>'{memory,used_percent}')::numeric),2) ram_avg,max((metrics#>>'{memory,used_percent}')::numeric) ram_peak,max((metrics#>>'{disk,filesystems,0,used_percent}')::numeric) disk_peak
+ FROM host_samples WHERE collected_at>=now()-interval '2 hours' GROUP BY host_id,date_bin(interval '5 minutes',collected_at,timestamptz '2000-01-01')`},
+	{"network_interfaces", "network:read", "Interfacce, MTU, indirizzi, rotte e contatori cumulativi per ID host.", "#/network", hostFields + `i-'hardware_addr' interface,(SELECT x FROM jsonb_array_elements(s.metrics#>'{network,io}')x WHERE x->>'name'=i->>'name' LIMIT 1) counters` + latest + ` CROSS JOIN jsonb_array_elements(s.metrics#>'{network,interfaces}') i`},
+	{"docker_environments", "docker:read", "Ambienti Docker e scansioni delle immagini per ID host.", "#/docker", `SELECT host_id::text resource,id environment_id,local_id,available,collected_at observed_at,coalesce(collected_at<now()-interval '60 seconds',true) stale,jsonb_array_length(containers) containers,scan_requested_at,scan_requested>scan_completed scan_pending FROM docker_environments`},
+	{"docker_stacks", "docker:read", "Stack Compose, servizi e numero di container attivi per ID host.", "#/docker", `SELECT d.host_id::text resource,d.id environment_id,d.collected_at observed_at,NOT coalesce(d.available AND d.collected_at>now()-interval '30 seconds',false) stale,c->'labels'->>'com.docker.compose.project' stack,count(*) containers,count(*) FILTER(WHERE c->>'state'='running') running,array_agg(DISTINCT c->'labels'->>'com.docker.compose.service') services FROM docker_environments d CROSS JOIN jsonb_array_elements(d.containers)c WHERE c->'labels'->>'com.docker.compose.project' IS NOT NULL GROUP BY d.id,c->'labels'->>'com.docker.compose.project'`},
+	{"docker_health", "docker:read", "Stato, healthcheck, exit code, riavvii e policy per container, per ID host.", "#/docker", dockerFields + `c->>'state' state,c#>'{inspection,State}' details,c#>'{inspection,RestartCount}' restarts,c#>'{inspection,HostConfig,RestartPolicy}' restart_policy` + dockerFrom},
+	{"docker_metrics", "docker:read", "Consumi CPU e RAM dei container per ID host.", "#/docker", dockerFields + `c->'stats' stats` + dockerFrom},
+	{"docker_mounts", "docker:read", "Mount e volumi in uso con origine, destinazione e permessi per ID host.", "#/docker", dockerFields + `m mount` + dockerFrom + ` CROSS JOIN jsonb_array_elements(nullif(c#>'{inspection,Mounts}','null')) m`},
+	{"docker_networks", "docker:read", "Reti, IP e gateway dei container per ID host.", "#/docker", dockerFields + `c->>'network_mode' mode,c#>'{inspection,NetworkSettings,Networks}' networks` + dockerFrom},
+	{"docker_ports", "docker:read", "Porte pubblicate e interne, IP e protocolli per container, per ID host.", "#/docker", dockerFields + `c->>'state' state,port mapping` + dockerFrom + ` CROSS JOIN jsonb_array_elements(nullif(c->'ports','null')) port`},
+	{"docker_updates", "docker:read", "Container con aggiornamento immagine segnalato per ID host, controlla scan_stale.", "#/docker", dockerFields + `c->>'image' image,c#>'{image_update,checked_at}' checked_at,c#>'{image_update,stale}' scan_stale` + dockerFrom + ` WHERE c#>>'{image_update,available}'='true'`},
+	{"service_catalog", "services:read", "Servizi, domini, progetti Compose, TLS e stato per ID servizio.", "#/services", `SELECT s.id::text resource,s.name,s.domain,s.project,s.compose_service,s.tls,s.websocket,h.status->>'code' status,h.status->>'message' reason,h.status->>'sampled_at' observed_at FROM services s JOIN service_health h USING(id)`},
+	{"service_target", "services:read", "Destinazione, host e container risolto per ID servizio.", "#/services", `SELECT id::text resource,name,domain,split_part(split_part(regexp_replace(upstream,'//[^/]*@','//'),'?',1),'#',1) upstream,host_id,docker_env_id,docker_name,resolved_id container_id,container_state,now() observed_at FROM service_targets`},
+	{"service_monitor", "services:read", "Percorso, intervalli, soglie e manutenzione per ID servizio.", "#/services", `SELECT s.id::text resource,s.name,s.health_config,m.active maintenance,m.manual,m.automatic,s.maintenance_until,now() observed_at FROM services s JOIN service_maintenance m USING(id)`},
+	{"service_availability", "services:read", "Disponibilità monitorata per giorno UTC negli ultimi 30 giorni per ID servizio.", "#/services", `SELECT service_id::text resource,(bucket AT TIME ZONE 'UTC')::date day_utc,max(last_seen) observed_at,sum(observed) samples,sum(healthy) healthy,round(100.0*sum(healthy)/nullif(sum(observed),0),3) availability_percent FROM monitor_history WHERE bucket>=now()-interval '30 days' GROUP BY service_id,day_utc`},
+	{"service_events", "services:read", "Allarmi, gravità e consegna notifiche degli ultimi 7 giorni per ID servizio.", "#/services", `SELECT split_part(resource,'/',2) resource,occurred_at observed_at,rule_id,severity,kind,channel,delivery FROM monitor_events WHERE resource LIKE 'service/%' AND occurred_at>=now()-interval '7 days'`},
+	{"provider_health", "catalog:read", "Salute e ultimo inventario Cloudflare o NPM, per nome provider.", "#/settings", `SELECT kind resource,zone,checked_at observed_at,healthy,NOT coalesce((` + currentProvider + `),false) stale FROM providers p`},
+	{"dns_records", "dns:read", "Valori A, AAAA e CNAME, TTL, proxy e associazione per nome DNS. Altri contenuti oscurati.", "#/resources/records", catalogInventory("records", "name", `item->>'record_type' record_type,CASE WHEN item->>'record_type' IN ('A','AAAA','CNAME') THEN item->>'value' END value,item->'ttl' ttl,coalesce((item->>'proxied')::boolean,false) proxied`)},
+	{"proxy_routes", "proxy:read", "Destinazione, stato, TLS e WebSocket per dominio proxy.", "#/resources/routes", catalogInventory("routes", "domain", `item->>'upstream' upstream,item->'enabled' enabled,item->'tls' tls,item->'websocket' websocket`)},
+	{"proxy_paths", "proxy:read", "Percorsi personalizzati e destinazioni per dominio.", "#/resources/routes", catalogInventory("locations", "domain", `item->>'path' path,item->>'upstream' upstream`)},
+	{"proxy_redirects", "proxy:read", "Redirect, codice HTTP e conservazione percorso per dominio.", "#/resources/routes", catalogInventory("redirects", "domain", `item->>'upstream' upstream,item->'code' code,item->'preserve' preserve_path,item->'tls' tls`)},
+	{"proxy_streams", "proxy:read", "Stream TCP/UDP e destinazioni per ID stream.", "#/resources/routes", catalogInventory("streams", "key", `item->>'listen' listen,item->>'protocol' protocol,item->>'upstream' upstream`)},
+	{"certificate_inventory", "certs:read", "Certificati NPM con ID, gestione e scadenza per dominio.", "#/resources/certs", catalogInventory("certs", "domain", `item->>'expires_at' expires_at,item->'certificate_id' certificate_id`)},
+	{"build_history", "projects:read", "Storico build per progetto, tentativi, commit, esiti e digest.", "#/deployment/projects", `SELECT project resource,received_at observed_at,run_id,attempt,sha,status,digest FROM project_builds`},
+	{"push_history", "projects:read", "Push ricevuti per progetto, ramo e commit.", "#/deployment/projects", `SELECT project resource,received_at observed_at,branch,sha FROM project_pushes`},
+	{"webhook_status", "projects:read", "Registrazione webhook e ultima ricezione per nome progetto.", "#/deployment/projects", `SELECT c.name resource,w.received_at observed_at,w.hook_id IS NOT NULL registered,coalesce(w.issue<>'',false) has_issue FROM project_configs c LEFT JOIN project_webhooks w ON w.project=c.name`},
+	{"secret_inventory", "catalog:read", "Nomi, versioni e conteggio utilizzi dei secret per ID. Nessun valore.", "#/deployment/secrets", `SELECT s.id resource,s.ref,s.version,s.updated_at observed_at,(SELECT count(*) FROM secret_bindings WHERE secret_id=s.id) stack_uses,(SELECT count(*) FROM project_secrets WHERE secret_id=s.id) project_uses FROM secrets s`},
+	{"secret_usage", "catalog:read", "Associazioni dei secret a stack Docker, servizi e variabili per ID secret.", "#/deployment/secrets", `SELECT b.secret_id resource,s.ref,b.env_id,b.stack,b.service,b.variable,now() observed_at FROM secret_bindings b JOIN secrets s ON s.id=b.secret_id`},
+	{"secret_history", "catalog:read", "Operazioni e versioni dei secret per ID, senza contenuto.", "#/deployment/secrets", `SELECT secret_id resource,ref,action,version,occurred_at observed_at FROM secret_events`},
+}
