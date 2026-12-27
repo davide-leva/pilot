@@ -155,7 +155,7 @@ func TestReleasePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(view)
-	if !strings.Contains(string(raw), "già occupata") || !strings.Contains(string(raw), "@"+digest) || !strings.Contains(string(raw), `"API_KEY":4`) || strings.Contains(string(raw), "PRIVATE") {
+	if !strings.Contains(string(raw), "The requested TCP port is already in use.") || !strings.Contains(string(raw), "@"+digest) || !strings.Contains(string(raw), `"API_KEY":4`) || strings.Contains(string(raw), "PRIVATE") {
 		t.Fatal(string(raw))
 	}
 	c.Stack = "different"
@@ -234,8 +234,10 @@ func TestProjectInjection(t *testing.T) {
 	config.Secrets["API_KEY"] = "secret://sample/api-key"
 	config.Image = "registry.example.test/team/studio"
 	raw, _ := json.Marshal(config)
-	call(t, router, "POST", "projects", string(raw), token, 200)
-	call(t, router, "POST", "projects", string(raw), token, 409)
+	call(t, router, "POST", "projects", string(raw), token, 400)
+	if _, err = db.Exec("INSERT INTO project_configs(name,config) VALUES($1,$2)", config.Name, raw); err != nil {
+		t.Fatal(err)
+	}
 	call(t, router, "PUT", "projects/sample", `{"allowed":true}`, token, 200)
 	call(t, router, "PUT", "projects/sample", `{"allowed":true}`, token, 409)
 	c, err := a.project(ctx, "sample")
@@ -291,7 +293,8 @@ func TestProjectInjection(t *testing.T) {
 	raw, _ = json.Marshal(plan)
 	call(t, router, "POST", "projects/sample/injection", string(raw), token, 409)
 	call(t, router, "PUT", "projects/sample", `{"revision":1,"variable":"API_KEY","secret_id":"other"}`, token, 403)
-	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent');
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent'),('pilot-lab-agent');
+ INSERT INTO agents(id,host_id,certificate_hash) VALUES('current',1,'hash');
  INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]')`)
 	if err != nil {
 		t.Fatal(err)
@@ -316,8 +319,265 @@ func TestProjectInjection(t *testing.T) {
 	plan.Revision = 2
 	raw, _ = json.Marshal(plan)
 	call(t, router, "POST", "projects/sample/injection", string(raw), token, 200)
+	// A replacement with the same hostname must not inherit the removed agent's bindings.
+	if _, err = db.Exec("DELETE FROM agents WHERE id='current'; INSERT INTO agents(id,host_id,certificate_hash) VALUES('replacement',2,'new-hash')"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, router, "POST", "projects/sample/injection", string(raw), token, 409)
+	if _, err = db.Exec("DELETE FROM agents WHERE id='replacement'; INSERT INTO agents(id,host_id,certificate_hash) VALUES('current',1,'hash')"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = db.Exec("DELETE FROM secret_bindings"); err != nil {
 		t.Fatal(err)
 	}
 	call(t, router, "POST", "projects/sample/injection", string(raw), token, 409)
+}
+
+func TestImportFromRepository(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Open(t)
+	t.Setenv("PILOT_PROJECTS", "")
+	if err := Bootstrap(ctx, db, "test-password-3"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("a", 40)
+	var remote []map[string]any
+	var signing string
+	var creates, updates int
+	denied := false
+	fixture := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "token fixture-token" {
+			t.Error("wrong credential")
+		}
+		switch r.URL.Path {
+		case "/api/v1/repos/team/bank":
+			fmt.Fprint(w, `{"id":7,"full_name":"team/bank"}`)
+		case "/api/v1/repos/team/bank/hooks", "/api/v1/repos/team/bank/hooks/19":
+			if denied {
+				w.WriteHeader(403)
+				return
+			}
+			switch r.Method {
+			case "GET":
+				if strings.HasSuffix(r.URL.Path, "/19") && len(remote) == 1 {
+					json.NewEncoder(w).Encode(remote[0])
+					return
+				}
+				if len(remote) == 0 {
+					fmt.Fprint(w, "[]")
+				} else {
+					json.NewEncoder(w).Encode(remote)
+				}
+				return
+			case "DELETE":
+				if !strings.HasSuffix(r.URL.Path, "/19") {
+					t.Error("wrong hook")
+				}
+				remote = nil
+				w.WriteHeader(204)
+				return
+			case "POST":
+				creates++
+			case "PATCH":
+				if !strings.HasSuffix(r.URL.Path, "/19") {
+					t.Error("wrong hook")
+				}
+				updates++
+			default:
+				t.Errorf("unexpected method %s", r.Method)
+				return
+			}
+			var body map[string]any
+			if json.NewDecoder(r.Body).Decode(&body) != nil {
+				t.Error("invalid webhook")
+				return
+			}
+			cfg := body["config"].(map[string]any)
+			key := cfg["secret"].(string)
+			if len(key) < 32 || key == "fixture-token" || signing != "" && signing != key {
+				t.Error("invalid signing key")
+			}
+			signing = key
+			delete(cfg, "secret")
+			body["type"] = "gitea"
+			body["id"] = 19
+			remote = []map[string]any{body}
+			if r.Method == "POST" {
+				w.WriteHeader(201)
+			}
+			json.NewEncoder(w).Encode(body)
+		case "/api/v1/user/repos":
+			fmt.Fprint(w, `[{"id":7,"full_name":"team/bank","default_branch":"master"}]`)
+		case "/api/v1/repos/team/bank/branches":
+			fmt.Fprintf(w, `[{"name":"master","commit":{"id":"%s"}}]`, sha)
+		case "/api/v1/repos/team/bank/contents/.pilot":
+			fmt.Fprint(w, `[{"name":"production","type":"dir"},{"name":"broken","type":"dir"}]`)
+		default:
+			path := strings.TrimPrefix(r.URL.Path, "/api/v1/repos/team/bank/contents/")
+			data, err := os.ReadFile("../../docs/examples/bank/" + path)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			if sha[0] == 'b' {
+				data = bytes.ReplaceAll(data, []byte("thinkpad"), []byte("other"))
+			}
+			json.NewEncoder(w).Encode(map[string]string{"path": path, "type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString(data)})
+		}
+	}))
+	defer fixture.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = fixture.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = v.SaveIntegration(ctx, tx, 1, secrets.GiteaRef, "fixture-token"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec("UPDATE pilot_setup SET settings=jsonb_build_object('PILOT_GITEA_URL',$1::text,'url','https://pilot.example.org/')", fixture.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	router := Router(db, fstest.MapFS{}, nil, nil, v)
+	call(t, router, "GET", "schemas/pilot.json", "", "", 200)
+	token := call(t, router, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
+	inspect := call(t, router, "POST", "repositories/inspect", `{"repo_id":7,"branch":"master"}`, token, 200)
+	if len(inspect["choices"].([]any)) != 1 {
+		t.Fatal(inspect)
+	}
+	body := func() string {
+		return fmt.Sprintf(`{"repo_id":7,"branch":"master","environment":"production","sha":"%s"}`, sha)
+	}
+	before := body()
+	created := call(t, router, "POST", "projects", strings.Replace(before, "{", `{"automatic":true,`, 1), token, 200)
+	imported, err := (api{db: db}).project(ctx, "bank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := settings(ctx, db, imported)
+	if err != nil || !initial.Allowed || !initial.Automatic {
+		t.Fatal(initial, err)
+	}
+	hook := created["webhook"].(map[string]any)
+	if hook["registered"] != true || hook["url"] != "https://pilot.example.org/api/projects/bank/gitea" || creates != 1 {
+		t.Fatal(hook)
+	}
+	if strings.Contains(fmt.Sprint(created), signing) {
+		t.Fatal("exposed signing key")
+	}
+	if _, err := v.ProjectCredential(ctx, "bank", "reader"); err == nil {
+		t.Fatal("copied token")
+	}
+	call(t, router, "POST", "projects/bank/gitea", "{}", "", 403)
+	req := httptest.NewRequest("POST", "/api/projects/bank/gitea", strings.NewReader(`{"action":"requested","repository":{"id":7,"full_name":"team/bank"}}`))
+	mac := hmac.New(sha256.New, []byte(signing))
+	mac.Write([]byte(`{"action":"requested","repository":{"id":7,"full_name":"team/bank"}}`))
+	req.Header.Set("X-Gitea-Signature", hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("X-Gitea-Event", "workflow_run")
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != 204 {
+		t.Fatal("signed webhook", res.Code)
+	}
+
+	call(t, router, "POST", "projects", before, token, 409)
+	call(t, router, "PUT", "projects/bank", `{"allowed":true,"revision":1}`, token, 200)
+	sha = strings.Repeat("b", 40)
+	call(t, router, "POST", "projects", before, token, 409)
+	call(t, router, "POST", "projects", body(), token, 200)
+	if creates != 1 || updates != 1 {
+		t.Fatal("duplicate webhook")
+	}
+	denied = true
+	failed := call(t, router, "POST", "projects/bank/webhook", "{}", token, 200)
+	if failed["registered"] != false || !strings.Contains(fmt.Sprint(failed["issue"]), "write:repository") {
+		t.Fatal(failed)
+	}
+	denied = false
+	if _, err = db.Exec(`UPDATE pilot_setup SET settings=settings||'{"url":"https://new.example.org"}'::jsonb`); err != nil {
+		t.Fatal(err)
+	}
+	moved := call(t, router, "POST", "projects/bank/webhook", "{}", token, 200)
+	if moved["url"] != "https://new.example.org/api/projects/bank/gitea" || moved["registered"] != true || creates != 1 || updates != 2 {
+		t.Fatal(moved)
+	}
+
+	c, err := (api{db: db}).project(ctx, "bank")
+	if err != nil || len(c.Services) != 2 || c.Host != "other" {
+		t.Fatal(c, err)
+	}
+	if grants, err := settings(ctx, db, c); err != nil || grants.Allowed {
+		t.Fatal("unexpected grants")
+	}
+	// Even with automatic deployment enabled, manual recovery is idempotent and never schedules a deployment.
+	call(t, router, "PUT", "projects/bank", `{"allowed":true,"automatic":true}`, token, 200)
+	digest := "sha256:" + strings.Repeat("c", 64)
+	result := projects.Result{Status: "verified", Digest: digest, Digests: map[string]string{"backend": digest, "frontend": digest}}
+	run := projects.Run{ID: 40, Attempt: 1, SHA: sha}
+	for range 2 {
+		if err := (api{db: db}).saveCheckedBuild(ctx, c, run, result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM project_builds WHERE project='bank' AND auto_revision IS NULL AND status='verified'").Scan(&count); err != nil || count != 1 {
+		t.Fatal(err, count)
+	}
+	run.SHA = strings.Repeat("f", 40)
+	if (api{db: db}).saveCheckedBuild(ctx, c, run, result) == nil {
+		t.Fatal("conflicting release accepted")
+	}
+
+	index := call(t, router, "GET", "repositories", "", token, 200)
+	row := index["projects"].([]any)[0].(map[string]any)
+	if row["scope"] != scopeOf(c) || row["environment"] != "production" {
+		t.Fatal(row)
+	}
+	unlink := func(scope string, expected int) {
+		t.Helper()
+		req := httptest.NewRequest("DELETE", "/api/projects/bank", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("If-Match", scope)
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != expected {
+			t.Fatal(res.Code, res.Body.String())
+		}
+	}
+	unlink("stale", 409)
+	if _, err = db.Exec(`WITH target AS (INSERT INTO hosts(hostname) VALUES('other') RETURNING id)
+ INSERT INTO deployments(id,project,scope,host_id,stack,plan,state)
+ SELECT gen_random_uuid(),'bank',$1,id,'bank','{}','running' FROM target`, scopeOf(c)); err != nil {
+		t.Fatal(err)
+	}
+	unlink(scopeOf(c), 409)
+	if len(remote) != 1 {
+		t.Fatal("hook removed prematurely")
+	}
+	if _, err = db.Exec("UPDATE deployments SET state='healthy' WHERE project='bank'"); err != nil {
+		t.Fatal(err)
+	}
+	unlink(scopeOf(c), 200)
+	if len(remote) != 0 {
+		t.Fatal("hook retained")
+	}
+	for _, table := range []string{"project_configs", "project_webhooks", "project_builds", "deployments", "project_settings"} {
+		if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
+			t.Errorf("%s still has %d records: %v", table, count, err)
+		}
+	}
+	if _, err := v.GiteaToken(ctx); err != nil {
+		t.Fatal(err)
+	}
+	unlink(scopeOf(c), 409)
+
 }

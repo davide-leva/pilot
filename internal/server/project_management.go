@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"pilot/internal/catalog"
@@ -78,31 +79,26 @@ func (a api) project(ctx context.Context, name string) (projects.Connector, erro
 	}
 	return projects.Connector{}, sql.ErrNoRows
 }
-func (a api) addProject(w http.ResponseWriter, r *http.Request) {
-	var p projects.Configuration
-	if !bodyJSON(w, r, &p) {
-		fail(w, 400, "Configurazione non valida.")
-		return
-	}
-	for _, ref := range p.Secrets {
-		if !strings.HasPrefix(ref, "secret://"+p.Name+"/") {
-			fail(w, 400, "Usa riferimenti del progetto. Le associazioni esterne si autorizzano separatamente.")
-			return
-		}
-	}
+func (a api) saveImport(w http.ResponseWriter, r *http.Request, p projects.Configuration, v *secrets.Vault, automatic bool) {
 	raw, _ := json.Marshal(p)
 	if _, err := projects.Configurations("[" + string(raw) + "]"); err != nil {
 		fail(w, 400, "Verifica il repository HTTPS, gli identificativi e i riferimenti ai secret.")
 		return
 	}
 	ctx := r.Context()
-	if _, err := a.project(ctx, p.Name); err != sql.ErrNoRows || catalog.Lab && p.Name == "studio" {
-		fail(w, 409, "Il nome del progetto è già in uso.")
+	previous, err := a.project(ctx, p.Name)
+	refresh := err == nil && previous.Imported && previous.Origin == p.Origin && previous.Repository.ID == p.RepoID && previous.Repository.Name == p.Repo && previous.Branch == p.Branch && previous.Environment == p.Environment
+	if !refresh && err != sql.ErrNoRows || catalog.Lab && p.Name == "studio" {
+		fail(w, 409, "Nome già usato. Ogni ambiente deve avere un nome univoco.")
+		return
+	}
+	if refresh && (previous.RegistryPrivate != p.PrivateRegistry || p.PrivateRegistry && strings.Split(previous.Image, "/")[0] != strings.Split(p.Image, "/")[0]) {
+		fail(w, 409, "Il registro privato è cambiato. Usa un nuovo nome e credenziali dedicate.")
 		return
 	}
 	// An existing vault token must not be sent to a different Gitea origin.
 	var used bool
-	if err := a.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM secrets WHERE split_part(ref,'/',3)=$1)", "git-"+p.Name).Scan(&used); err != nil || used {
+	if err := a.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM secrets WHERE split_part(ref,'/',3)=$1)", "git-"+p.Name).Scan(&used); err != nil || used && !refresh {
 		fail(w, 409, "Scegli un nome senza credenziali preesistenti.")
 		return
 	}
@@ -117,15 +113,63 @@ func (a api) addProject(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM project_configs").Scan(&count); err != nil || count >= 100 {
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM project_configs").Scan(&count); err != nil || count >= 100 && !refresh {
 		fail(w, 409, "Limite dei progetti raggiunto.")
 		return
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO project_configs(name,config) VALUES($1,$2)", p.Name, raw); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM project_configs WHERE config->>'Host'=$1 AND config->>'Stack'=$2 AND name<>$3)`, p.Host, p.Stack, p.Name).Scan(&used); err != nil || used {
+		fail(w, 409, "Stack già associato su questo host.")
+		return
+	}
+	if refresh {
+		var current projects.Configuration
+		var stored []byte
+		next := projects.Connector{Policy: p.Policy, Repository: previous.Repository, Origin: p.Origin}
+		if tx.QueryRowContext(ctx, "SELECT config FROM project_configs WHERE name=$1", p.Name).Scan(&stored) != nil || json.Unmarshal(stored, &current) != nil || current.RepoID != p.RepoID || current.Origin != p.Origin || scopeOf(projects.Connector{Policy: current.Policy, Repository: previous.Repository, Origin: p.Origin}) != scopeOf(previous) {
+			fail(w, 409, "Progetto cambiato. Ricarica la pagina.")
+			return
+		}
+		if scopeOf(next) == scopeOf(previous) {
+			fail(w, 409, "Questo ambiente è già aggiornato.")
+			return
+		}
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM deployments WHERE project=$1 AND state IN ('queued','running'))", p.Name).Scan(&used); err != nil || used {
+			fail(w, 409, "Attendi la conclusione del deploy.")
+			return
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE project_settings SET project=$3,revision=revision+1,allowed=false,automatic=false,resources=false WHERE scope IN ($1,$2)", scopeOf(previous), scopeOf(next), p.Name); err != nil {
+			unavailable(w)
+			return
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE project_configs SET config=$2 WHERE name=$1", p.Name, raw); err != nil {
+			unavailable(w)
+			return
+		}
+	} else if _, err = tx.ExecContext(ctx, "INSERT INTO project_configs(name,config) VALUES($1,$2)", p.Name, raw); err != nil {
 		fail(w, 409, "Progetto già presente.")
 		return
 	}
-	finishCatalog(w, r, tx, "Creazione progetto · "+p.Name, "projects")
+	if automatic {
+		target := projects.Connector{Policy: p.Policy, Origin: p.Origin, Repository: projects.Repository{ID: p.RepoID, Name: p.Repo}}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO project_settings(scope,project,allowed,automatic,resources) VALUES($1,$2,true,true,$3)
+  ON CONFLICT(scope) DO UPDATE SET project=excluded.project,revision=project_settings.revision+1,allowed=true,automatic=true,resources=excluded.resources`, scopeOf(target), p.Name, p.Domain != ""); err != nil {
+			unavailable(w)
+			return
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", ctx.Value(userKey{}), "Project import · "+p.Name); err != nil || tx.Commit() != nil {
+		unavailable(w)
+		return
+	}
+	// The import is durable before making an external write. A failed hook
+	// registration can be retried without resetting deployment approvals.
+	hookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	defer cancel()
+	state, err := a.syncHook(hookCtx, v, p.Name)
+	if err != nil {
+		state = hookState{Issue: "Registrazione webhook da riprovare."}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"id": p.Name, "webhook": state})
 }
 func settings(ctx context.Context, q projectQuery, c projects.Connector) (projectSettings, error) {
 	var s projectSettings
@@ -138,11 +182,16 @@ func settings(ctx context.Context, q projectQuery, c projects.Connector) (projec
 
 // Offer only secrets explicitly bound to this host and stack or service.
 func sources(ctx context.Context, q projectQuery, c projects.Connector) (map[string]secrets.Pin, error) {
+	service := c.Service
+	// A binding for just one service cannot grant access to the entire stack.
+	if len(c.Services) > 1 {
+		service = ""
+	}
 	rows, err := q.QueryContext(ctx, `SELECT DISTINCT s.id,s.ref,s.version FROM secret_bindings b
- JOIN secrets s ON s.id=b.secret_id JOIN docker_environments d ON d.id=b.env_id JOIN hosts h ON h.id=d.host_id
+ JOIN secrets s ON s.id=b.secret_id JOIN docker_environments d ON d.id=b.env_id JOIN hosts h ON h.id=d.host_id JOIN agents a ON a.host_id=h.id
  WHERE h.hostname=$1 AND d.local_id='local' AND b.stack=$2 AND b.service IN ('',$3)
- AND s.ref <> 'secret://assistant/openai' AND s.ref NOT LIKE 'secret://monitor/%' AND s.ref NOT LIKE 'secret://git-%' AND NOT EXISTS(SELECT 1 FROM providers WHERE secret_id=s.id)
- AND (SELECT count(*) FROM hosts WHERE hostname=$1)=1`, c.Host, c.Stack, c.Service)
+ AND s.ref NOT IN ('secret://pilot/openai','secret://assistant/openai','secret://pilot/gitea') AND s.ref NOT LIKE 'secret://monitor/%' AND s.ref NOT LIKE 'secret://git-%' AND NOT EXISTS(SELECT 1 FROM providers WHERE secret_id=s.id)
+ AND (SELECT count(*) FROM hosts h JOIN agents a ON a.host_id=h.id WHERE h.hostname=$1)=1`, c.Host, c.Stack, service)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +255,7 @@ func (a api) projectEdit(w http.ResponseWriter, r *http.Request) {
 	scope := scopeOf(c)
 	var revision int64
 	if in.Revision == 0 {
-		err = tx.QueryRowContext(ctx, "INSERT INTO project_settings(scope) VALUES($1) ON CONFLICT DO NOTHING RETURNING revision", scope).Scan(&revision)
+		err = tx.QueryRowContext(ctx, "INSERT INTO project_settings(scope,project) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING revision", scope, c.Name).Scan(&revision)
 	} else {
 		err = tx.QueryRowContext(ctx, "UPDATE project_settings SET revision=revision+1 WHERE scope=$1 AND revision=$2 RETURNING revision", scope, in.Revision).Scan(&revision)
 	}
@@ -243,7 +292,7 @@ func (a api) projectEdit(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	finishCatalog(w, r, tx, "Autorizzazioni progetto · "+c.Name+" "+in.Variable, "projects")
+	finishCatalog(w, r, tx, "Project permissions · "+c.Name+" "+in.Variable, "projects")
 }
 
 type injectionPlan struct {

@@ -1,0 +1,150 @@
+package projects
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestImportMonorepo(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	fixture := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/api/v1/repos/team/bank/")
+		if path == "branches" {
+			fmt.Fprintf(w, `[{"name":"master","commit":{"id":"%s"}}]`, sha)
+			return
+		}
+		if r.URL.Query().Get("ref") != sha {
+			t.Error("mutable read")
+		}
+		if path == "contents/.pilot" {
+			fmt.Fprint(w, `[{"name":"production","type":"dir"},{"name":"pilot.yml","type":"file"},{"name":"..","type":"dir"}]`)
+			return
+		}
+		path = strings.TrimPrefix(path, "contents/")
+		data, err := os.ReadFile("../../docs/examples/bank/" + path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"path": path, "type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString(data)})
+	}))
+	defer fixture.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = fixture.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+	c := Connector{Origin: fixture.URL, Repository: Repository{ID: 1, Name: "team/bank"}}
+	branches, err := c.Branches(t.Context())
+	if err != nil || len(branches) != 1 {
+		t.Fatal(err)
+	}
+	envs, err := c.Environments(t.Context(), sha)
+	if err != nil || len(envs) != 1 {
+		t.Fatal(envs, err)
+	}
+	cfg, err := c.Import(t.Context(), branches[0], envs[0])
+	if err != nil || cfg.Stack != "bank" || cfg.Host != "thinkpad" || len(cfg.Services) != 2 {
+		t.Fatal(cfg, err)
+	}
+	if cfg.DeployCapability() != "compose.deploy.v3" || len(cfg.Services["backend"].Volumes) != 3 || len(cfg.Volumes) != 1 {
+		t.Fatal("missing volumes")
+	}
+	c.Policy = cfg.Policy
+	c.Services = map[string]ServiceSpec{"backend": {Image: cfg.Image}}
+	changed, _, issue := c.update(t.Context(), sha)
+	if issue != "" || len(changed.Services["backend"].Volumes) != 3 {
+		t.Fatal(issue)
+	}
+	c.Host = "another"
+	if c.InspectUpdate(t.Context(), sha) == "" {
+		t.Fatal("host changed without approval")
+	}
+	c.Policy = cfg.Policy
+	files := cfg.Files()
+	if cfg.Check([]byte(files["pilot.yml"]), []byte(strings.ReplaceAll(files["compose.yml"], "/mnt/shared", "/mnt/other"))) == "" {
+		t.Fatal("mount drift")
+	}
+
+	if reason := cfg.Check([]byte(files["pilot.yml"]), []byte(files["compose.yml"])); reason != "" {
+		t.Fatal(reason)
+	}
+	if cfg.Check([]byte(files["pilot.yml"]), []byte(strings.ReplaceAll(files["compose.yml"], "bank-web", "other"))) == "" {
+		t.Fatal("image drift")
+	}
+	pins := map[string]string{"frontend": "sha256:" + strings.Repeat("a", 64)}
+	if cfg.StackCompose(pins) != "" {
+		t.Fatal("missing digest")
+	}
+	pins["backend"] = "sha256:" + strings.Repeat("b", 64)
+	if strings.Count(cfg.StackCompose(pins), "@sha256:") != 2 {
+		t.Fatal("missing service")
+	}
+	branches[0].Name = "dev"
+	if _, err = c.Import(t.Context(), branches[0], "production"); err == nil {
+		t.Fatal("wrong branch")
+	}
+}
+
+func TestStackReceipts(t *testing.T) {
+	c := Connector{Policy: Policy{Imported: true, Service: "api", Image: "reg/team/api", Services: map[string]ServiceSpec{"api": {Image: "reg/team/api"}, "web": {Image: "reg/team/web"}}}}
+	var b receipt
+	digest := "sha256:" + strings.Repeat("a", 64)
+	if err := json.Unmarshal([]byte(fmt.Sprintf(`{"images":[{"service":"api","image":"reg/team/api","digest":"%s"},{"service":"web","image":"reg/team/web","digest":"%s"}]}`, digest, digest)), &b); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.receiptPins(b)) != 2 {
+		t.Fatal("valid release")
+	}
+	b.Images[1].Image = "reg/team/other"
+	if c.receiptPins(b) != nil {
+		t.Fatal("substituted image")
+	}
+	b.Images[1] = b.Images[0]
+	if c.receiptPins(b) != nil {
+		t.Fatal("duplicate service")
+	}
+	b.Images = b.Images[:1]
+	if c.receiptPins(b) != nil {
+		t.Fatal("partial release")
+	}
+}
+
+func TestComposeLongMounts(t *testing.T) {
+	const stack = `services:
+  db:
+    image: registry.example.org/team/db
+    volumes:
+      - type: bind
+        source: /srv/app
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+      - existing:/cache
+      - scratch:/scratch
+volumes:
+  existing:
+    external: true
+    name: db-cache
+  scratch:
+`
+	var doc compose
+	if !decodeCompose([]byte(stack), &doc) {
+		t.Fatal("volume syntax")
+	}
+	p := Policy{Imported: true, Services: doc.Services, Volumes: doc.Volumes}
+	raw, err := json.Marshal(p)
+	var stored Policy
+	if err != nil || json.Unmarshal(raw, &stored) != nil || !stored.matchesCompose(doc) {
+		t.Fatal("storage changed mounts")
+	}
+	var rendered compose
+	if !decodeCompose([]byte(stored.StackCompose(nil)), &rendered) || !stored.matchesCompose(rendered) {
+		t.Fatal("preview changed mounts", stored.StackCompose(nil))
+	}
+}
