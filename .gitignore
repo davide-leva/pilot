@@ -1,7 +1,6 @@
 node_modules/
 dist/
 .env*
-pilot-demo.html
 /deploy/pilot-server
 
 /.tools/
@@ -11,3 +10,6 @@ pilot-demo.html
 /deploy/lab/pilot-server
 /frontend/dist-lab/
 /deploy/lab/.inventory/
+
+/backups/
+*.pilot
