@@ -186,7 +186,22 @@ func TestAssistantConsoleAllHosts(t *testing.T) {
 			t.Fatal("scope leak")
 		}
 	}
+	shellCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	g.shells = map[int64]*sharedPTY{1: {ctx: shellCtx, cancel: stop}}
+	g.seen.Store(time.Now().Add(-chatGrace - time.Second).UnixMilli())
+	other := p
+	other.view = strings.Repeat("b", 32)
+	if g.valid(p) || g.renew(other, g.id) || g.renew(p, "other") {
+		t.Fatal("idle grant reused without matching renewal")
+	}
+	if !g.renew(p, g.id) || !g.valid(p) || shellCtx.Err() == nil || len(g.shells) != 0 {
+		t.Fatal("expected permission without live shell")
+	}
 	g.close("revoked")
+	if g.renew(p, g.id) {
+		t.Fatal("revoked grant resumed")
+	}
 	if c.lookup(p) != nil || ctx.Err() == nil {
 		t.Fatal("revocation failed")
 	}
