@@ -5,6 +5,7 @@ option go_package = "pilot/api/proto;pb";
 service Agents {
   rpc Register(Registration) returns (Identity);
   rpc Console(stream TerminalOutput) returns (stream TerminalInput);
+  rpc Files(stream FileReply) returns (stream FileCommand);
   rpc Logs(stream LogBatch) returns (stream LogControl);
   rpc Connect(stream Heartbeat) returns (stream Receipt);
 }
@@ -19,19 +20,25 @@ message Identity {
   bytes certificate_der = 3;
 }
 message Heartbeat {
+  VolumeResult volume_result = 9;
   string version = 1;
   repeated string capabilities = 2;
   Snapshot snapshot = 3;
   DockerResult result = 4;
   int64 scan_completed = 5;
   DeployResult deployment = 6;
+  string update_id = 7;
+  string update_status = 8;
 }
 message Receipt {
+  VolumeCommand volume_command = 8;
   int64 host_id = 1;
   string agent_id = 2;
   DockerCommand command = 3;
   int64 scan_requested = 4;
   DeployCommand deployment = 5;
+  string agent_upstream = 6;
+  string update_id = 7;
 }
 message DockerCommand {
   string operation = 1;
@@ -116,6 +123,7 @@ message LogLine {
 
 // Each RPC carries one interactive login, never a program or argument list.
 message TerminalInput {
+  string prompt_id = 6;
   string shell = 5;
   bool assistant = 4;
   uint32 cols = 1;
@@ -133,6 +141,8 @@ message TerminalOutput {
 }
 
 message DeployCommand {
+  repeated DeployService services = 9;
+  bytes volumes_json = 10;
   string id = 1;
   string stack = 2;
   string service = 3;
@@ -145,4 +155,57 @@ message DeployCommand {
 message DeployResult {
   string id = 1;
   bool success = 2;
+}
+
+message DeployService {
+  string name = 1;
+  string image = 2;
+  int32 port = 3;
+  int32 publish = 4;
+  repeated string variables = 5;
+  bytes volumes_json = 6;
+}
+
+message VolumeCommand {
+  string id = 1;
+  string action = 2;
+  string name = 3;
+  string created = 4;
+  int64 expires = 5;
+}
+message Volume {
+  string name = 1;
+  string driver = 2;
+  string created = 3;
+  int64 size = 4;
+  int64 references = 5;
+  bool removable = 6;
+}
+message VolumeResult {
+  string id = 1;
+  string error = 2;
+  repeated Volume volumes = 3;
+}
+
+message FileCommand {
+  string action = 1;
+  string path = 2;
+  bytes data = 3;
+  string version = 4;
+  bytes digest = 5;
+}
+message FileEntry {
+  string name = 1;
+  bool directory = 2;
+  int64 size = 3;
+  int64 modified = 4;
+  string version = 5;
+}
+message FileReply {
+  string error = 1;
+  repeated FileEntry entries = 2;
+  bytes data = 3;
+  bool eof = 4;
+  bytes digest = 5;
+  string root = 6;
 }

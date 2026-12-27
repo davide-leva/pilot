@@ -143,12 +143,15 @@ func (x *Identity) GetCertificateDer() []byte {
 
 type Heartbeat struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	VolumeResult  *VolumeResult          `protobuf:"bytes,9,opt,name=volume_result,json=volumeResult,proto3" json:"volume_result,omitempty"`
 	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
 	Capabilities  []string               `protobuf:"bytes,2,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	Snapshot      *Snapshot              `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
 	Result        *DockerResult          `protobuf:"bytes,4,opt,name=result,proto3" json:"result,omitempty"`
 	ScanCompleted int64                  `protobuf:"varint,5,opt,name=scan_completed,json=scanCompleted,proto3" json:"scan_completed,omitempty"`
 	Deployment    *DeployResult          `protobuf:"bytes,6,opt,name=deployment,proto3" json:"deployment,omitempty"`
+	UpdateId      string                 `protobuf:"bytes,7,opt,name=update_id,json=updateId,proto3" json:"update_id,omitempty"`
+	UpdateStatus  string                 `protobuf:"bytes,8,opt,name=update_status,json=updateStatus,proto3" json:"update_status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -181,6 +184,13 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
 	return file_api_proto_agent_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Heartbeat) GetVolumeResult() *VolumeResult {
+	if x != nil {
+		return x.VolumeResult
+	}
+	return nil
 }
 
 func (x *Heartbeat) GetVersion() string {
@@ -225,13 +235,30 @@ func (x *Heartbeat) GetDeployment() *DeployResult {
 	return nil
 }
 
+func (x *Heartbeat) GetUpdateId() string {
+	if x != nil {
+		return x.UpdateId
+	}
+	return ""
+}
+
+func (x *Heartbeat) GetUpdateStatus() string {
+	if x != nil {
+		return x.UpdateStatus
+	}
+	return ""
+}
+
 type Receipt struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	VolumeCommand *VolumeCommand         `protobuf:"bytes,8,opt,name=volume_command,json=volumeCommand,proto3" json:"volume_command,omitempty"`
 	HostId        int64                  `protobuf:"varint,1,opt,name=host_id,json=hostId,proto3" json:"host_id,omitempty"`
 	AgentId       string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	Command       *DockerCommand         `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
 	ScanRequested int64                  `protobuf:"varint,4,opt,name=scan_requested,json=scanRequested,proto3" json:"scan_requested,omitempty"`
 	Deployment    *DeployCommand         `protobuf:"bytes,5,opt,name=deployment,proto3" json:"deployment,omitempty"`
+	AgentUpstream string                 `protobuf:"bytes,6,opt,name=agent_upstream,json=agentUpstream,proto3" json:"agent_upstream,omitempty"`
+	UpdateId      string                 `protobuf:"bytes,7,opt,name=update_id,json=updateId,proto3" json:"update_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -264,6 +291,13 @@ func (x *Receipt) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Receipt.ProtoReflect.Descriptor instead.
 func (*Receipt) Descriptor() ([]byte, []int) {
 	return file_api_proto_agent_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Receipt) GetVolumeCommand() *VolumeCommand {
+	if x != nil {
+		return x.VolumeCommand
+	}
+	return nil
 }
 
 func (x *Receipt) GetHostId() int64 {
@@ -299,6 +333,20 @@ func (x *Receipt) GetDeployment() *DeployCommand {
 		return x.Deployment
 	}
 	return nil
+}
+
+func (x *Receipt) GetAgentUpstream() string {
+	if x != nil {
+		return x.AgentUpstream
+	}
+	return ""
+}
+
+func (x *Receipt) GetUpdateId() string {
+	if x != nil {
+		return x.UpdateId
+	}
+	return ""
 }
 
 type DockerCommand struct {
@@ -1129,6 +1177,7 @@ func (x *LogLine) GetId() string {
 // Each RPC carries one interactive login, never a program or argument list.
 type TerminalInput struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	PromptId      string                 `protobuf:"bytes,6,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
 	Shell         string                 `protobuf:"bytes,5,opt,name=shell,proto3" json:"shell,omitempty"`
 	Assistant     bool                   `protobuf:"varint,4,opt,name=assistant,proto3" json:"assistant,omitempty"`
 	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
@@ -1166,6 +1215,13 @@ func (x *TerminalInput) ProtoReflect() protoreflect.Message {
 // Deprecated: Use TerminalInput.ProtoReflect.Descriptor instead.
 func (*TerminalInput) Descriptor() ([]byte, []int) {
 	return file_api_proto_agent_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *TerminalInput) GetPromptId() string {
+	if x != nil {
+		return x.PromptId
+	}
+	return ""
 }
 
 func (x *TerminalInput) GetShell() string {
@@ -1297,6 +1353,8 @@ func (x *TerminalOutput) GetAccount() string {
 
 type DeployCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Services      []*DeployService       `protobuf:"bytes,9,rep,name=services,proto3" json:"services,omitempty"`
+	VolumesJson   []byte                 `protobuf:"bytes,10,opt,name=volumes_json,json=volumesJson,proto3" json:"volumes_json,omitempty"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Stack         string                 `protobuf:"bytes,2,opt,name=stack,proto3" json:"stack,omitempty"`
 	Service       string                 `protobuf:"bytes,3,opt,name=service,proto3" json:"service,omitempty"`
@@ -1337,6 +1395,20 @@ func (x *DeployCommand) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeployCommand.ProtoReflect.Descriptor instead.
 func (*DeployCommand) Descriptor() ([]byte, []int) {
 	return file_api_proto_agent_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *DeployCommand) GetServices() []*DeployService {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *DeployCommand) GetVolumesJson() []byte {
+	if x != nil {
+		return x.VolumesJson
+	}
+	return nil
 }
 
 func (x *DeployCommand) GetId() string {
@@ -1447,6 +1519,546 @@ func (x *DeployResult) GetSuccess() bool {
 	return false
 }
 
+type DeployService struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Image         string                 `protobuf:"bytes,2,opt,name=image,proto3" json:"image,omitempty"`
+	Port          int32                  `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	Publish       int32                  `protobuf:"varint,4,opt,name=publish,proto3" json:"publish,omitempty"`
+	Variables     []string               `protobuf:"bytes,5,rep,name=variables,proto3" json:"variables,omitempty"`
+	VolumesJson   []byte                 `protobuf:"bytes,6,opt,name=volumes_json,json=volumesJson,proto3" json:"volumes_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeployService) Reset() {
+	*x = DeployService{}
+	mi := &file_api_proto_agent_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeployService) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeployService) ProtoMessage() {}
+
+func (x *DeployService) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeployService.ProtoReflect.Descriptor instead.
+func (*DeployService) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *DeployService) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DeployService) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *DeployService) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *DeployService) GetPublish() int32 {
+	if x != nil {
+		return x.Publish
+	}
+	return 0
+}
+
+func (x *DeployService) GetVariables() []string {
+	if x != nil {
+		return x.Variables
+	}
+	return nil
+}
+
+func (x *DeployService) GetVolumesJson() []byte {
+	if x != nil {
+		return x.VolumesJson
+	}
+	return nil
+}
+
+type VolumeCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Action        string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Created       string                 `protobuf:"bytes,4,opt,name=created,proto3" json:"created,omitempty"`
+	Expires       int64                  `protobuf:"varint,5,opt,name=expires,proto3" json:"expires,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VolumeCommand) Reset() {
+	*x = VolumeCommand{}
+	mi := &file_api_proto_agent_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VolumeCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VolumeCommand) ProtoMessage() {}
+
+func (x *VolumeCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VolumeCommand.ProtoReflect.Descriptor instead.
+func (*VolumeCommand) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *VolumeCommand) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *VolumeCommand) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *VolumeCommand) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *VolumeCommand) GetCreated() string {
+	if x != nil {
+		return x.Created
+	}
+	return ""
+}
+
+func (x *VolumeCommand) GetExpires() int64 {
+	if x != nil {
+		return x.Expires
+	}
+	return 0
+}
+
+type Volume struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Driver        string                 `protobuf:"bytes,2,opt,name=driver,proto3" json:"driver,omitempty"`
+	Created       string                 `protobuf:"bytes,3,opt,name=created,proto3" json:"created,omitempty"`
+	Size          int64                  `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	References    int64                  `protobuf:"varint,5,opt,name=references,proto3" json:"references,omitempty"`
+	Removable     bool                   `protobuf:"varint,6,opt,name=removable,proto3" json:"removable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Volume) Reset() {
+	*x = Volume{}
+	mi := &file_api_proto_agent_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Volume) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Volume) ProtoMessage() {}
+
+func (x *Volume) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Volume.ProtoReflect.Descriptor instead.
+func (*Volume) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *Volume) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Volume) GetDriver() string {
+	if x != nil {
+		return x.Driver
+	}
+	return ""
+}
+
+func (x *Volume) GetCreated() string {
+	if x != nil {
+		return x.Created
+	}
+	return ""
+}
+
+func (x *Volume) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *Volume) GetReferences() int64 {
+	if x != nil {
+		return x.References
+	}
+	return 0
+}
+
+func (x *Volume) GetRemovable() bool {
+	if x != nil {
+		return x.Removable
+	}
+	return false
+}
+
+type VolumeResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	Volumes       []*Volume              `protobuf:"bytes,3,rep,name=volumes,proto3" json:"volumes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VolumeResult) Reset() {
+	*x = VolumeResult{}
+	mi := &file_api_proto_agent_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VolumeResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VolumeResult) ProtoMessage() {}
+
+func (x *VolumeResult) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VolumeResult.ProtoReflect.Descriptor instead.
+func (*VolumeResult) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *VolumeResult) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *VolumeResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *VolumeResult) GetVolumes() []*Volume {
+	if x != nil {
+		return x.Volumes
+	}
+	return nil
+}
+
+type FileCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Action        string                 `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Data          []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	Version       string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	Digest        []byte                 `protobuf:"bytes,5,opt,name=digest,proto3" json:"digest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileCommand) Reset() {
+	*x = FileCommand{}
+	mi := &file_api_proto_agent_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileCommand) ProtoMessage() {}
+
+func (x *FileCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileCommand.ProtoReflect.Descriptor instead.
+func (*FileCommand) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *FileCommand) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *FileCommand) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FileCommand) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *FileCommand) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *FileCommand) GetDigest() []byte {
+	if x != nil {
+		return x.Digest
+	}
+	return nil
+}
+
+type FileEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Directory     bool                   `protobuf:"varint,2,opt,name=directory,proto3" json:"directory,omitempty"`
+	Size          int64                  `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
+	Modified      int64                  `protobuf:"varint,4,opt,name=modified,proto3" json:"modified,omitempty"`
+	Version       string                 `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileEntry) Reset() {
+	*x = FileEntry{}
+	mi := &file_api_proto_agent_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileEntry) ProtoMessage() {}
+
+func (x *FileEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileEntry.ProtoReflect.Descriptor instead.
+func (*FileEntry) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *FileEntry) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FileEntry) GetDirectory() bool {
+	if x != nil {
+		return x.Directory
+	}
+	return false
+}
+
+func (x *FileEntry) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *FileEntry) GetModified() int64 {
+	if x != nil {
+		return x.Modified
+	}
+	return 0
+}
+
+func (x *FileEntry) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+type FileReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Error         string                 `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
+	Entries       []*FileEntry           `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	Data          []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	Eof           bool                   `protobuf:"varint,4,opt,name=eof,proto3" json:"eof,omitempty"`
+	Digest        []byte                 `protobuf:"bytes,5,opt,name=digest,proto3" json:"digest,omitempty"`
+	Root          string                 `protobuf:"bytes,6,opt,name=root,proto3" json:"root,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileReply) Reset() {
+	*x = FileReply{}
+	mi := &file_api_proto_agent_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileReply) ProtoMessage() {}
+
+func (x *FileReply) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_agent_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileReply.ProtoReflect.Descriptor instead.
+func (*FileReply) Descriptor() ([]byte, []int) {
+	return file_api_proto_agent_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *FileReply) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *FileReply) GetEntries() []*FileEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *FileReply) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *FileReply) GetEof() bool {
+	if x != nil {
+		return x.Eof
+	}
+	return false
+}
+
+func (x *FileReply) GetDigest() []byte {
+	if x != nil {
+		return x.Digest
+	}
+	return nil
+}
+
+func (x *FileReply) GetRoot() string {
+	if x != nil {
+		return x.Root
+	}
+	return ""
+}
+
 var File_api_proto_agent_proto protoreflect.FileDescriptor
 
 const file_api_proto_agent_proto_rawDesc = "" +
@@ -1459,8 +2071,9 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\bIdentity\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\x03R\x06hostId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12'\n" +
-	"\x0fcertificate_der\x18\x03 \x01(\fR\x0ecertificateDer\"\x88\x02\n" +
-	"\tHeartbeat\x12\x18\n" +
+	"\x0fcertificate_der\x18\x03 \x01(\fR\x0ecertificateDer\"\x87\x03\n" +
+	"\tHeartbeat\x12;\n" +
+	"\rvolume_result\x18\t \x01(\v2\x16.pilot.v1.VolumeResultR\fvolumeResult\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\"\n" +
 	"\fcapabilities\x18\x02 \x03(\tR\fcapabilities\x12.\n" +
 	"\bsnapshot\x18\x03 \x01(\v2\x12.pilot.v1.SnapshotR\bsnapshot\x12.\n" +
@@ -1468,15 +2081,20 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\x0escan_completed\x18\x05 \x01(\x03R\rscanCompleted\x126\n" +
 	"\n" +
 	"deployment\x18\x06 \x01(\v2\x16.pilot.v1.DeployResultR\n" +
-	"deployment\"\xd0\x01\n" +
-	"\aReceipt\x12\x17\n" +
+	"deployment\x12\x1b\n" +
+	"\tupdate_id\x18\a \x01(\tR\bupdateId\x12#\n" +
+	"\rupdate_status\x18\b \x01(\tR\fupdateStatus\"\xd4\x02\n" +
+	"\aReceipt\x12>\n" +
+	"\x0evolume_command\x18\b \x01(\v2\x17.pilot.v1.VolumeCommandR\rvolumeCommand\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\x03R\x06hostId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x121\n" +
 	"\acommand\x18\x03 \x01(\v2\x17.pilot.v1.DockerCommandR\acommand\x12%\n" +
 	"\x0escan_requested\x18\x04 \x01(\x03R\rscanRequested\x127\n" +
 	"\n" +
 	"deployment\x18\x05 \x01(\v2\x17.pilot.v1.DeployCommandR\n" +
-	"deployment\"\xd4\x01\n" +
+	"deployment\x12%\n" +
+	"\x0eagent_upstream\x18\x06 \x01(\tR\ragentUpstream\x12\x1b\n" +
+	"\tupdate_id\x18\a \x01(\tR\bupdateId\"\xd4\x01\n" +
 	"\rDockerCommand\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x0e\n" +
@@ -1556,8 +2174,9 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\tunix_nano\x18\x01 \x01(\x03R\bunixNano\x12\x14\n" +
 	"\x05level\x18\x02 \x01(\tR\x05level\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x0e\n" +
-	"\x02id\x18\x04 \x01(\tR\x02id\"\x81\x01\n" +
-	"\rTerminalInput\x12\x14\n" +
+	"\x02id\x18\x04 \x01(\tR\x02id\"\x9e\x01\n" +
+	"\rTerminalInput\x12\x1b\n" +
+	"\tprompt_id\x18\x06 \x01(\tR\bpromptId\x12\x14\n" +
 	"\x05shell\x18\x05 \x01(\tR\x05shell\x12\x1c\n" +
 	"\tassistant\x18\x04 \x01(\bR\tassistant\x12\x12\n" +
 	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
@@ -1570,8 +2189,11 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\x05ready\x18\x01 \x01(\bR\x05ready\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\fR\x06output\x12\x16\n" +
 	"\x06failed\x18\x03 \x01(\bR\x06failed\x12\x18\n" +
-	"\aaccount\x18\x04 \x01(\tR\aaccount\"\xcf\x01\n" +
-	"\rDeployCommand\x12\x0e\n" +
+	"\aaccount\x18\x04 \x01(\tR\aaccount\"\xa7\x02\n" +
+	"\rDeployCommand\x123\n" +
+	"\bservices\x18\t \x03(\v2\x17.pilot.v1.DeployServiceR\bservices\x12!\n" +
+	"\fvolumes_json\x18\n" +
+	" \x01(\fR\vvolumesJson\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05stack\x18\x02 \x01(\tR\x05stack\x12\x18\n" +
 	"\aservice\x18\x03 \x01(\tR\aservice\x12\x14\n" +
@@ -1582,10 +2204,56 @@ const file_api_proto_agent_proto_rawDesc = "" +
 	"\aexpires\x18\b \x01(\x03R\aexpires\"8\n" +
 	"\fDeployResult\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\asuccess\x18\x02 \x01(\bR\asuccess2\xef\x01\n" +
+	"\asuccess\x18\x02 \x01(\bR\asuccess\"\xa8\x01\n" +
+	"\rDeployService\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05image\x18\x02 \x01(\tR\x05image\x12\x12\n" +
+	"\x04port\x18\x03 \x01(\x05R\x04port\x12\x18\n" +
+	"\apublish\x18\x04 \x01(\x05R\apublish\x12\x1c\n" +
+	"\tvariables\x18\x05 \x03(\tR\tvariables\x12!\n" +
+	"\fvolumes_json\x18\x06 \x01(\fR\vvolumesJson\"\x7f\n" +
+	"\rVolumeCommand\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
+	"\acreated\x18\x04 \x01(\tR\acreated\x12\x18\n" +
+	"\aexpires\x18\x05 \x01(\x03R\aexpires\"\xa0\x01\n" +
+	"\x06Volume\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06driver\x18\x02 \x01(\tR\x06driver\x12\x18\n" +
+	"\acreated\x18\x03 \x01(\tR\acreated\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\x03R\x04size\x12\x1e\n" +
+	"\n" +
+	"references\x18\x05 \x01(\x03R\n" +
+	"references\x12\x1c\n" +
+	"\tremovable\x18\x06 \x01(\bR\tremovable\"`\n" +
+	"\fVolumeResult\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\x12*\n" +
+	"\avolumes\x18\x03 \x03(\v2\x10.pilot.v1.VolumeR\avolumes\"\x7f\n" +
+	"\vFileCommand\x12\x16\n" +
+	"\x06action\x18\x01 \x01(\tR\x06action\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x12\x16\n" +
+	"\x06digest\x18\x05 \x01(\fR\x06digest\"\x87\x01\n" +
+	"\tFileEntry\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
+	"\tdirectory\x18\x02 \x01(\bR\tdirectory\x12\x12\n" +
+	"\x04size\x18\x03 \x01(\x03R\x04size\x12\x1a\n" +
+	"\bmodified\x18\x04 \x01(\x03R\bmodified\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\"\xa2\x01\n" +
+	"\tFileReply\x12\x14\n" +
+	"\x05error\x18\x01 \x01(\tR\x05error\x12-\n" +
+	"\aentries\x18\x02 \x03(\v2\x13.pilot.v1.FileEntryR\aentries\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x12\x10\n" +
+	"\x03eof\x18\x04 \x01(\bR\x03eof\x12\x16\n" +
+	"\x06digest\x18\x05 \x01(\fR\x06digest\x12\x12\n" +
+	"\x04root\x18\x06 \x01(\tR\x04root2\xa8\x02\n" +
 	"\x06Agents\x126\n" +
 	"\bRegister\x12\x16.pilot.v1.Registration\x1a\x12.pilot.v1.Identity\x12@\n" +
-	"\aConsole\x12\x18.pilot.v1.TerminalOutput\x1a\x17.pilot.v1.TerminalInput(\x010\x01\x124\n" +
+	"\aConsole\x12\x18.pilot.v1.TerminalOutput\x1a\x17.pilot.v1.TerminalInput(\x010\x01\x127\n" +
+	"\x05Files\x12\x13.pilot.v1.FileReply\x1a\x15.pilot.v1.FileCommand(\x010\x01\x124\n" +
 	"\x04Logs\x12\x12.pilot.v1.LogBatch\x1a\x14.pilot.v1.LogControl(\x010\x01\x125\n" +
 	"\aConnect\x12\x13.pilot.v1.Heartbeat\x1a\x11.pilot.v1.Receipt(\x010\x01B\x14Z\x12pilot/api/proto;pbb\x06proto3"
 
@@ -1601,7 +2269,7 @@ func file_api_proto_agent_proto_rawDescGZIP() []byte {
 	return file_api_proto_agent_proto_rawDescData
 }
 
-var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_api_proto_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_api_proto_agent_proto_goTypes = []any{
 	(*Registration)(nil),      // 0: pilot.v1.Registration
 	(*Identity)(nil),          // 1: pilot.v1.Identity
@@ -1621,32 +2289,46 @@ var file_api_proto_agent_proto_goTypes = []any{
 	(*TerminalOutput)(nil),    // 15: pilot.v1.TerminalOutput
 	(*DeployCommand)(nil),     // 16: pilot.v1.DeployCommand
 	(*DeployResult)(nil),      // 17: pilot.v1.DeployResult
+	(*DeployService)(nil),     // 18: pilot.v1.DeployService
+	(*VolumeCommand)(nil),     // 19: pilot.v1.VolumeCommand
+	(*Volume)(nil),            // 20: pilot.v1.Volume
+	(*VolumeResult)(nil),      // 21: pilot.v1.VolumeResult
+	(*FileCommand)(nil),       // 22: pilot.v1.FileCommand
+	(*FileEntry)(nil),         // 23: pilot.v1.FileEntry
+	(*FileReply)(nil),         // 24: pilot.v1.FileReply
 }
 var file_api_proto_agent_proto_depIdxs = []int32{
-	7,  // 0: pilot.v1.Heartbeat.snapshot:type_name -> pilot.v1.Snapshot
-	5,  // 1: pilot.v1.Heartbeat.result:type_name -> pilot.v1.DockerResult
-	17, // 2: pilot.v1.Heartbeat.deployment:type_name -> pilot.v1.DeployResult
-	4,  // 3: pilot.v1.Receipt.command:type_name -> pilot.v1.DockerCommand
-	16, // 4: pilot.v1.Receipt.deployment:type_name -> pilot.v1.DeployCommand
-	8,  // 5: pilot.v1.Snapshot.interfaces:type_name -> pilot.v1.NetworkInterface
-	9,  // 6: pilot.v1.Snapshot.docker_environments:type_name -> pilot.v1.DockerEnvironment
-	10, // 7: pilot.v1.Snapshot.memory:type_name -> pilot.v1.Capacity
-	10, // 8: pilot.v1.Snapshot.root:type_name -> pilot.v1.Capacity
-	6,  // 9: pilot.v1.Snapshot.listeners:type_name -> pilot.v1.Listener
-	13, // 10: pilot.v1.LogBatch.lines:type_name -> pilot.v1.LogLine
-	0,  // 11: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
-	15, // 12: pilot.v1.Agents.Console:input_type -> pilot.v1.TerminalOutput
-	12, // 13: pilot.v1.Agents.Logs:input_type -> pilot.v1.LogBatch
-	2,  // 14: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
-	1,  // 15: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
-	14, // 16: pilot.v1.Agents.Console:output_type -> pilot.v1.TerminalInput
-	11, // 17: pilot.v1.Agents.Logs:output_type -> pilot.v1.LogControl
-	3,  // 18: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
-	15, // [15:19] is the sub-list for method output_type
-	11, // [11:15] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	21, // 0: pilot.v1.Heartbeat.volume_result:type_name -> pilot.v1.VolumeResult
+	7,  // 1: pilot.v1.Heartbeat.snapshot:type_name -> pilot.v1.Snapshot
+	5,  // 2: pilot.v1.Heartbeat.result:type_name -> pilot.v1.DockerResult
+	17, // 3: pilot.v1.Heartbeat.deployment:type_name -> pilot.v1.DeployResult
+	19, // 4: pilot.v1.Receipt.volume_command:type_name -> pilot.v1.VolumeCommand
+	4,  // 5: pilot.v1.Receipt.command:type_name -> pilot.v1.DockerCommand
+	16, // 6: pilot.v1.Receipt.deployment:type_name -> pilot.v1.DeployCommand
+	8,  // 7: pilot.v1.Snapshot.interfaces:type_name -> pilot.v1.NetworkInterface
+	9,  // 8: pilot.v1.Snapshot.docker_environments:type_name -> pilot.v1.DockerEnvironment
+	10, // 9: pilot.v1.Snapshot.memory:type_name -> pilot.v1.Capacity
+	10, // 10: pilot.v1.Snapshot.root:type_name -> pilot.v1.Capacity
+	6,  // 11: pilot.v1.Snapshot.listeners:type_name -> pilot.v1.Listener
+	13, // 12: pilot.v1.LogBatch.lines:type_name -> pilot.v1.LogLine
+	18, // 13: pilot.v1.DeployCommand.services:type_name -> pilot.v1.DeployService
+	20, // 14: pilot.v1.VolumeResult.volumes:type_name -> pilot.v1.Volume
+	23, // 15: pilot.v1.FileReply.entries:type_name -> pilot.v1.FileEntry
+	0,  // 16: pilot.v1.Agents.Register:input_type -> pilot.v1.Registration
+	15, // 17: pilot.v1.Agents.Console:input_type -> pilot.v1.TerminalOutput
+	24, // 18: pilot.v1.Agents.Files:input_type -> pilot.v1.FileReply
+	12, // 19: pilot.v1.Agents.Logs:input_type -> pilot.v1.LogBatch
+	2,  // 20: pilot.v1.Agents.Connect:input_type -> pilot.v1.Heartbeat
+	1,  // 21: pilot.v1.Agents.Register:output_type -> pilot.v1.Identity
+	14, // 22: pilot.v1.Agents.Console:output_type -> pilot.v1.TerminalInput
+	22, // 23: pilot.v1.Agents.Files:output_type -> pilot.v1.FileCommand
+	11, // 24: pilot.v1.Agents.Logs:output_type -> pilot.v1.LogControl
+	3,  // 25: pilot.v1.Agents.Connect:output_type -> pilot.v1.Receipt
+	21, // [21:26] is the sub-list for method output_type
+	16, // [16:21] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_agent_proto_init() }
@@ -1661,7 +2343,7 @@ func file_api_proto_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_agent_proto_rawDesc), len(file_api_proto_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

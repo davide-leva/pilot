@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	Agents_Register_FullMethodName = "/pilot.v1.Agents/Register"
 	Agents_Console_FullMethodName  = "/pilot.v1.Agents/Console"
+	Agents_Files_FullMethodName    = "/pilot.v1.Agents/Files"
 	Agents_Logs_FullMethodName     = "/pilot.v1.Agents/Logs"
 	Agents_Connect_FullMethodName  = "/pilot.v1.Agents/Connect"
 )
@@ -31,6 +32,7 @@ const (
 type AgentsClient interface {
 	Register(ctx context.Context, in *Registration, opts ...grpc.CallOption) (*Identity, error)
 	Console(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TerminalOutput, TerminalInput], error)
+	Files(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[FileReply, FileCommand], error)
 	Logs(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LogBatch, LogControl], error)
 	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Heartbeat, Receipt], error)
 }
@@ -66,9 +68,22 @@ func (c *agentsClient) Console(ctx context.Context, opts ...grpc.CallOption) (gr
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Agents_ConsoleClient = grpc.BidiStreamingClient[TerminalOutput, TerminalInput]
 
+func (c *agentsClient) Files(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[FileReply, FileCommand], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Agents_ServiceDesc.Streams[1], Agents_Files_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[FileReply, FileCommand]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Agents_FilesClient = grpc.BidiStreamingClient[FileReply, FileCommand]
+
 func (c *agentsClient) Logs(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[LogBatch, LogControl], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Agents_ServiceDesc.Streams[1], Agents_Logs_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Agents_ServiceDesc.Streams[2], Agents_Logs_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +96,7 @@ type Agents_LogsClient = grpc.BidiStreamingClient[LogBatch, LogControl]
 
 func (c *agentsClient) Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[Heartbeat, Receipt], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Agents_ServiceDesc.Streams[2], Agents_Connect_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Agents_ServiceDesc.Streams[3], Agents_Connect_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -98,6 +113,7 @@ type Agents_ConnectClient = grpc.BidiStreamingClient[Heartbeat, Receipt]
 type AgentsServer interface {
 	Register(context.Context, *Registration) (*Identity, error)
 	Console(grpc.BidiStreamingServer[TerminalOutput, TerminalInput]) error
+	Files(grpc.BidiStreamingServer[FileReply, FileCommand]) error
 	Logs(grpc.BidiStreamingServer[LogBatch, LogControl]) error
 	Connect(grpc.BidiStreamingServer[Heartbeat, Receipt]) error
 	mustEmbedUnimplementedAgentsServer()
@@ -115,6 +131,9 @@ func (UnimplementedAgentsServer) Register(context.Context, *Registration) (*Iden
 }
 func (UnimplementedAgentsServer) Console(grpc.BidiStreamingServer[TerminalOutput, TerminalInput]) error {
 	return status.Error(codes.Unimplemented, "method Console not implemented")
+}
+func (UnimplementedAgentsServer) Files(grpc.BidiStreamingServer[FileReply, FileCommand]) error {
+	return status.Error(codes.Unimplemented, "method Files not implemented")
 }
 func (UnimplementedAgentsServer) Logs(grpc.BidiStreamingServer[LogBatch, LogControl]) error {
 	return status.Error(codes.Unimplemented, "method Logs not implemented")
@@ -168,6 +187,13 @@ func _Agents_Console_Handler(srv interface{}, stream grpc.ServerStream) error {
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Agents_ConsoleServer = grpc.BidiStreamingServer[TerminalOutput, TerminalInput]
 
+func _Agents_Files_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(AgentsServer).Files(&grpc.GenericServerStream[FileReply, FileCommand]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Agents_FilesServer = grpc.BidiStreamingServer[FileReply, FileCommand]
+
 func _Agents_Logs_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(AgentsServer).Logs(&grpc.GenericServerStream[LogBatch, LogControl]{ServerStream: stream})
 }
@@ -198,6 +224,12 @@ var Agents_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "Console",
 			Handler:       _Agents_Console_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "Files",
+			Handler:       _Agents_Files_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
 		},
