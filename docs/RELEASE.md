@@ -1,8 +1,8 @@
 # Release di Pilot su GitHub
 
-Il [workflow](../.github/workflows/release.yml) compila per Linux amd64. Richiede un runner con accesso al registro npm di Gitea per scaricare `@avel/ui`. Usa il token automatico di GitHub Actions per scrivere su Packages e Releases. Il job di compilazione ha solo accesso in lettura al repository.
+Il [workflow](../.github/workflows/release.yml) compila per Linux amd64. Durante `npm ci` usa l’archivio di `@avel/ui` incluso in `frontend/vendor` e verificato tramite il lockfile, senza contattare il registro di Gitea. Usa il token automatico di GitHub Actions per scrivere su Packages e Releases. Il job di compilazione ha solo accesso in lettura al repository.
 
-1. Porta il progetto su GitHub includendo il workflow, il registro in `frontend/.npmrc` e i file in `deploy/debian`. Per rendere pubblici gli allegati della release usa un repository pubblico.
+1. Porta il progetto su GitHub includendo il workflow, `frontend/vendor`, `frontend/scripts`, `frontend/.npmrc` e i file in `deploy/debian`. Per rendere pubblici gli allegati della release usa un repository pubblico.
 2. Da **Actions → Pilot release → Run workflow** puoi provare la build senza pubblicare. Scarica l’artefatto `pilot-linux-amd64` con versione di prova `0.0.0`.
 3. Per pubblicare, invia al remote GitHub un nuovo tag stabile come `v1.2.3`. Ogni tag aggiorna anche `latest`, quindi pubblica le versioni in ordine crescente.
 4. Dopo la prima pubblicazione imposta [la visibilità del pacchetto GHCR](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) su **Public** per consentire il pull anonimo. Il nome è `ghcr.io/<owner>/pilot:1.2.3`, con owner in minuscolo.

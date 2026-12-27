@@ -6,13 +6,15 @@ Il setup guidato è disponibile per le nuove installazioni locali. Il [piano per
 
 ## Avvio locale
 
-Servono Docker Compose, Go compatibile con `go.mod`, Node.js con npm, Make e OpenSSL. Installare le dipendenze del frontend con accesso al registro di `@avel/ui`. La build web precede la compilazione Go perché il server incorpora `frontend/dist`.
+Servono Docker Compose, Go compatibile con `go.mod`, Node.js con npm, Make e OpenSSL. Il pacchetto `@avel/ui` è incluso in `frontend/vendor`. Per `npm ci` non serve raggiungere Gitea. La build web precede la compilazione Go perché il server incorpora `frontend/dist`.
 
 ```sh
 npm ci --prefix frontend
 make up
 curl -fsS http://127.0.0.1:8090/api/health
 ```
+
+Per aggiornare `@avel/ui` esegui `npm install` in `frontend`. Lo script `preinstall` controlla il registro configurato in `.npmrc` e scarica una nuova versione stabile compatibile con il vincolo precedente (`^0.5.0`, quindi `0.5.x`). Se il registro è irraggiungibile conserva la copia locale valida. Con `npm install --offline` salta il controllo remoto. Dopo un aggiornamento includi nello stesso commit il nuovo archivio `.tgz`, `package.json` e `package-lock.json`. Usa `npm ci` per riprodurre le versioni fissate.
 
 Aprire [Pilot](http://127.0.0.1:8090). Per modificare il frontend con aggiornamento automatico eseguire anche `npm run dev --prefix frontend` e aprire [Vite](http://127.0.0.1:5173). Vite inoltra le richieste API alla porta 8090. È possibile cambiare destinazione con `PILOT_API`.
 
