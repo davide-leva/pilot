@@ -120,6 +120,7 @@ func (a api) reviewRoutes(r chi.Router) {
 	}))
 	r.Post("/operations/reviews/{id}/cancel", a.authorized(func(w http.ResponseWriter, r *http.Request) {
 		_, err := a.db.ExecContext(r.Context(), `WITH rejected AS (UPDATE deployments d SET state='cancelled' FROM assistant_reviews r WHERE r.id=$1 AND r.owner_id=$2 AND r.scope='deploy:plan' AND d.id::text=r.id AND d.state='planned' RETURNING d.id)
+, cancelled_resource AS (UPDATE resource_plans p SET status='stale' FROM assistant_reviews r WHERE r.id=$1 AND r.owner_id=$2 AND p.id=r.id AND p.status='pending')
  UPDATE provider_plans p SET status='stale' FROM assistant_reviews r WHERE r.id=$1 AND r.owner_id=$2 AND r.scope!='deploy:plan' AND p.id=r.id AND p.status='pending'`, chi.URLParam(r, "id"), r.Context().Value(userKey{}))
 		if err != nil {
 			unavailable(w)

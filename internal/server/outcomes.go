@@ -69,26 +69,26 @@ type outcome struct {
 	} `json:"checks"`
 }
 
-func (f outcome) summary() string {
+func (f outcome) summary(l chatLanguage) string {
 	switch f.State {
 	case "healthy":
-		return "La release ha superato le verifiche configurate."
+		return l.text("The release passed all configured checks.")
 	case "verified":
-		return "Ho riletto il provider e verificato la modifica."
+		return l.text("I checked the provider again and verified the change.")
 	case "rolled_back":
-		return "La nuova release non ha superato i controlli. Pilot ha ripristinato e verificato quella precedente."
+		return l.text("The new release failed its checks. Pilot restored and verified the previous release.")
 	case "manual":
-		return "Il ripristino non è confermato. Controlla lo stack e lo storico del deploy prima di intervenire."
+		return l.text("Recovery is unconfirmed. Check the stack and deployment history before taking action.")
 	case "blocked", "stale", "superseded":
-		return "Il piano non è più applicabile. Ricontrolla la destinazione e prepara un nuovo piano."
+		return l.text("The plan is no longer applicable. Check the target and prepare a new plan.")
 	case "failed":
-		return "L’intervento è fallito. Controlla i passaggi eseguiti e lo stato attuale prima di riprovare."
+		return l.text("The operation failed. Check the steps already taken and the current status before trying again.")
 	case "completed":
 		if f.Action == "docker.stop" {
-			return "Arresto completato. La disponibilità HTTP non è prevista dopo lo stop."
+			return l.text("Shutdown complete. HTTP availability is not expected after shutdown.")
 		}
 		if len(f.Checks) == 0 {
-			return "Il job è terminato. Nessun servizio associato da verificare via HTTP."
+			return l.text("Job finished. No linked services require an HTTP check.")
 		}
 		var down, unknown, restored []string
 		for _, c := range f.Checks {
@@ -106,20 +106,20 @@ func (f outcome) summary() string {
 		}
 		var parts []string
 		if len(restored) > 0 {
-			parts = append(parts, "Il controllo HTTP è tornato positivo per "+strings.Join(restored, ", ")+".")
+			parts = append(parts, l.text("HTTP checks are passing again for ")+strings.Join(restored, ", ")+".")
 		}
 		if len(down) > 0 {
-			parts = append(parts, "Il job è terminato, ma il controllo HTTP è fallito per "+strings.Join(down, ", ")+". Verifica i log del servizio e la destinazione del proxy.")
+			parts = append(parts, l.text("The job finished, but HTTP checks failed for ")+strings.Join(down, ", ")+l.text(". Check the service logs and proxy target."))
 		}
 		if len(unknown) > 0 {
-			parts = append(parts, "Disponibilità HTTP non verificata per "+strings.Join(unknown, ", ")+". Controlla manutenzione e monitoraggio.")
+			parts = append(parts, l.text("HTTP availability unverified for ")+strings.Join(unknown, ", ")+l.text(". Check maintenance and monitoring."))
 		}
 		if len(parts) == 0 {
-			return "Tutti i servizi associati hanno risposto al controllo HTTP dopo il job."
+			return l.text("All linked services responded to the HTTP check after the job.")
 		}
 		return strings.Join(parts, " ")
 	}
-	return "Verifica in corso."
+	return l.text("Check in progress.")
 }
 func (o observer) lastOutcome(ctx context.Context, p principal) (outcome, error) {
 	var f outcome
@@ -130,6 +130,6 @@ func (o observer) lastOutcome(ctx context.Context, p principal) (outcome, error)
 	}
 	return f, err
 }
-func (f outcome) text() string {
-	return fmt.Sprintf("Piano %s · %s · %s UTC\n\n%s", f.Plan, f.Action, f.At.UTC().Format("02/01/2006 15:04:05"), f.summary())
+func (f outcome) text(l chatLanguage) string {
+	return fmt.Sprintf(l.text("Plan %s · %s · %s UTC\n\n%s"), f.Plan, f.Action, f.At.UTC().Format("02/01/2006 15:04:05"), f.summary(l))
 }

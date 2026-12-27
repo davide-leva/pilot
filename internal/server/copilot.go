@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	instance "pilot/internal/settings"
 
 	"pilot/internal/operations"
@@ -27,7 +28,14 @@ func knownScope(scope string) bool {
 	}
 	return false
 }
-func copilotEnabled() bool { v := instance.Get("PILOT_AI_MODE"); return v == "" || v == "copilot" }
+func copilotEnabled() bool {
+	// An explicit server policy takes precedence over the old setup default.
+	mode := os.Getenv("PILOT_AI_MODE")
+	if mode == "" {
+		mode = instance.Get("PILOT_AI_MODE")
+	}
+	return mode == "" || mode == "copilot"
+}
 func grantID(d delegation) string {
 	b, _ := json.Marshal(d)
 	return fmt.Sprintf("%x", sha256.Sum256(b))

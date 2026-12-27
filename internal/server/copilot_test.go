@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -52,6 +53,13 @@ func TestAssistantCopilot(t *testing.T) {
 		return id, `{"version":"` + v + `"}`
 	}
 	id, v := prepare()
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/operations/history", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(recorder, req)
+	if recorder.Code != 200 || !json.Valid(recorder.Body.Bytes()) {
+		t.Fatal(recorder.Body.String())
+	}
 	call(t, h, "POST", "operations/"+id+"/cancel", v, token, 200)
 	call(t, h, "POST", "operations/"+id+"/confirm", v, token, 409)
 	id, v = prepare()
@@ -84,7 +92,7 @@ func TestAssistantCopilot(t *testing.T) {
 	var conversation string
 	check(db.QueryRow("SELECT conversation_id FROM operations WHERE id=$1", id).Scan(&conversation))
 	o := observer{api: api{db: db}, engine: e}
-	chat := principal{user: 1, client: "chat", conversation: conversation, allow: adminGrants()}
+	chat := principal{lang: "it", user: 1, client: "chat", conversation: conversation, allow: adminGrants()}
 	history, err := o.read(ctx, chat, "service_history", json.RawMessage(`{"resource":"1"}`))
 	check(err)
 	if len(history.Items) != 1 || history.Items[0]["failed_http"] != float64(1) || history.Items[0]["http_samples"] != float64(2) {
@@ -172,4 +180,35 @@ func TestAssistantCopilot(t *testing.T) {
 		t.Fatal(reply)
 	}
 
+	snapshot, err = o.planSnapshot(ctx, chat)
+	check(err)
+	if !strings.Contains(string(snapshot), `"review":{`) {
+		t.Fatal(string(snapshot))
+	}
+	chat.view = strings.Repeat("a", 32)
+	chat.session = sha256.Sum256([]byte(token))
+	chat.allow["console:session"] = []string{"*"}
+	grantCtx, revoke := context.WithCancel(ctx)
+	defer revoke()
+	g := &consoleGrant{registry: &consoleRegistry{db: db}, user: 1, view: chat.view, conversation: conversation, session: chat.session, ctx: grantCtx, expires: time.Now().Add(time.Hour)}
+	g.seen.Store(time.Now().UnixMilli())
+	chat.terminal = g
+	_, err = db.Exec("UPDATE services SET maintenance_until=NULL WHERE id=1")
+	check(err)
+	for _, want := range []string{"queued", "planned"} {
+		result, err := o.respond(ctx, chat, "/stack 1 start web", nil)
+		check(err)
+		if len(result.Sources) != 1 || !result.Sources[0].Automatic {
+			t.Fatal(result)
+		}
+		check(db.QueryRow("SELECT state FROM operations WHERE id=$1", result.Sources[0].Plan).Scan(&status))
+		if status != want {
+			t.Fatal(status, result)
+		}
+		revoke()
+	}
+	check(db.QueryRow("SELECT state FROM operations WHERE id=$1", reply.Sources[0].Plan).Scan(&status))
+	if status != "planned" {
+		t.Fatal("old proposal changed", status)
+	}
 }
