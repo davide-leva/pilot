@@ -25,11 +25,12 @@ func Run(ctx context.Context, db *sql.DB, v *secrets.Vault) {
 			}
 		}
 	}()
+	checks := newScheduler(ctx)
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
 		step, cancel := context.WithTimeout(ctx, 9*time.Second)
-		resources, err := Sample(step, db)
+		resources, err := sample(step, db, checks)
 		cancel()
 		if err != nil {
 			log.Print("Monitoraggio: campione non acquisito: ", err)
@@ -46,11 +47,15 @@ func Run(ctx context.Context, db *sql.DB, v *secrets.Vault) {
 		}
 	}
 }
-func Sample(ctx context.Context, db *sql.DB) (Resources, error) {
+func Sample(ctx context.Context, db *sql.DB) (Resources, error) { return sample(ctx, db, nil) }
+func sample(ctx context.Context, db *sql.DB, checks *scheduler) (Resources, error) {
 	now := time.Now()
 	resources, services, err := collect(ctx, db, now)
 	if err != nil {
 		return nil, err
+	}
+	if checks != nil {
+		checks.update(now, services)
 	}
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 12)
@@ -76,8 +81,10 @@ func Sample(ctx context.Context, db *sql.DB) (Resources, error) {
 	resources["service"] = []Resource{}
 	for _, s := range services {
 		// A maintenance switch or target edit during the probe invalidates the result.
-		res, e := tx.ExecContext(ctx, `INSERT INTO monitor_samples(service_id,sampled_at,status,response_ms,http_target,http_code)
- SELECT id,$2,$3,$4,CASE WHEN $8 THEN md5(upstream) END,$9 FROM services WHERE id=$1 AND upstream=$5 AND coalesce(maintenance_until>now(),false)=$6 AND tls=$7`, s.ID, now, s.Status, s.Latency, s.Upstream, s.Maintenance, s.TLS, s.HTTPProbe, s.HTTPCode)
+		health := s.summary(now)
+		payload, _ := json.Marshal(health)
+		res, e := tx.ExecContext(ctx, `INSERT INTO monitor_samples(service_id,sampled_at,status,response_ms,http_target,http_code,health,health_revision)
+ SELECT id,$2,$3,$4,CASE WHEN $8 THEN md5(upstream) END,$9,$10,health_revision FROM services WHERE id=$1 AND upstream=$5 AND (SELECT active FROM service_maintenance WHERE id=services.id)=$6 AND tls=$7 AND health_revision=$11`, s.ID, now, s.Status, s.Latency, s.Upstream, s.Maintenance, s.TLS, s.HTTPProbe, s.HTTPCode, payload, s.Revision)
 		if e != nil {
 			return nil, e
 		}
@@ -85,17 +92,22 @@ func Sample(ctx context.Context, db *sql.DB) (Resources, error) {
 			continue
 		}
 		x := Resource{"id": strconv.FormatInt(s.ID, 10), "name": s.Name, "skip": s.Maintenance, "tls": map[bool]string{true: "yes", false: "no"}[s.TLS]}
-		if s.Status != "unknown" && !s.Maintenance {
-			if s.Sample.Valid {
+		if health.Code != "unknown" && !s.Maintenance {
+			if s.Sample.Valid && !s.Published {
 				x["sample"] = float64(s.Sample.Time.UnixMilli())
 			}
+			available := health.Code == "up"
+			if s.Published {
+				available = health.Checks["public"].Code == "up"
+			}
+			x["available"] = available
 			_, e = tx.ExecContext(ctx, `INSERT INTO monitor_history(service_id,bucket,first_seen,last_seen,observed,healthy)
  VALUES($1,date_bin(interval '30 minutes',$2::timestamptz,timestamptz '2000-01-01 UTC'),$2,$2,1,$3)
- ON CONFLICT(service_id,bucket) DO UPDATE SET last_seen=excluded.last_seen,observed=monitor_history.observed+1,healthy=monitor_history.healthy+excluded.healthy`, s.ID, now, map[bool]int{true: 1}[s.Status == "up"])
+ ON CONFLICT(service_id,bucket) DO UPDATE SET last_seen=excluded.last_seen,observed=monitor_history.observed+1,healthy=monitor_history.healthy+excluded.healthy`, s.ID, now, map[bool]int{true: 1}[available])
 			if e != nil {
 				return nil, e
 			}
-			x["status"] = s.Status
+			x["status"] = health.Code
 		}
 		resources["service"] = append(resources["service"], x)
 	}

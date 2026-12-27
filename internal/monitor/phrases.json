@@ -14,6 +14,7 @@
   "states": {
     "down": ["risulta offline", "non risulta offline"],
     "up": ["è online", "non risulta online"],
+    "degraded": ["risulta degradato", "non risulta degradato"],
     "error": ["segnala un errore", "non segnala errori"],
     "conflict": ["è in conflitto", "non è in conflitto"],
     "running": ["è in esecuzione", "non è in esecuzione"],

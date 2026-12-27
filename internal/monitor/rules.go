@@ -27,7 +27,7 @@ type Rule struct {
 }
 
 var fields = map[string]map[string][]string{
-	"service":   {"status": {"up", "down", "error"}, "tls": {"yes", "no"}},
+	"service":   {"status": {"up", "down", "error", "degraded"}, "tls": {"yes", "no"}},
 	"host":      {"online": {"up", "down"}, "cpu": nil, "memory": nil, "disk": nil, "offline": nil},
 	"container": {"state": {"running", "exited", "paused", "restarting", "dead"}, "image": {"yes", "no"}, "cpu": nil, "ram": nil},
 	"cert":      {"expiry": nil},

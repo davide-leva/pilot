@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"pilot/internal/monitor"
+	"pilot/internal/secrets"
 )
 
 const monitorSQL = `SELECT json_build_object(
@@ -17,11 +18,10 @@ const monitorSQL = `SELECT json_build_object(
  'webhook',$3::boolean AND EXISTS(SELECT FROM secrets WHERE ref='secret://monitor/webhook'),
  'telegram',$1::boolean AND EXISTS(SELECT 1 FROM secrets WHERE ref='secret://monitor/telegram'),
  'services',coalesce((SELECT json_agg(json_build_object(
- 'id',s.id,'name',s.name,'domain',s.domain,'tls',s.tls,'maintenance',coalesce(s.maintenance_until>now(),false),
+ 'id',s.id,'name',s.name,'domain',s.domain,'tls',s.tls,'maintenance_countdown',sm.maintenance_countdown,'maintenance',sm.active,'maintenance_manual',sm.manual,'maintenance_auto',sm.automatic,'maintenance_page',sm.maintenance_page,'maintenance_managed',sm.managed,
  'maintenance_until',s.maintenance_until,
- 'status',json_build_object('code',CASE WHEN m.sampled_at>now()-interval '16 seconds' AND m.status!='maintenance' THEN m.status ELSE 'unknown' END,
- 'response_ms',CASE WHEN m.sampled_at>now()-interval '16 seconds' THEN m.response_ms END)) ORDER BY s.name)
- FROM services s LEFT JOIN LATERAL (SELECT * FROM monitor_samples WHERE service_id=s.id ORDER BY sampled_at DESC LIMIT 1)m ON true),'[]'),
+ 'status',h.status) ORDER BY s.name)
+ FROM services s JOIN service_maintenance sm USING(id) JOIN service_health h USING(id)),'[]'),
  'history',coalesce((SELECT json_object_agg(service_id,series) FROM (
  SELECT service_id,json_agg(json_build_object('start',first_ms,'end',last_ms,'count',n,'state',ratio) ORDER BY first_ms) series FROM (
  SELECT service_id,extract(epoch FROM first_seen)*1000 first_ms,extract(epoch FROM last_seen)*1000 last_ms,
@@ -37,16 +37,17 @@ func (a api) monitoring(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Write(raw)
 }
-func (a api) monitorChange(w http.ResponseWriter, r *http.Request) {
+func (a api) monitorChange(w http.ResponseWriter, r *http.Request, v *secrets.Vault) {
 	var in struct {
-		Revision int64          `json:"revision"`
-		Rules    []monitor.Rule `json:"rules"`
-		Service  int64          `json:"service_id"`
-		Minutes  *int           `json:"minutes"`
+		Revision  int64          `json:"revision"`
+		Rules     []monitor.Rule `json:"rules"`
+		Service   int64          `json:"service_id"`
+		Countdown *int           `json:"maintenance_countdown"`
+		Minutes   *int           `json:"minutes"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Revision < 1 || (in.Service == 0) == (in.Rules == nil) || in.Service < 0 || (in.Service > 0) != (in.Minutes != nil) || in.Minutes != nil && (*in.Minutes < 0 || *in.Minutes > 10080) {
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Revision < 1 || in.Countdown != nil && (in.Service <= 0 || *in.Countdown < 0 || *in.Countdown > 120) || (in.Service == 0) == (in.Rules == nil) || in.Service < 0 || (in.Service > 0) != (in.Minutes != nil) || in.Minutes != nil && (*in.Minutes < 0 || *in.Minutes > 10080) {
 		fail(w, 400, "Configurazione non valida")
 		return
 	}
@@ -84,7 +85,7 @@ func (a api) monitorChange(w http.ResponseWriter, r *http.Request) {
 			msg = "Manutenzione terminata"
 		}
 		var name string
-		if tx.QueryRowContext(ctx, "UPDATE services SET maintenance_until=$1 WHERE id=$2 RETURNING name,id::text", until, in.Service).Scan(&name, &resource) != nil {
+		if tx.QueryRowContext(ctx, "UPDATE services SET maintenance_until=$1,maintenance_countdown=coalesce($3,maintenance_countdown),maintenance_page=CASE WHEN $3 IS NOT NULL AND $3<>maintenance_countdown AND maintenance_page='on' THEN 'pending' ELSE maintenance_page END WHERE id=$2 RETURNING name,id::text", until, in.Service, in.Countdown).Scan(&name, &resource) != nil {
 			fail(w, 404, "Servizio non disponibile")
 			return
 		}
@@ -141,6 +142,10 @@ func (a api) monitorChange(w http.ResponseWriter, r *http.Request) {
 	if err != nil || tx.Commit() != nil {
 		unavailable(w)
 		return
+	}
+	if in.Service != 0 {
+		x := executor{api: a, vault: v}
+		x.syncMaintenance(ctx, in.Service)
 	}
 	json.NewEncoder(w).Encode(map[string]int64{"revision": rev + 1})
 }

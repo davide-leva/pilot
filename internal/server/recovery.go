@@ -30,10 +30,10 @@ func RecoveryLogs(b *logs.Broker) func(context.Context, int64) map[string]int {
 }
 
 const recoveryTargets = `SELECT t.id,t.name,t.host_id,t.resolved_id,md5(t.upstream),t.upstream
- FROM service_targets t JOIN services s ON s.id=t.id JOIN docker_environments d ON d.id=t.docker_env_id
+ FROM service_targets t JOIN services s ON s.id=t.id JOIN service_maintenance sm ON sm.id=t.id JOIN docker_environments d ON d.id=t.docker_env_id
  JOIN agents a ON a.host_id=t.host_id WHERE d.local_id='local' AND t.container_state='running'
  AND t.resolved_id=t.docker_container_id AND 'docker.control.v1'=ANY(a.capabilities)
- AND NOT coalesce(s.maintenance_until>now(),false)`
+ AND NOT sm.active`
 
 func (a api) recovery(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -93,7 +93,7 @@ func (a api) recovery(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "Regola già sospesa o assente")
 			return
 		}
-		finishCatalog(w, r, tx, "Riavvio automatico sospeso · "+in.ID, in.ID)
+		finishCatalog(w, r, tx, "Automatic restart suspended · "+in.ID, in.ID)
 		return
 	}
 	if in.Action != "enable" || in.Failures < 3 || in.Failures > 10 || in.Cooldown < 15 || in.Cooldown > 1440 {
@@ -123,5 +123,5 @@ func (a api) recovery(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Esiste già una regola per questo servizio o container")
 		return
 	}
-	finishCatalog(w, r, tx, "Riavvio automatico autorizzato · "+name+" · "+id, id)
+	finishCatalog(w, r, tx, "Automatic restart authorized · "+name+" · "+id, id)
 }

@@ -101,7 +101,11 @@ func exportMetrics(ctx context.Context, resources Resources) {
 				}
 			}
 			if state, ok := x["status"].(string); ok {
-				fmt.Fprintf(&out, "pilot_service_up{resource=%q} %d\n", x["id"], map[bool]int{true: 1}[state == "up"])
+				available, measured := x["available"].(bool)
+				if !measured {
+					available = state == "up"
+				}
+				fmt.Fprintf(&out, "pilot_service_up{resource=%q} %d\n", x["id"], map[bool]int{true: 1}[available])
 			}
 		}
 	}

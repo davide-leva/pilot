@@ -82,4 +82,26 @@ func TestMonitorWorker(t *testing.T) {
 	if fmt.Sprint(report["revision"]) != "4" || len(report["history"].(map[string]any)) != 1 {
 		t.Fatal(report)
 	}
+	status := func(report map[string]any) any {
+		return report["services"].([]any)[0].(map[string]any)["status"].(map[string]any)["code"]
+	}
+	if status(report) != "error" {
+		t.Fatal(status(report))
+	}
+	var revision string
+	must(db.QueryRow("SELECT health_revision FROM services WHERE id=1").Scan(&revision))
+	update := func(path string, want int) {
+		call(t, router, "PUT", "services/1/health", fmt.Sprintf(`{"health_revision":"%s","health_config":{"path":"%s","codes":"200-299,401","interval":15,"public_interval":30,"timeout":3,"failures":3,"skip_origin_tls_verify":true}}`, revision, path), token, want)
+	}
+	update("//other.test", 400)
+	update("/ready", 200)
+	var skipped bool
+	must(db.QueryRow("SELECT health_config->>'skip_origin_tls_verify' FROM services WHERE id=1").Scan(&skipped))
+	if !skipped {
+		t.Fatal("origin verification preference not saved")
+	}
+	update("/old", 409)
+	if status(call(t, router, "GET", "monitor", "", token, 200)) != "unknown" {
+		t.Fatal("old result survived configuration change")
+	}
 }
