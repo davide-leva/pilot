@@ -1,79 +1,79 @@
-# B17 · Prima installazione in produzione
+# B17 · First production installation
 
-**Setup locale disponibile. Preparazione alla produzione in corso.** Obiettivo della prima beta è osservare uno o due host reali e poter rimuovere Pilot senza interrompere i servizi gestiti. Le procedure disponibili oggi sono nel [README](../README.md#avvio-locale). Il [piano operativo](PIANO_OPERATIVO.md#b17--preparazione-alla-produzione) elenca le consegne da verificare.
+**Local setup is available. Production readiness checks are in progress.** The goal of the first beta is to observe one or two real hosts and to remove Pilot without interrupting the managed services. The procedures available today are in the [user guide](USER_GUIDE.md#build-and-run-locally). The [Roadmap](ROADMAP.md#b17--production-readiness) lists the deliveries to check.
 
-## Punto di partenza
+## Starting point
 
-Sul commit `b1e255f` sono stati verificati build standard, test Go con PostgreSQL isolato, 75 test frontend e `go vet`. Su un’istanza temporanea sono riusciti il login, la registrazione di un agent e il ripristino di un dump PostgreSQL con il contenuto originale di `/state`. Dopo il ripristino il server ha aperto il vault, il riferimento al secret di prova era presente e l’agent si è ricollegato con la stessa identità. Restano da provare il recupero su una macchina diversa, la risoluzione di un secret ripristinato e il funzionamento prolungato su infrastruttura reale.
+At commit `b1e255f`, the standard builds, Go tests with isolated PostgreSQL, 75 frontend tests and `go vet` passed. On a temporary instance, the team signed in, registered an agent and restored a PostgreSQL dump with the original content of `/state`. After the restoration the server opened the vault, the reference to the test secret was present and the agent reconnected with the same identity. Pending checks include recovery on a different machine, resolution of a restored secret and prolonged operation on real infrastructure.
 
-La procedura per una nuova installazione locale è nel [README](../README.md#avvio-locale). HTTP e gRPC restano su loopback. Il wizard salva stato e impostazioni in PostgreSQL, protegge il secondo fattore con la chiave del vault e riutilizza le API di inventario. La configurazione amministrativa avanzata, il profilo HTTPS, l’installazione systemd e il ripristino completo sono attività successive. Le sezioni seguenti descrivono il traguardo di produzione.
+The procedure for a new local installation is in the [user guide](USER_GUIDE.md#build-and-run-locally). HTTP and gRPC remain on loopback. The wizard saves status and settings in PostgreSQL, protects the second factor with the vault key and reuses inventory APIs. Advanced administrative configuration, HTTPS profile, systemd installation and full restoration are successive tasks. The following sections describe the production rollout plan.
 
-## Bootstrap iniziale
+## Initial bootstrap
 
-**Obiettivo di installazione.** Con PostgreSQL incluso si deve poter arrivare alla prima dashboard senza scrivere a mano alcuna variabile nel file `.env`. L’amministratore può completare le integrazioni in seguito, da **Impostazioni**.
+**Installation target.** With PostgreSQL included you must be able to get to the first dashboard without writing any variable in the `.env` file. The administrator can complete the integrations later, from **Settings**.
 
-### Prima di aprire AvelStudio
+### Before opening AvelStudio
 
-L’installatore prepara i volumi persistenti, genera una credenziale casuale per PostgreSQL e la fornisce ai soli servizi che la usano tramite un file protetto. Se si usa un database esterno, indica come fornire la connessione e il riferimento alla credenziale. Mantiene la CA e la chiave del vault in `/state`, separate dal database.
+The installer prepares persistent volumes, generates a random credential for PostgreSQL and provides it to the services that use it through a protected file. If you use an external database, it indicates how to provide the connection and reference to the credential. Maintains the CA and the vault key in `/state`, separated from the database.
 
-A database nuovo, Pilot espone la configurazione iniziale su un canale locale o privato protetto. L’operatore ottiene dal comando locale un codice monouso a scadenza breve. Il codice non compare negli URL o nei log. Un codice scaduto si rigenera localmente invalidando il precedente. La sola raggiungibilità della pagina non dà diritto a creare l’amministratore.
+In a new database, Pilot exposes the initial configuration on a local or private protected channel. The operator gets a short-term single-use code from the local command. The code does not appear in the URLs or logs. An expired code regenerates locally by invalidating the previous one. The only accessibility of the page does not entitle you to create the administrator.
 
-### Procedura guidata al primo accesso
+### First-run wizard
 
-AvelStudio apre direttamente il primo passo. La barra di avanzamento mostra il passo corrente, quelli completati e quelli rimandati. Ogni schermata spiega cosa serve, offre **Indietro** e **Continua** e conserva le scelte già confermate. **Configura più tardi** è disponibile per le integrazioni facoltative. Gli errori si correggono nel passo interessato senza ricominciare. I moduli e i dialog usano `@avel/ui`.
+AvelStudio opens the first step directly. The progress bar shows the current step, the completed and the postponed ones. Each screen explains what it takes, offers **Back** and **Continue** and keeps the choices already confirmed. **Set up later** is available for optional integrations. Errors are corrected in the affected step without starting again. Modules and dialogues use `@avel/ui`.
 
-| Passo | Cosa fa l’utente | Cosa verifica Pilot |
+| Step | What the user does | What is Pilot |
 | --- | --- | --- |
-| 1 · Amministratore | Inserisce il codice, crea il primo amministratore, sceglie la password e decide se attivare il secondo fattore. Se lo attiva, salva i codici di recupero. | Creazione dell’account e consumo del codice sono atomici. Una seconda richiesta concorrente non crea un altro amministratore. I passi successivi richiedono una sessione autenticata. |
-| 2 · Provider | Sceglie fra Nginx Proxy Manager, Cloudflare e Gitea. Per ciascuno inserisce solo i dati pertinenti, seleziona **Verifica connessione** e può aggiungere un altro provider. | Distingue connessione riuscita, credenziali respinte, permessi insufficienti e destinazione irraggiungibile. Mostra quali risorse si possono leggere. Nessuna scrittura sul provider durante la prova. |
-| 3 · Agent | Inserisce l’indirizzo gRPC, sceglie le opzioni ed esegue il comando con pilot-agent. Può ripetere **Aggiungi host** per ogni altro host senza uscire dalla schermata. | Aggiorna lo stato di ciascun host in diretta. Abilita **Continua** al primo collegamento verificato. È possibile uscire e riprendere da qui. |
-| 4 · Monitoraggio e notifiche | Conferma nome dell’istanza, URL pubblico e fuso orario. Sceglie i servizi da osservare e, se desiderato, Telegram, Gotify o Webhook. | Mostra l’esito di ogni controllo. **Invia prova** richiede un’azione esplicita e indica il destinatario. Il pannello resta disponibile senza canali esterni. |
-| 5 · Assistente e integrazioni facoltative | Può scegliere OpenAI o Ollama, modello e limiti di costo, oppure proseguire senza AI. Può rimandare MCP e telemetria esterna. | Verifica la configurazione e anticipa eventuali costi prima di una prova. La chat parte in Lettura e il bootstrap non concede Full Access. |
-| 6 · Riepilogo | Rivede provider, host connessi, servizi, canali e passaggi rimandati. Con **Modifica** torna al passo scelto. Con **Apri dashboard** conclude la procedura. | Rilegge lo stato corrente e distingue i controlli riusciti, falliti e saltati. Le attività rimandate restano raggiungibili da Impostazioni senza riaprire il bootstrap. |
+| 1 · Administrator | Enter the code, create the first administrator, choose the password and decide if to activate the second factor. If you activate it, save the recovery codes. | Account creation and code consumption are atomic. A second competitor request does not create another administrator. The next steps require an authenticated session. |
+| 2 · Providers | Choose between Nginx Proxy Manager, Cloudflare and Gitea. For each one only enters the relevant data, select **Verify connection** and can add another provider. | Distingue successful connection, rejected credentials, insufficient permissions and unreachable destination. Show which resources you can read. No writing on the provider during testing. |
+| 3 · Agent | Enter the gRPC address, choose the options and run the command with pilot-agent. You can repeat **Add host** for each other host without exiting the screen. | Update the status of each live host. Enable **Continue** to the first verified connection. You can get out and get back from here. |
+| 4 · Monitoring and notifications | Confirm instance name, public URL and time zone. Choose services to observe and, if desired, Telegram, Gotify or Webhook. | Shows the outcome of every control. **Send test** requires explicit action and indicates the recipient. The panel remains available without external channels. |
+| 5 · Assistant and optional integrations | You can choose OpenAI or Ollama, model and cost limits, or continue without AI. It can send MCP and external telemetry. | Check the configuration and anticipate any costs before a test. The chat starts in Reading and the bootstrap does not grant Full Access. |
+| 6 · Summary | Revede providers, connected hosts, services, channels and delayed steps. With **Edit** back to the chosen step. **Open dashboard** concludes the procedure. | It rereads the current state and distinguishes the successful, failed and jumped controls. Rescheduled tasks remain accessible from Settings without reopening the bootstrap. |
 
-### Indicatore di connessione degli agent
+### Agent connection indicator
 
-Ogni host segue lo stesso flusso, anche se ospita Pilot. Il comando Bash include il token monouso e le opzioni selezionate. Il pannello si chiude alla registrazione dell’invito corrispondente. Rimangono hostname, IP visto da Pilot, disponibilità Docker e stato.
+Each host follows the same stream, even if it hosts Pilot. The Bash command includes the single-use token and selected options. The panel closes to the recording of the corresponding invitation. Hostname remains, IP seen from Pilot, Docker availability and status.
 
-- **In attesa** indica che l’invito è valido e non è stato usato.
-- **Registrato** indica che l’agent ha ricevuto l’identità e Pilot attende il primo heartbeat autenticato.
-- **Connesso** appare solo dopo il primo heartbeat sul canale mTLS. Generare o copiare il comando non completa il passo.
-- **Disconnesso** indica che l’agent ha superato la soglia di 30 secondi senza heartbeat. Alla riconnessione si aggiorna la stessa riga. L’assenza di Docker va indicata separatamente e non rende offline l’host.
-- **Invito scaduto** o **Errore di registrazione** spiegano cosa correggere. Si può rigenerare il solo invito interessato, invalidando il precedente e conservando gli altri collegamenti.
+- **Pending** indicates that the invitation is valid and has not been used.
+- **Registered** indicates that the agent received the identity and Pilot awaits the first authenticated heartbeat.
+- **Connected** appears only after the first heartbeat on the mTLS channel. Generate or copy the command does not complete the step.
+- **Disconnected** indicates that the agent exceeded the threshold of 30 seconds without heartbeat. The same line is updated at reconnection. Docker's absence should be indicated separately and does not make the host offline.
+- **Expired invitation** or **Registration error** explain what to correct. You can regenerate the only interested invitation, invalidating the previous one and keeping the other links.
 
-**Prova di accettazione.** Registrare un host, verificare la scomparsa del comando e attendere il badge verde. Selezionare **Aggiungi host** e registrare il secondo. Scollegare e ricollegare un agent e controllare che le due righe restino distinte.
+**Acceptance test.** Register a host, check the missing command and wait for the green badge. Select **Add host** and record the second. Disconnect and reconnect an agent and check that the two rows remain distinct.
 
-### Ripresa e chiusura
+### Resume and finish setup
 
-Il server salva i progressi dopo ogni passaggio e ogni collegamento confermato. Un riavvio riprende dal primo passaggio incompleto. Dopo la creazione dell’amministratore si accede sempre con login. Un’istanza già configurata o ripristinata non riapre il bootstrap. Se mancano chiavi attese, il server segnala un errore di ripristino e non genera sostituti.
+The server saves progress after each step and every confirmed link. A reboot resumes from the first incomplete passage. After the creation of the administrator is always accessed with login. An already configured or restored instance does not reopen bootstrap. If there are no expected keys, the server reports a recovery error and does not generate substitutes.
 
-I moduli sono gli stessi usati nelle Impostazioni. Nessun token di servizi esterni è necessario per terminare. AI, MCP, scritture sui provider, deploy automatici e ripristini autonomi partono disattivati.
+Modules are the same used in Settings. No tokens of external services is necessary to end. AI, MCP, provider writes, automatic deployments and autonomous restores leave disabled.
 
-## Dove configurare ciascun valore
+## Where to configure each value
 
-| Ambito | Configurazione prevista | Applicazione |
+| Scope | Configuration planned | Application |
 | --- | --- | --- |
-| Installazione | Volumi, porte di ascolto, database esterno, percorsi dei file protetti, eventuali limiti imposti dal gestore | Valori predefiniti per Compose. Variabili opzionali solo per deroghe necessarie prima dell’avvio. |
-| Impostazioni di Pilot | Identità dell’istanza, URL, fuso orario, NPM, Cloudflare, Gitea, progetti, servizi, controlli HTTP, VictoriaLogs e VictoriaMetrics | Persistenza in PostgreSQL. Verifica delle destinazioni e degli accessi prima dell’attivazione. |
-| Notifiche e assistente | Telegram, Gotify, Webhook, OpenAI o Ollama, modello, limiti di costo, conservazione, client MCP e relativi permessi | Modifiche amministrative a runtime. Le prove che inviano dati o comportano costi richiedono un’azione esplicita. |
-| Credenziali | Token, password dei provider, chiavi API e segreti dei webhook | Valori cifrati nel vault. Le impostazioni conservano solo riferimenti. Nessun valore in chiaro nelle letture, nei log o nell’audit. |
-| Autorizzazioni | Destinazioni consentite, scritture, deploy e regole autonome | Un amministratore abilita ogni funzione separatamente entro i limiti dell’installazione. Una regola B16 richiede comunque l’autorizzazione specifica in Operations. |
-| Singolo host | Identità mTLS, socket Docker, account Linux e abilitazione della shell | Controllo locale dell’operatore dell’host. Full Access vale per tutti gli host abilitati solo durante la chat autorizzata. |
+| Installation | Volumes, listening ports, external databases, protected file paths, any limits imposed by the operator | Default values for Compose. Optional variables only for necessary derogations before startup. |
+| Pilot Settings | Application identity, URL, time zone, NPM, Cloudflare, Gitea, projects, services, HTTP, VictoriaLogs and VictoriaMetrics checks | Persistence in PostgreSQL. Check destinations and accesses before activation. |
+| Notifications and assistant | Telegram, Gotify, Webhook, OpenAI or Ollama, model, cost limits, storage, MCP clients and related permissions | Administrative changes to runtime. Tests that send data or involve costs require explicit action. |
+| Credentials | Token, provider passwords, API keys and webhook secrets | Values encrypted in the vault. The settings only keep references. No clear value in readings, logs or audits. |
+| Authorizations | Permitted destinations, scripts, deploys and autonomous rules | An administrator enables each function separately within the limits of the installation. However, a B16 rule requires specific authorization in Operations. |
+| Single host | Identity mTLS, socket Docker, Linux account and shell activation | Local control of the host operator. Full Access is valid for all enabled hosts only during the authorized chat. |
 
-### Modifiche a runtime e aggiornamento di installazioni esistenti
+### Runtime changes and upgrades
 
-- Mostrare valore effettivo, origine, stato del collegamento e necessità di riavvio. Salvare e applicare le impostazioni ordinarie senza ricreare i container. Se un cambiamento richiede il riavvio, indicare il componente interessato prima della conferma.
-- Validare lato server, confrontare la revisione e mantenere l’ultima configurazione valida in caso di errore. Registrare autore, data, campi modificati ed esito. Riapplicare una revisione precedente rispettando le revoche già effettuate.
-- Migrare una sola volta le impostazioni applicative esistenti con anteprima e indicazione delle variabili eliminabili. Al riavvio un vecchio valore nel `.env` non deve sovrascrivere una modifica salvata. I vincoli espliciti del gestore hanno precedenza e sono visibili come campi bloccati. Gli attuali divieti di scrittura non devono diventare autorizzazioni durante la migrazione.
-- Provare installazione pulita, interruzione a metà procedura, codice scaduto e riutilizzato, doppio invio, aggiornamento da B16 e ripristino. Cambiare un parametro dal pannello, verificarne l’effetto immediato e controllare che rimanga dopo il riavvio.
+- Show actual value, origin, connection status and reboot need. Save and apply the ordinary settings without recreating the container. If a change requires reboot, indicate the affected component before confirmation.
+- Validate server side, compare the revision and maintain the last configuration valid on failure. Record author, date, edited fields and outcome. Reapply a previous revision respecting the revocations already made.
+- Migrate the existing application settings once with preview and display of the deleteable variables. Upon rebooting an old value in `.env` must not overwrite a saved change. The explicit constraints of the operator have precedence and are visible as blocked fields. The current prohibitions of writing should not become authorizations during migration.
+- Try clean installation, mid-procedure interruption, expired and reused code, double-input, upgrade from B16 and restore. Change a parameter from the panel, verify its immediate effect and check that it remains after reboot.
 
-## Primo giro in produzione
+## First production trial
 
-| Fase | Prova | Condizione per procedere |
+| Phase | Try | Condition to proceed |
 | --- | --- | --- |
-| Preparazione | VM dedicata, accesso privato, HTTPS sul reverse proxy, gRPC mTLS raggiungibile solo dagli agent, credenziali nuove, accesso di emergenza indipendente da Pilot | Login con MFA, permessi verificati, backup cifrato fuori host e ripristino riuscito in ambiente isolato. |
-| Osservazione | Collegare un host non critico con agent systemd e privilegi minimi. Verificare inventario, dati obsoleti, disconnessione e riconnessione. Aggiungere il secondo host solo dopo il primo controllo. | Identità stabile, metriche attendibili, nessuna modifica inattesa. Nessuna shell AI. Solo credenziali in lettura per le integrazioni iniziali. |
-| Operazione controllata | Su un servizio sacrificabile, esaminare e annullare un piano, poi confermare una nuova prova reversibile. Verificare servizio, audit e avviso sul canale di test autorizzato. | Un’unica esecuzione, esito verificabile dall’esterno e ritorno allo stato iniziale. B16 resta disattivato. |
-| Osservazione prolungata | Registrare durata della prova, carico, errori, riavvii, crescita di storage e code, freschezza dei backup e tempi di recupero. Verificare anche la perdita del server Pilot con un controllo esterno. | Documentare risultati, anomalie e decisione esplicita prima di estendere l’installazione o abilitare Full Access e automazioni. |
+| Preparation | Dedicated VM, private access, HTTPS on reverse proxy, gRPC mTLS only accessible from agents, new credentials, independent emergency access from Pilot | Login with MFA, verified permissions, encrypted backups out of host and successful restoration in isolated environment. |
+| Observation | Connect a non-critical host with a systemd agent and minimal privileges. Check inventory, stale data, disconnection and reconnection. Add the second host only after the first check. | Stable identity, reliable metrics, no unexpected changes. No AI shells. Only read credentials for initial integrations. |
+| Controlled operation | On a sacrificial service, examine and cancel a plan, then confirm a new reversible test. Check service, audit and notice on the authorized test channel. | A single execution, verifiable outcome from the outside and return to the initial state. B16 remains disabled. |
+| Prolonged observation | Record test duration, load, errors, reboots, storage growth and queues, backup freshness and recovery times. Also check the loss of the Pilot server with external control. | Document results, anomalies and explicit decision before extending the installation or enabling Full Access and automation. |
 
-**Quando fermarsi.** In caso di scritture inattese, perdita di accesso, identità duplicate o ripristino non verificabile, sospendere le nuove operazioni, revocare le deleghe e controllare i job già avviati. Usare l’accesso indipendente per scollegare gli agent interessati. Per tornare alla versione precedente di Pilot verificare la compatibilità dello schema oppure ripristinare insieme versione, database e stato corrispondenti. Prima di riaprire le scritture riconciliare gli effetti esterni. Ripristinare Pilot non annulla le modifiche già effettuate sugli host.
+**When to stop.** In case of unexpected scripts, loss of access, duplicate identities or unverifiable restoration, suspend new operations, revoke the proxy and check the jobs already started. Use independent access to disconnect the agents concerned. To return to the previous version of Pilot check the schema compatibility or restore corresponding version, database and status together. Before reopening the writes, reconcile external effects. Restore Pilot does not cancel the changes already made on the hosts.

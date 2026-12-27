@@ -1,146 +1,146 @@
-# AvelStudio · Architettura di Pilot v2
+# AvelStudio · Pilot v2 architecture
 
-Questo documento descrive l’architettura scelta per lo sviluppo di Pilot v2. Le funzionalità previste sono raccolte nella [roadmap](./IDEAS.md). Alcune parti dell’interfaccia usano ancora dati simulati o salvataggi locali.
+This document describes the architecture chosen for the development of Pilot v2. The planned features are collected in the [roadmap](./IDEAS.md). Some parts of the interface still use simulated data or local storage.
 
-Per dipendenze, ordine di consegna e prove di accettazione vedi il [piano operativo](./PIANO_OPERATIVO.md).
+For dependencies, delivery order and acceptance tests see the [Roadmap](./ROADMAP.md).
 
-## Architettura generale
+## General architecture
 
-Pilot sarà un **monolite modulare in Go con agent distribuiti**. AvelStudio sarà l’interfaccia web. Il server manterrà la configurazione desiderata, coordinerà le operazioni e comunicherà con i provider. Ogni agent raccoglierà le metriche ed eseguirà le operazioni autorizzate sul proprio host.
+Pilot will be a **modular Go application with distributed agents**. AvelStudio will be the web interface. The server will maintain the desired configuration, coordinate operations and communicate with providers. Each agent will collect metrics and perform authorized operations on its host.
 
 ```text
 AvelStudio · React + TypeScript
     │
-    │ HTTPS · REST, SSE e WebSocket
+    │ HTTPS · REST, SSE and WebSocket
     ▼
 Pilot Server · Go
-    ├── AI Agent · chat e chiamate a OpenAI o Ollama, opzionale
-    ├── MCP Server · accesso dei client esterni via HTTPS, opzionale
-    ├── Operazioni condivise · autorizzazioni, piani e approvazioni
-    ├── PostgreSQL · configurazione, inventario, eventi e job River
+    ├── AI Agent · chat and calls to OpenAI or Ollama (optional)
+    ├── MCP Server · external clients over HTTPS (optional)
+    ├── Shared operations · permissions, plans and approvals
+    ├── PostgreSQL · configuration, inventory, events and River jobs
     ├── Provider · Cloudflare, Nginx Proxy Manager
-    ├── VictoriaMetrics · serie temporali, opzionale
-    ├── VictoriaLogs · log centralizzati, opzionale
+    ├── VictoriaMetrics · time series (optional)
+    ├── VictoriaLogs · centralized logs (optional)
     │
-    │ gRPC bidirezionale con mTLS
-    │ Connessioni aperte dagli agent verso il server
-    ├── Agent Harbor ── Docker, metriche, log e backup
-    ├── Agent Atlas  ── Docker, metriche, log e backup
-    └── Agent Orion  ── Docker, metriche, log e backup
+    │ bidirectional gRPC with mTLS
+    │ Agents initiate connections to the server
+    ├── Agent Harbor ── Docker, metrics, logs and backups
+    ├── Agent Atlas  ── Docker, metrics, logs and backups
+    └── Agent Orion  ── Docker, metrics, logs and backups
 ```
 
-L’installazione base richiederà solo Pilot Server e PostgreSQL. I moduli condivideranno il processo e il database, con responsabilità separate. Questa scelta limita il numero di servizi da installare, aggiornare e ripristinare.
+The basic installation will only require Pilot Server and PostgreSQL. Modules will share the process and database, with separate responsibilities. This choice limits the number of services to install, update and restore.
 
-## Stack tecnologico
+## Technology stack
 
-| Area | Scelta | Responsabilità |
+| Area | Choice | Liability |
 | --- | --- | --- |
-| Interfaccia | React, TypeScript, Vite, `@avel/ui` | Viste, componenti e build del frontend |
-| Dati e navigazione | TanStack Query, TanStack Router | Cache delle risposte, aggiornamenti e routing |
-| Moduli | React Hook Form, Zod | Gestione dei campi e validazione degli input |
-| Backend | Go, `net/http`, Chi | API e coordinamento dei moduli |
-| Contratto HTTP | REST, OpenAPI | Risorse, comandi e documentazione delle API |
-| AI Agent | OpenAI Responses API, Ollama | Interpretazione delle richieste e selezione degli strumenti |
-| MCP Server | Model Context Protocol, Streamable HTTP, OAuth 2.1 | Accesso delegato agli strumenti Pilot da client esterni |
-| Aggiornamenti in tempo reale | SSE, WebSocket | Eventi dal server e flussi bidirezionali |
-| Persistenza | PostgreSQL, pgx, sqlc, Goose | Accesso ai dati, query tipizzate e migrazioni |
-| Operazioni asincrone | River | Coda persistente ed esecuzione dei job |
-| Agent | Go, gRPC, Protobuf, mTLS | Protocollo versionato e autenticazione reciproca |
-| Metriche e log | VictoriaMetrics, VictoriaLogs | Storico e ricerca, attivabili separatamente |
-| Backup | Restic | Salvataggio e ripristino tramite agent |
-| Accesso utenti | Sessioni, OpenID Connect (OIDC) | Autenticazione locale e tramite provider di identità |
-| Distribuzione | Docker Compose, `go:embed` | Installazione e frontend incorporato nel server |
+| Interface | React, TypeScript, Vite, `@avel/ui` | Views, components and builds of frontend |
+| Data and navigation | TanStack Query, TanStack Router | Responses, updates and routing |
+| Modules | React Hook Form, Zod | Field management and input validation |
+| Backend | Go, `net/http`, Chi | API and module coordination |
+| HTTP Contract | REST, OpenAPI | API resources, commands and documentation |
+| Agent | OpenAI Responses API, Ollama | Interpretation of requests and selection of instruments |
+| MCP Server | Model Context Protocol, Streamable HTTP, OAuth 2.1 | Delegated access to Pilot tools from external clients |
+| Updates in real time | SSE, WebSocket | Events from the server and bidirectional flows |
+| Persistence | PostgreSQL, pgx, sqlc, Goose | Access to data, typified queries and migration |
+| Asynchronous operations | River. | Persistent cover and job execution |
+| Agent | Go, gRPC, Protobuf, mTLS | Versioned protocol and mutual authentication |
+| Storage and logs | VictoriaMetrics, VictoriaLogs | History and research, activated separately |
+| Backup | Responsible | Saving and restoring by agent |
+| User access | Sessions, OpenID Connect (OIDC) | Local Authentication and through Identity Provider |
+| Distribution | Docker Compose, `go:embed` | Installation and frontend embedded in the server |
 
-## Decisioni principali
+## Main decisions
 
-### Go per server e agent
+### Go for server and agent
 
-Pilot deve gestire contemporaneamente connessioni agli host, API Docker, chiamate ai provider e operazioni di lunga durata. Go consente di condividere contratti e strumenti tra server e agent e di distribuire l’agent come binario autonomo.
+Pilot must simultaneously manage host connections, Docker API calls, provider calls, and long-term operations. Go lets you share contracts and tools between server and agent and distribute the agent as an autonomous platform.
 
-Le alternative considerate includono C# con .NET per la logica applicativa e i workflow, Rust per componenti con requisiti prestazionali stringenti, Node.js ed Elixir. Per Pilot hanno pesato soprattutto l’integrazione con l’ecosistema infrastrutturale, la distribuzione degli agent e la manutenzione di un unico stack backend.
+The alternatives considered include C# with .NET for application logic and workflows, Rust for components with stringent performance requirements, Node.js and Elixir. For Pilot, they weighed mainly on integration with the infrastructure ecosystem, agent distribution and maintenance of a single backend stack.
 
-### PostgreSQL e River
+### PostgreSQL and River
 
-Aggiornamenti, backup, automazioni e riconciliazioni possono produrre scritture concorrenti. [SQLite in modalità WAL](https://sqlite.org/wal.html) ammette un solo writer alla volta. Per Pilot v2 scegliamo PostgreSQL anche come base per la coda dei lavori.
+Updates, backups, automatons and reconciliations can produce competing scripts. [SQLite in WAL mode](https://sqlite.org/wal.html) admits only one writer at a time. For Pilot v2 we also choose PostgreSQL as a base for the queue of jobs.
 
-Con [River](https://riverqueue.com/docs/transactional-enqueueing) possiamo salvare una modifica e accodare il relativo job nella stessa transazione. Per esempio, quando si modifica un servizio, la configurazione e la richiesta di riconciliazione vengono confermate insieme. Il worker chiamerà i provider dopo il commit.
+With [River.](https://riverqueue.com/docs/transactional-enqueueing) we can save a change and agree to the related job in the same transaction. For example, when changing a service, configuration and reconciliation request are confirmed together. The worker will call the providers after the commit.
 
-L’installazione iniziale non richiederà Redis, Kafka, Kubernetes o un processo separato per ciascun modulo.
+The initial installation will not require Redis, Kafka, Kubernetes or a separate process for each module.
 
-### Modello di dominio e riconciliazione
+### Domain model and reconciliation
 
-Un host mantiene una sola identità anche quando appartiene a più reti. Le interfacce descrivono gli indirizzi dell’host. Uno stack raggruppa i container del relativo ambiente Docker. Un servizio può collegare un container o un altro upstream alle risorse necessarie per esporlo.
+A host retains only one identity even when it belongs to multiple networks. The interfaces describe the addresses of the host. A stack groups the containers of its Docker environment. A service can connect a container or another upstream to the necessary resources to expose it.
 
-Per DNS, proxy e certificati, la provenienza determina quali modifiche Pilot può applicare.
+For DNS, proxy and certificates, the source determines which Pilot changes can apply.
 
-| Provenienza | Configurazione desiderata | Comportamento |
+| Provenience | Configuration desired | Behavior |
 | --- | --- | --- |
-| Gestita | Derivata da un servizio esposto da Pilot | Segue il ciclo di vita del servizio |
-| Statica | Inserita esplicitamente in Pilot | Rimane indipendente dal ciclo di vita dei servizi |
-| Esterna | Presente solo sul provider | Visibile nell’inventario, esclusa dalle modifiche automatiche |
+| Managed | Derived by a service exposed by Pilot | Follows the service life cycle |
+| Member States | Submitted explicitly to Pilot | Remains independent of the service life cycle |
+| External | Present only on the provider | Visible in the inventory, excluding automatic changes |
 
-La riconciliazione confronta lo stato desiderato con quello osservato sul provider. Se la lettura fallisce, lo stato resta sconosciuto. Un errore di lettura non dimostra che la risorsa sia assente. Un conflitto con una risorsa esterna richiede una decisione esplicita.
+Reconciliation compares the desired status with the one observed on the provider. If the reading fails, the state remains unknown. A reading error does not show that the resource is absent. A conflict with an external resource requires an explicit decision.
 
-### Catalogo e inventari in lettura
+### Catalog and read-only inventory
 
-In B09 il servizio associa il dominio a una destinazione HTTP o HTTPS. Il collegamento Docker usa ambiente e ID completo. Se l’ID scompare dopo una ricreazione, la vista `service_targets` può ritrovare la stessa istanza Compose per ambiente, progetto, servizio e nome del container. Una destinazione esplicitamente esterna rimane tale anche se coincide con una porta pubblicata. Il filtro dei log risolve il servizio nella coppia host e container.
+In B09, the service associates the domain to an HTTP or HTTPS destination. The Docker connection uses environment and full ID. If the ID disappears after a recreation, the `service_targets` view can find the same Compose instance for environment, project, service and container name. An explicitly external destination remains such even if it coincides with a published port. The log filter solves the service in the host and container couple.
 
-Alla prima configurazione di Cloudflare il server normalizza il nome della zona e consulta [List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) con il filtro `name`. Solo una corrispondenza esatta e univoca consente di salvare il collegamento. PostgreSQL conserva il nome e l’ID risolto separatamente. La cache dell’ID dura fino allo scollegamento e non dipende dalla scadenza dello snapshot DNS. Per le configurazioni precedenti Pilot conserva l’ID e tenta di recuperare il nome alla prima verifica riuscita.
+At the first configuration of Cloudflare, the server normalizes the zone name and consults [List Zones](https://developers.cloudflare.com/api/resources/zones/methods/list/) with the `name` filter. Only an exact and unique match allows you to save the link. PostgreSQL keeps the name and ID solved separately. The ID cache lasts until disconnection and does not depend on the DNS snapshot expiry. For previous configurations Pilot retains the ID and attempts to recover the name from the first successful verification.
 
-Il server usa il token Bearer collegato nel vault e legge la [lista DNS di Cloudflare](https://developers.cloudflare.com/api/dns/records/methods/list/) con paginazione. Per Nginx Proxy Manager legge gli [host proxy](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/develop/backend/schema/paths/nginx/proxy-hosts/get.json) e i [certificati](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/develop/backend/schema/paths/nginx/certificates/get.json). L’origine NPM è configurata sul server. L’adattatore rifiuta i redirect e salva solo i campi necessari all’inventario. I token, le direttive avanzate e i metadati privati dei certificati non sono inclusi nelle risposte del catalogo.
+The server uses the token Bearer connected to the vault and reads the [DNS list of Cloudflare](https://developers.cloudflare.com/api/dns/records/methods/list/) with page. Nginx Proxy Manager reads [host proxy](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/develop/backend/schema/paths/nginx/proxy-hosts/get.json) and [certificates](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/develop/backend/schema/paths/nginx/certificates/get.json). The NPM source is configured on the server. The adaptor refuses redirects and saves only the necessary fields to the inventory. Tokens, advanced directives and private certificate metadata are not included in the catalogue's answers.
 
-La verifica aggiorna uno snapshot per provider. La revisione impedisce di salvare una lettura iniziata prima di una riconfigurazione o rotazione del token. Dopo 15 minuti o in caso di errore, i conteggi sono sconosciuti e le nuove associazioni sono bloccate fino alla prossima lettura valida. Le associazioni salvano il riferimento del provider e la configurazione osservata al momento della scelta. Un oggetto con più domini produce una riga per dominio. B10 dovrà rileggere il documento completo prima di scrivere e preservare le regole non rappresentate in B09.
+Verification updates a snapshot for provider. The revision prevents you from saving a reading started before a reconfiguration or rotation of the token. After 15 minutes or on failure, the counts are unknown and the new associations are blocked until the next valid reading. Associations save the provider's reference and the configuration observed at the time of choice. An object with multiple domains produces a row by domain. B10 will have to reread the full document before writing and preserving the rules not represented in B09.
 
-### Reti condivise, proxy e stream
+### Shared networks, proxies and streams
 
-Pilot gestirà una sola infrastruttura. Un servizio logico potrà avere più punti di accesso indipendenti. Ogni percorso collegherà una regola di ingresso alla destinazione, all’eventuale pubblicazione Docker e all’applicazione. Le regole potranno avere provenienze diverse anche per lo stesso servizio.
+Pilot will manage only one infrastructure. A logical service may have more independent access points. Each route will link an entry rule to the destination, to the eventual publication Docker and to the application. The rules may also have different backgrounds for the same service.
 
-| Caso di verifica | Comportamento previsto |
+| Case of verification | Expected behavior |
 | --- | --- |
-| Gluetun con due applicazioni | Rete mostra entrambe le applicazioni collegate a Gluetun. Docker attribuisce a Gluetun le pubblicazioni e distingue quale applicazione risponde su ogni porta. |
-| Studio con più destinazioni | Le richieste al percorso principale e a un percorso specifico possono raggiungere upstream diversi. Una regola di redirect conserva codice HTTP, destinazione e criteri per percorso e query. Modificare una regola lascia invariate le altre. |
-| Gitea con web e Git via SSH | La regola HTTPS e lo stream TCP hanno stato e controlli separati. La porta 22 sull’IP dedicato a Git è utilizzabile solo dopo aver verificato gli ascolti effettivi. L’accesso amministrativo rimane invariato. |
+| Gluetun with two applications | Network shows both applications connected to Gluetun. Docker attributes Gluetun publications and distinguishes which application responds on each port. |
+| Study with multiple destinations | Requests to the main route and to a specific path can reach different upstreams. A redirect rule preserves HTTP code, destination and criteria for path and query. Changing a rule leaves the others unchanged. |
+| Gitea with web and git via SSH | The HTTPS rule and the TCP stream have been and controls separated. Port 22 on the IP dedicated to Git can only be used after checking actual ratings. Administrative access remains unchanged. |
 
-Questi scenari descrivono criteri di verifica. Gli indirizzi, le porte interne e le regole effettive andranno letti dai provider.
+These scenarios describe verification criteria. The addresses, the internal ports and the actual rules will be read by the providers.
 
-#### Container che condividono la rete
+#### Containers that share the network
 
-Conservare il riferimento Compose `network_mode: service:gluetun` e risolverlo nel container effettivo sull’host. Riconoscere anche `container:<nome-o-id>`. Distinguere la condivisione dello stesso namespace di rete dall’appartenenza a una rete bridge comune. In modalità [container di Docker](https://docs.docker.com/engine/network/#container-networks) le pubblicazioni vanno sul proprietario del namespace.
+Keep the Compose `network_mode: service:gluetun` reference and solve it in the actual container on the host. Also recognize `container:<name-or-id>`. Distinguish the sharing of the same network namespace from belonging to a common bridge network. In [container of Docker](https://docs.docker.com/engine/network/#container-networks) mode, publications go to the namespace owner.
 
-Una pubblicazione da sola non identifica il processo in ascolto. Usare un’associazione esplicita, oppure mostrare la destinazione come da verificare. Prima di ricreare il proprietario, elencare i dipendenti anche fuori dallo stack. Il piano deve verificare la disponibilità della rete e della VPN prima di riattivare i dipendenti, controllare che usino il nuovo namespace e impedire ripieghi automatici sulla rete dell’host.
+A publication alone does not identify the process in listening. Use an explicit association, or show the destination as to check. Before you recreate the owner, list dependent containers even out of the stack. The plan must check the availability of the network and VPN before reactivating dependent containers, check that they use the new namespace and prevent automatic filling on the host network.
 
-#### Regole di ingresso e compatibilità
+#### Ingress rules and compatibility
 
-- **HTTP e HTTPS** — Registrare domini, TLS, percorsi, precedenza, upstream, WebSocket, header e riscritture per regola. Distinguere un redirect inviato al client da un inoltro interno. Segnalare cicli e sovrapposizioni.
-- **Stream TCP e UDP** — Modellare protocollo, indirizzo e porta di ascolto, indirizzo e porta di destinazione. Per SSH selezionare la destinazione tramite IP e porta. Due nomi DNS sullo stesso IP e porta non separano i flussi SSH.
-- **Provider** — Rilevare le capacità della versione installata. Se il proxy è in Docker, distinguere la pubblicazione sull’host dall’ascolto interno del proxy. Se un provider non supporta il vincolo richiesto, bloccare l’applicazione e indicare il limite. Conservare le direttive personalizzate non interpretabili in sola lettura ed evitare riscritture parziali che le cancellino.
+- **HTTP and HTTPS** — Record domains, TLS, routes, precedence, upstream, WebSocket, header and rewrites by rule. Distinguish a redirect sent to the client by an internal forward. Mark cycles and overlaps.
+- **TCP and UDP streaming** — Modeling protocol, address and listening port, address and destination port. To SSH select the destination vian IP and port. Two DNS names on the same IP and port do not separate SSH streams.
+- **Provider** — Detect the capabilities of the installed version. If the proxy is in Docker, distinguish the publication on the host from the internal listening of the proxy. If a provider does not support the required bond, lock the application and indicate the limit. Preserve non-interpretable custom directives in read-only and avoid partial rewrites that erase them.
 
-#### Controlli prima dell’applicazione
+#### Preflight checks
 
-1. L’agent rileva interfacce, indirizzi IPv4 e IPv6, socket in ascolto e porte pubblicate da Docker. Il confronto include host, namespace, protocollo, famiglia, IP e porta. L’interfaccia serve a scegliere un indirizzo assegnato.
-2. Verificare anche gli ascolti generici. Per esempio, con SSH su `192.0.2.10:22` e Git su `192.0.2.11:22` i due indirizzi possono coesistere. Se SSH ascolta su `0.0.0.0:22`, bloccare la seconda pubblicazione sulla stessa porta IPv4. Per `[::]:22` verificare anche la copertura IPv4. Se i dati sono incompleti, sospendere l’applicazione.
-3. Mostrare le differenze e il percorso completo prima della conferma. Ripetere i controlli al momento dell’applicazione. Non modificare automaticamente SSH, firewall o indirizzi dell’host. Non ampliare un vincolo su IP specifico a tutte le interfacce.
-4. Verificare separatamente il risultato HTTP, il redirect e la raggiungibilità del servizio Git via SSH. In caso di errore ripristinare le sole regole gestite modificate e registrare l’esito.
+1. The agent detects interfaces, IPv4 and IPv6, listening sockets and ports published by Docker. The comparison includes host, namespace, protocol, family, IP and port. The interface serves to choose an assigned address.
+2. Check out the general ratings. For example, with SSH on `192.0.2.10:22` and Git on `192.0.2.11:22` the two addresses can coexist. If SSH listens to `0.0.0.0:22`, lock the second release on the same IPv4 port. For `[::]:22` also check the IPv4 coverage. If the data is incomplete, suspend the application.
+3. Show the differences and the full path before confirming. Repeat the controls at the time of application. Do not automatically change SSH, firewall or host addresses. Do not extend a specific IP bond to all interfaces.
+4. separately verify the HTTP result, redirect and reachability of the Git service via SSH. In case of error restore the only modified managed rules and register the outcome.
 
-## GitOps e deploy da Gitea
+## GitOps deployments from Gitea
 
-**Decisione P3.** Gitea Actions eseguirà i test, costruirà le immagini e le pubblicherà nel registry. Pilot gestirà il deploy tramite gli agent e la riconciliazione delle risorse tramite i provider. La configurazione seguirà il codice applicativo nella cartella `.pilot/` di ogni repository. Le vecchie revisioni manuali rimangono nella cronologia del progetto e non autorizzano un deploy.
+**Decision P3.** Gitea Actions will run the tests, build images and publish them in the registry. Pilot will manage deploying via agents and reconciling resources through providers. The configuration will follow the application code in the `.pilot/` folder of each repository. The old manual revisions remain in the project history and do not authorize a deployment.
 
-Nella scheda **Secrets** del progetto, ogni variabile richiesta è associata a un riferimento e a una versione. Si può creare un valore del progetto o collegare esplicitamente un secret di stack o servizio. La rotazione modifica il piano anche a parità di commit. Se manca un riferimento richiesto, il deploy resta sospeso. La simulazione usa solo i metadati dei secret. Il server verifica le autorizzazioni e risolve i valori al momento dell’esecuzione.
+In the **Secrets** tab of the project, each required variable is associated with a reference and a version. You can create a project value or explicitly connect a stack or service secret. The rotation changes the plan even to commit parities. If there is no reference required, the deployment remains suspended. Simulation only uses secret metadata. The server checks permissions and resolves the values at the time of execution.
 
-Il primo connettore sarà interno a Pilot e userà i [webhook di Gitea](https://docs.gitea.com/usage/repository/webhooks/) e le sue API. Non richiederà un plugin installato su Gitea. Prima di attivarlo verificheremo gli eventi disponibili sulla versione in uso. Il connettore tradurrà gli eventi del provider in eventi Pilot, così altri sistemi CI potranno usare lo stesso flusso di deploy.
+The first connector will be inside Pilot and will use [webhook by Gitea](https://docs.gitea.com/usage/repository/webhooks/) and its APIs. It will not require a plugin installed on Gitea. Before activating it we will check the events available on the version in use. The connector will translate the provider's events into Pilot events, so other CI systems can use the same deployment stream.
 
-### Manifest del repository applicativo
+### Manifest of the application repository
 
-| File | Responsabilità |
+| File | Liability |
 | --- | --- |
-| `.gitea/workflows/build.yml` | Esegue la CI e pubblica il riferimento immutabile a ciascuna immagine prodotta. |
-| `.pilot/pilot.yml` | Dichiara destinazione, eventi, controlli, riferimenti ai segreti e politica di ripristino. |
-| `.pilot/compose.yml` | Descrive lo stack Docker Compose e le dipendenze di rete. |
-| `.pilot/proxy.yml` | Definisce le regole di ingresso, inclusi percorsi HTTP, redirect e stream. |
-| `.pilot/monitoring.yml` | Definisce i controlli continuativi e le regole di notifica del servizio. |
+| `.gitea/workflows/build.yml` | It carries out the CI and publishes the immutable reference to each produced image. |
+| `.pilot/pilot.yml` | It declares destination, events, controls, references to secrets and restoration policy. |
+| `.pilot/compose.yml` | Describes the Docker Compose stack and network dependencies. |
+| `.pilot/proxy.yml` | It defines the entry rules, including HTTP, redirect and stream routes. |
+| `.pilot/monitoring.yml` | It defines continuous controls and service notification rules. |
 
-Esempio per Studio. La sintassi YAML è una proposta da validare con uno schema versionato. I percorsi dei file sono relativi a `.pilot/` e devono rimanere al suo interno.
+Example for Studio. The YAML syntax is a proposal to be validated with a versioned scheme. The file paths are related to `.pilot/` and must remain within it.
 
 ```yaml
 # .pilot/pilot.yml
@@ -188,174 +188,174 @@ hosts:
       - { path: /, service: studio, port: 3001 }
 ```
 
-Le porte dell’esempio identificano i servizi nel contesto Compose. Pilot dovrà risolvere la destinazione raggiungibile dal proxy tenendo conto delle pubblicazioni Docker e delle [reti condivise](#reti-condivise-proxy-e-stream).
+The example ports identify services in the Compose context. Pilot will have to resolve the destination that can be reached by the proxy, taking into account Docker and [Shared networks](#shared-networks-proxies-and-streams) publications.
 
-### Dalla build al deploy
+### From build to deploy
 
-1. **Verifica dell’evento.** Pilot autentica la consegna verificando la firma del webhook e l’identità del repository. Per `workflow_run` con azione `completed` verifica l’esito dell’intero workflow, il ramo e il commit. Il completamento di un singolo job non autorizza il deploy.
-2. **Identificazione della release.** Pilot legge manifest e Compose allo SHA esatto della build riuscita. Associa a quel commit i digest delle immagini pubblicate dalla CI. Se il collegamento non è verificabile, sospende il deploy. Un avanzamento di `main` durante la build non cambia la revisione selezionata.
-3. **Piano e autorizzazione.** Pilot valida i file, calcola le differenze rispetto allo stato osservato e controlla dipendenze, conflitti di porta e capacità dei provider. AvelStudio mostra il piano e richiede conferma quando previsto dalla politica del repository.
-4. **Esecuzione.** Pilot registra il deploy e accoda il job River nella stessa transazione. Deduplica le consegne ripetute, serializza i deploy per host e stack e scarta le esecuzioni automatiche superate da una release più recente. L’agent applica Compose con le immagini fissate per digest. Pilot riconcilia DNS, certificati, proxy e monitoraggio.
-5. **Verifica e ripristino.** Pilot controlla la salute del servizio e registra esito, revisione, digest e log. Se il controllo fallisce e il rollback è abilitato, ripristina l’ultima release sana e le sole risorse gestite modificate dal deploy. Verifica nuovamente il servizio e notifica l’esito. In assenza di una release sana o in caso di migrazioni irreversibili, segnala la necessità di intervento. Il rollback applicativo non ripristina automaticamente dati e volumi.
+1. **Event check.** Pilot authenticates delivery by verifying the signature of the webhook and the identity of the repository. For `workflow_run` with `completed` action, it checks the outcome of the entire workflow, branch and commit. The completion of a single job does not authorize the deployment.
+2. **Release Identification.** Pilot law manifest and composes to the exact SHA of the successful build. It associates with that commit the digest of the images published by CI. If the connection is not verifiable, suspend the deployment. An `main` progress during the build does not change the selected revision.
+3. **Plan and authorization.** Pilot validates the files, calculates the differences from the observed status and controls dependencies, port conflicts and provider capabilities. AvelStudio shows the plan and requires confirmation when required by the repository policy.
+4. **Execution.** Pilot records the deployment and joins the job River in the same transaction. Deduplicates repeated deliveries, serializes deployments for hosts and stacks, and discards automatic executions surpassed by a newer release. The agent applies Compose with images fixed by digest. Pilot reconciles DNS, certificates, proxy and monitoring.
+5. **Check and restore.** Pilot checks the health of the service and records the outcome, revision, digest and logs. If control fails and rollback is enabled, it restores the latest healthy release and only managed resources modified by the deploy. Check the service again and notify the outcome. In the absence of a healthy release or in case of irreversible migration, it signals the need for intervention. Application rollback does not automatically restore data and volumes.
 
-### Eventi e limiti di autorizzazione
+### Events and authorization limits
 
-| Evento interno a Pilot | Azione prevista |
+| Inport event at Pilot | Action envisaged |
 | --- | --- |
-| `build.success` | Distribuire la revisione verificata se workflow e ramo corrispondono alla regola. |
-| `build.failure` | Notificare l’errore e mantenere la release in esecuzione. |
-| `push` | Aggiornare le informazioni sul repository e calcolare le differenze. |
-| `tag.created` | Selezionare una release con build verificata per il commit del tag. |
-| `pr.opened`, `pr.updated`, `pr.closed` | Creare, aggiornare o rimuovere una preview isolata associata alla pull request. |
-| `manual` | Richiedere da AvelStudio il deploy di una revisione verificata o il ritorno a una release precedente. |
+| `build.success` | Distribut the audited revision if workflow and branch correspond to the rule. |
+| `build.failure` | Notifying the error and keeping the release running. |
+| `push` | Update the repository information and calculate the differences. |
+| `tag.created` | Select a built-in release verified for the tag commit. |
+| `pr.opened`, `pr.updated`, `pr.closed` | Create, update or remove an isolated preview associated with the pull request. |
+| `manual` | Request AvelStudio to deploy a verified review or return to a previous release. |
 
-La prima integrazione coprirà l’esito della build e l’avvio manuale. Gli eventi per tag e preview sono estensioni previste. Le preview avranno risorse e credenziali separate dalla produzione.
+The first integration will cover the build outcome and manual startup. Events for tags and previews are planned extensions. previews will have resources and credentials separated from production.
 
-Pilot conserva fuori dal repository le autorizzazioni per host, stack, domini, provider, segreti e operazioni Docker, oltre alle regole di approvazione. Una modifica al manifest non può ampliare questi permessi. Pilot confronta i mount del Compose con quelli importati. L’amministratore può autorizzare qualsiasi percorso dell’host, senza una lista separata di directory. I mount possono conferire al container il controllo dell’host. Un agent privo di `compose.deploy.v3` non riceve deploy con volumi. Il manifest ammette solo azioni dichiarative autorizzate. I valori dei segreti restano esclusi da Git, anteprime, log e cronologia.
+Pilot keeps permissions for hosts, stacks, domains, providers, secrets, and Docker operations outside the repository, as well as approval rules. A change to the manifest cannot extend these permissions. Pilot compares Compose mounts to imported ones. The administrator can authorize any location of the host, without a separate list of directories. Mounts can give the container the host control. An `compose.deploy.v3`-free agent does not receive deployment with volumes. The manifest only admits authorized declarative actions. Secret values remain excluded from Git, previews, logs and history.
 
-## P4 — AI Agent e MCP Server
+## P4 — AI Agent and MCP Server
 
-**Decisione architetturale.** Pilot Server ospita due moduli opzionali e indipendenti. **AI Agent** gestisce la conversazione in AvelStudio e interroga il modello scelto per l’istanza. **MCP Server** espone le letture autorizzate di Pilot a client esterni compatibili, come ChatGPT e Codex. Entrambi usano lo stesso catalogo di strumenti e gli stessi servizi applicativi. I processi `pilot-agent` sugli host continueranno a eseguire soltanto i comandi tipizzati ricevuti da Pilot Server.
+**Architectural decision.** Pilot Server is home to two optional and independent modules. **Agent** manages the conversation in AvelStudio and queries the model chosen for the instance. **MCP Server** exposes Pilot's authorized readings to compatible external clients, such as ChatGPT and Codex. Both use the same catalogue of tools and the same application services. `pilot-agent` processes on hosts will continue to run only the type commands received by Pilot Server.
 
 ```text
-AvelStudio ── HTTPS /api/assistant/messages ──► AI Agent ◄──► OpenAI oppure Ollama
+AvelStudio ── HTTPS /api/assistant/messages ──► AI Agent ◄──► OpenAI or Ollama
                                                   │
-Client MCP ── HTTPS /mcp ──► MCP Server ───────────┤
+MCP client ── HTTPS /mcp ──► MCP Server ───────────┤
                                                   ▼
-                                Catalogo strumenti e autorizzazioni
+                                Tool catalog and permissions
                                      │                       │
-                                  Letture              Piano di modifica
+                                  Reads                Change plan
                                      │                       │
-                                Inventario             Approvazione
-                                e telemetria                 │
+                                Inventory              Approval
+                                and metrics                  │
                                                   PostgreSQL + River
                                                              │
-                                                Provider e pilot-agent
+                                                Providers and pilot-agent
                                                              │
-                                                 Verifica e registro
+                                                 Verify and audit
 ```
 
-La chat integrata funziona anche con MCP disabilitato. Un client MCP può usare il proprio modello senza configurare una chiave OpenAI su Pilot. Ogni installazione mantiene il proprio endpoint, le proprie credenziali e le proprie regole. Un client collegato a più installazioni apre connessioni distinte e indica l’istanza interessata prima di proporre una modifica. Uno strumento non accetta un URL arbitrario per scegliere un altro server.
+The built-in chat also works with MCP disabled. A MCP client can use its own model without configuring an OpenAI key on Pilot. Each installation maintains its endpoint, its credentials and its rules. A client connected to multiple installations opens separate connections and indicates the requested instance before proposing a change. A tool does not accept an arbitrary URL to choose another server.
 
-### AI Agent e conversazioni
+### AI agent and conversations
 
-La sessione espone il provider abilitato con `PILOT_AI_ENABLED=1` sul server. La chat invia `message` e, per proseguire, `conversation_id` a `POST /api/assistant/messages`. Riceve `answer`, `conversation_id`, `model` e `sources`. La cronologia proviene esclusivamente da PostgreSQL. Il server ignora il campo legacy `history`. Una conversazione accetta un solo invio alla volta. Le fonti dei piani includono `plan_id`. Il flusso SSE autenticato `GET /api/assistant/conversations/{id}/plans` riporta il job e le verifiche di quella conversazione.
+The session displays the `PILOT_AI_ENABLED=1` enabled provider on the server. The chat sends `message` and, to continue, `conversation_id` to `POST /api/assistant/messages`. Receives `answer`, `conversation_id`, `model` and `sources`. The chronology comes exclusively from PostgreSQL. The server ignores the `history` legacy field. One conversation only accepts one sending at a time. Plan sources include `plan_id`. The `GET /api/assistant/conversations/{id}/plans` authenticated SSE stream reports the job and verifications of that conversation.
 
-1. Pilot identifica il richiedente e seleziona gli strumenti consentiti per la conversazione.
-2. L’adattatore del modello traduce gli schemi degli strumenti nel formato del provider. Con OpenAI usa la Responses API con [function calling](https://developers.openai.com/api/docs/guides/function-calling). Per Ollama verifica le capacità del modello configurato. Se il modello non supporta chiamate strutturate, può solo spiegare i dati forniti da Pilot.
-3. Il server valida ogni chiamata, controlla i permessi sulla singola risorsa e restituisce al modello solo i campi necessari. Ogni lettura riporta origine e ora del rilevamento. Dati mancanti o obsoleti devono essere segnalati.
-4. L’interfaccia presenta la risposta con collegamenti alle risorse oppure apre un piano da verificare. Per i job lunghi segue gli eventi via SSE e recupera lo stato dal server dopo una disconnessione.
+1. Pilot identifies the applicant and selects the tools allowed for the conversation.
+2. The model adaptor translates tool schemes into the provider format. OpenAI uses the Responses API with [function calling](https://developers.openai.com/api/docs/guides/function-calling). For Ollama, check the configured model's capabilities. If the model does not support structured calls, it can only explain the data provided by Pilot.
+3. The server validates each call, controls permissions on the individual resource and returns only the required fields to the model. Each reading shows origin and time of detection. Missing or stale data must be reported.
+4. The interface presents the answer with resource links or opens a plan to check. For long jobs, it follows events via SSE and recovers the status from the server after a disconnection.
 
-La configurazione per istanza comprende provider, modello, limiti di costo stimato e consumo per richiesta, durata massima della richiesta e numero massimo di chiamate agli strumenti. Al raggiungimento di un limite, Pilot interrompe la conversazione operativa e indica le verifiche incomplete. Se il provider locale è indisponibile, il passaggio a un provider esterno richiede una scelta esplicita.
+The configuration per application includes provider, model, estimated cost limits and consumption per request, maximum demand duration and maximum number of calls to the instruments. Upon reaching a limit, Pilot interrupts operational conversation and indicates incomplete verification. If the local provider is unavailable, the switch to an external provider requires an explicit choice.
 
 ### Pilot MCP Server
 
-Il modulo espone `/mcp` sul dominio dell’istanza Pilot tramite [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports) su HTTPS. L’endpoint è disabilitato per impostazione iniziale. L’amministratore abilita i client e le risorse accessibili. Il server implementa il profilo di [autorizzazione MCP](https://modelcontextprotocol.io/specification/latest/basic/authorization) come resource server OAuth 2.1. Verifica emittente, destinatario, scadenza e ambiti del token a ogni richiesta. I token ricevuti non vengono inoltrati a Docker, Cloudflare, Nginx Proxy Manager o al modello.
+The module exposes `/mcp` to the Pilot instance domain via [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports) to HTTPS. The endpoint is disabled by initial setting. The administrator empowers accessible clients and resources. The server implements the [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization) profile as an OAuth 2.1 resource server. Sender, recipient, expiration and token areas at any request. The received tokens are not forwarded to Docker, Cloudflare, Nginx Proxy Manager or the model.
 
-B14 espone in sola lettura gli strumenti di stato e diagnosi. B15 aggiunge gli strumenti `_plan` con delega esplicita. Il [profilo OAuth e i limiti operativi](../README.md#assistente-e-mcp) sono configurati per istanza. Il contratto espone gli [strumenti MCP](https://modelcontextprotocol.io/specification/latest/server/tools). Con `tools/list` il client scopre gli strumenti disponibili per la sua identità. Con `tools/call` invia argomenti strutturati. Pilot valida nuovamente schema, identità, ambiti e accesso alla risorsa anche se il client conosce già il nome dello strumento.
+B14 exposes the state and diagnosis tools alone. B15 adds the `_plan` tools with explicit delegation. The [OAuth profile and operating limits](USER_GUIDE.md#assistant-and-mcp) is configured for instance. The contract exposes the [MCP tools](https://modelcontextprotocol.io/specification/latest/server/tools). With `tools/list`, the client discovers the tools available for its identity. `tools/call` sends structured topics. Pilot once again validates schema, identity, domains and resource access even if the client already knows the name of the tool.
 
-| Strumento proposto | Ambito richiesto | Risultato |
+| proposed instrument | Required ambition | Result |
 | --- | --- | --- |
-| `host_status` | `hosts:read` | Stato e metriche essenziali del nodo |
-| `docker_status` | `docker:read` | Container, stack, stato e aggiornamenti |
-| `dns_status`, `proxy_status`, `certificate_status` | `dns:read`, `proxy:read`, `certs:read` | Visibilità e verifica per dominio |
-| `network_status` | `network:read` | Host, interfacce, porte e dipendenze di rete |
-| `service_diagnose` | `services:read` | Motivo dello stato e verifiche separate di dominio, backend, DNS, TLS, proxy e container |
-| `service_history` | `services:read` | Ultima ora, con verifiche distinte per dominio e backend nella configurazione corrente |
-| `logs_search` | `logs:read` | Categorie, gravità e orari degli eventi per host, intervallo e numero massimo di righe |
-| `project_status` | `projects:read` | Build, digest, release e riferimenti mancanti, senza valori dei secret |
-| `proxy_plan`, `dns_plan` | `proxy:plan`, `dns:plan` rispettivamente | Differenze, conflitti, risorse coinvolte e identificativo del piano |
-| `stack_plan`, `deploy_plan` | `docker:plan`, `deploy:plan` rispettivamente | Piano operativo, dipendenze, controlli e ripristino previsto |
-| `operation_status` | `operations:read` | Stato del piano o del job, esito e verifiche finali |
+| `host_status` | `hosts:read` | State and essential metrics of the node |
+| `docker_status` | `docker:read` | Container, stack, status and updates |
+| `dns_status`, `proxy_status`, `certificate_status` | `dns:read`, `proxy:read`, `certs:read` | Visibility and verification by domain |
+| `network_status` | `network:read` | Hosts, interfaces, ports and network dependencies |
+| `service_diagnose` | `services:read` | Reason of state and separate domain, backend, DNS, TLS, proxy and container verifications |
+| `service_history` | `services:read` | Last hour, with separate domain and backend verifications in current configuration |
+| `logs_search` | `logs:read` | Categories, severity and time of events per host, range and maximum number of rows |
+| `project_status` | `projects:read` | Build, digest, releases and missing references, without secret values |
+| `proxy_plan`, `dns_plan` | `proxy:plan`, `dns:plan` respectively | Differences, conflicts, resources involved and identification of the plan |
+| `stack_plan`, `deploy_plan` | `docker:plan`, `deploy:plan` respectively | Roadmap, dependencies, controls and expected restoration |
+| `operation_status` | `operations:read` | Status of the plan or job, outcome and final checks |
 
-Gli ambiti sono proposti da Pilot. Un’operazione composta filtra ogni risorsa con i suoi permessi specifici. Per esempio, una diagnosi può indicare che la verifica DNS non è disponibile senza rivelare record riservati. Il catalogo iniziale esclude shell, SQL libero, richieste HTTP arbitrarie, lettura dei valori dei secret e approvazione dei piani.
+The areas are proposed by Pilot. A composite operation filters each resource with its specific permissions. For example, a diagnosis may indicate that DNS verification is not available without revealing confidential records. The initial catalog excludes shell, free SQL, arbitrary HTTP requests, reading of secret values and approval of plans.
 
-### Autonomia e approvazioni
+### Autonomy and approval
 
-| Modalità | Operazioni consentite | Chi autorizza le modifiche |
+| Mode | Permitted operations | Who authorizes changes |
 | --- | --- | --- |
-| **Observer** | Lettura e diagnosi | Nessuna scrittura |
-| **Copilot** | Lettura e preparazione di piani | Un utente autorizzato conferma il piano in AvelStudio |
-| **Full Access** | Shell su tutti gli host abilitati | Un amministratore autorizza una singola chat, senza conferme per ogni comando |
-| **Autonomous** | Esecuzione di operazioni preautorizzate su risorse specifiche | Una regola amministrativa esplicita definisce azione, risorse, condizioni e limiti |
+| **Observer** | Reading and diagnosis | No writing |
+| **Copilot** | Reading and preparation of plans | Authorized user confirms plan in AvelStudio |
+| **Full Access** | Shell on all enabled hosts | An administrator authorizes a single chat, without confirmation for each command |
+| **Autonomous** | Execution of pre-authorized operations on specific resources | An explicit administrative rule defines action, resources, conditions and limits |
 
-La chat parte in **Lettura** (Observer). **Operazioni** abilita i piani Copilot. **Full Access** richiede una conferma amministrativa separata. I nuovi client MCP partono in **Observer**. La modalità effettiva è limitata dai permessi dell’utente, del client e dell’istanza. **Autonomous** è disabilitata inizialmente. In B16 il server applica una regola deterministica per un solo riavvio di un container autorizzato dopo più controlli HTTP falliti, con un intervallo minimo tra interventi e verifica finale. La configurazione dell’istanza e l’autorizzazione amministrativa in Operations sono entrambe necessarie. Chat e MCP non possono concedere questa autorizzazione. La modifica delle autorizzazioni, la cancellazione di dati e gli interventi sull’accesso amministrativo restano fuori dalle automazioni autonome.
+The chat starts in **Read access** (Observer). **Operations** enables Copilot plans. **Full Access** requires a separate administrative confirmation. The new MCP clients start in **Observer**. The actual mode is limited by user, client and instance permissions. **Autonomous** is disabled initially. In B16 the server applies a deterministic rule for only rebooting an authorized container after multiple failed HTTP controls, with a minimum interval between interventions and final verification. The configuration of the instance and administrative authorization in Operations are both necessary. Chat and MCP cannot grant this permission. The modification of the permissions, the deletion of data and the interventions on administrative access remain out of the autonomous automations.
 
-### Risoluzione dei problemi e delega della console
+### Troubleshooting and console delegation
 
-L’assistente deve poter risolvere un problema e verificare il risultato. In B14 diagnostica e individua le operazioni disponibili. In B15 usa **Operations** per preparare l’intervento, seguirne l’esecuzione autorizzata e rileggere lo stato del servizio. Per esempio, se un container è fermo, dopo l’avvio controlla anche la raggiungibilità del servizio. Se il controllo fallisce, spiega cosa resta da risolvere e propone il passo successivo. Il completamento del job da solo non dimostra che il problema sia risolto.
+The assistant must be able to solve a problem and check the result. In B14 diagnoses and identifies the available operations. In B15, he uses **Operations** to prepare the operation, follow the authorized execution and re-read the status of the service. For example, if a container is still, after startup it also controls the accessibility of the service. If the control fails, explain what remains to be resolved and propose the next step. The completion of the job alone does not show that the problem is solved.
 
-Lo strumento `request_permission` permette al modello di chiedere Operazioni o Full Access motivando la richiesta. L’autorizzazione avviene solo tramite i controlli dell’interfaccia. La console è esclusa da Lettura, Operazioni e MCP.
+The `request_permission` tool allows the model to ask for Operations or Full Access by motivating the request. Authorization is only through the interface controls. The console is excluded from Reading, Operations and MCP.
 
-Con **Full Access** una sola conferma dell’amministratore vale per tutti gli host con `console.shell.v1`, inclusi quelli che diventano disponibili durante la chat. Il server lega la delega a utente, sessione web, conversazione e identificatore effimero della vista. Il browser conserva in sessionStorage solo il livello scelto per conversazione. A pannello chiuso mantiene il rinnovo fino al termine dell’intervento e poi rilascia la delega. Cambio di chat, revoca, perdita del contatto per 90 secondi, fine del login o riavvio del server invalidano la delega. Riaprendo la chat nella stessa sessione, il browser richiede una nuova delega per Full Access. Revoca rimuove anche la preferenza salvata.
+With **Full Access** only one administrator confirmation is valid for all `console.shell.v1` hosts, including those who become available during the chat. The server binds the proxy to user, web session, conversation and ephemeral view identifier. The browser keeps in sessionStorage only the level chosen for conversation. The closed panel keeps the renewal until the end of the operation and then releases the delegation. Change of chat, revocation, loss of contact for 90 seconds, end of login or restart of the server invalidate the proxy. By reopening the chat in the same session, the browser requires a new proxy for Full Access. Revoca also removes the saved preference.
 
-L’agent esegue ogni comando in una nuova shell non interattiva tramite il canale mTLS esistente. L’account locale configurato sull’host determina i privilegi. Il modello può effettuare modifiche senza ulteriori conferme e ricevere output sensibile. Il registro temporaneo conserva i comandi e i risultati recenti. L’audit persistente conserva i metadati, l’impronta del comando e l’esito. Domande e risposte rimangono nella cronologia, inclusi i comandi inviati manualmente tramite `/console`.
+The agent performs each command in a new non-interactive shell through the existing mTLS channel. The local account configured on the host determines the privileges. The model can make changes without further confirmation and receive sensitive output. The temporary log keeps the commands and recent results. The persistent audit retains metadata, command imprint and outcome. Questions and answers remain in the history, including commands sent manually via `/console`.
 
-### Dal piano all’esecuzione
+### From plan to execution
 
-1. **Preparazione.** Pilot rilegge l’inventario, valida i vincoli del dominio e registra un piano con istanza, richiedente, client, risorse, stato iniziale, differenze, impatto, verifiche, eventuale ripristino e scadenza. Se mancano dati necessari, il piano resta bloccato.
-2. **Revisione.** Il client riceve un riepilogo e un collegamento ad AvelStudio. L’approvazione è associata alla versione esatta del piano. Modificare i parametri genera una nuova versione. Un messaggio in chat o il consenso generico del client MCP non valgono come approvazione del piano.
-3. **Conferma.** Pilot verifica nuovamente identità, autorizzazioni, scadenza e stato delle risorse. Se lo stato è cambiato richiede un nuovo piano. In una sola transazione registra l’autorizzazione e accoda il job River. La chiave di idempotenza impedisce che una conferma ripetuta esegua due volte la stessa modifica.
-4. **Esecuzione e verifica.** Il worker ricontrolla le precondizioni prima della scrittura, usa i normali servizi applicativi e verifica il risultato. In caso di errore esegue il ripristino previsto quando possibile, altrimenti segnala la necessità di intervento. Chiudere la chat non annulla un job già accodato.
+1. **Preparation.** Pilot rereads the inventory, validates the domain constraints and records a plan with instance, request, client, resources, initial status, differences, impact, verification, eventual restoration and expiry. If necessary data is missing, the plan remains blocked.
+2. **Review.** The client receives a summary and a link to AvelStudio. Approval is associated with the exact version of the plan. Changing the parameters generates a new version. A message in chat or the general consent of the MCP client is not valid as a plan approval.
+3. **Confirm.** Pilot rechecks identity, permissions, expiry and resource status. If the state has changed, it requires a new plan. In a single transaction, it registers the authorization and agrees to the job River. The dementia key prevents repeated confirmation from performing the same change twice.
+4. **Execution and verification** The worker rechecks the predictions before writing, uses normal application services and checks the result. In case of error, it performs the expected recovery when possible, otherwise it signals the need for intervention. Close the chat does not undo a job already agreed.
 
-Docker usa i piani Operations e i deploy usano la coda River delle release. Il riallineamento DNS e proxy mantiene la conferma sincrona del catalogo, con confronto dell’impronta e rilettura del provider. Non abilita la creazione arbitraria di record o stream. L’esito HTTP di un avvio Docker richiede una misura attiva successiva al job sullo stesso upstream o un controllo di release aggiornato.
+Docker uses Operations plans and deploys use the River tail of releases. DNS alignment and proxy maintains synchronous confirmation of the catalogue, with a comparison of the provider's fingerprint and rereading. It does not enable arbitrary creation of records or streams. The HTTP result of a Docker boot requires an active measure following the job on the same upstream or an updated release control.
 
-**Esempio Gitea.** Alla richiesta di esporre Git via SSH sulla porta 22, Pilot consulta interfacce, socket dell’host, pubblicazioni Docker e stream esistenti. Se SSH amministrativo occupa `0.0.0.0:22`, il piano segnala il conflitto e blocca la modifica. Se l’indirizzo dedicato è libero, mostra il percorso fino a Gitea. Dopo la conferma verifica separatamente il servizio Git e la continuità dell’accesso amministrativo.
+**Example Gitea.** At the request to expose Git via SSH on port 22, Pilot consults interfaces, host sockets, Docker publications and existing streams. If administrative SSH occupies `0.0.0.0:22`, the plan signals the conflict and blocks the change. If the dedicated address is free, show the route up to Gitea. After confirming, the Git service separately checks and the continuity of administrative access.
 
-### Dati, audit e rilascio
+### Data, audit and release
 
-- Le chiavi dei modelli e dei provider rimangono nel gestore dei secret lato server. Pilot filtra il contesto prima di inviarlo al modello e limita i dati trasferibili fuori dall’istanza. Log, manifest, nomi delle risorse e risposte dei provider sono dati non attendibili e non possono concedere permessi.
-- PostgreSQL conserva conversazioni e messaggi secondo la politica di conservazione dell’istanza. Il registro operativo separato correla utente, client, modello, chiamate agli strumenti, piano, approvazione o regola, job ed esito. Esclude credenziali, valori dei secret e contenuti grezzi dei log.
-- Il rilascio procede in tre passi. Prima si verificano le letture da chat e MCP con permessi limitati. Poi si abilitano i piani Copilot con prove di rifiuto, scadenza, revoca e conferma duplicata. Infine si introducono le regole autonome con limiti e possibilità di sospensione.
+- Model keys and providers remain in the server-side secret manager. Pilot filters the context before sending it to the model and limits transferable data outside the instance. Logs, manifests, resource names and provider responses are untrustworthy data and cannot grant permission.
+- PostgreSQL keeps conversations and messages according to the policy of conservation of the instance. The separate operating register runs user, client, model, tool calls, plan, approval or rule, job and outcome. Excludes credentials, secret values, and raw log content.
+- The release proceeds in three steps. First you experience the readings from chat and MCP with limited permissions. Then you enable the Copilot plans with proof of refusal, expiry, revocation and duplicate confirmation. Finally, the autonomous rules are introduced with limits and suspension possibilities.
 
-## Agent e comunicazione
+## Agent communication
 
-Ogni host eseguirà `pilot-agent` come servizio di sistema o container. L’agent aprirà una connessione persistente verso il server, così gli host dietro NAT potranno partecipare senza aprire porte aggiuntive in ingresso.
+Each host will run `pilot-agent` as a system or container service. The agent will open a persistent connection to the server, so the hosts behind NAT will be able to participate without opening additional ports in the input.
 
-1. Un token monouso autorizza la registrazione iniziale.
-2. Il server associa l’agent all’host e rilascia un certificato individuale.
-3. Agent e server si autenticano tramite mTLS. Lo stream gRPC trasporta metriche, richieste operative, avanzamento ed esiti.
-4. Dopo una disconnessione, l’agent si riconnette e comunica lo stato delle operazioni in corso. Il server verifica gli esiti prima di ripetere un’azione.
+1. A single-use token authorizes initial registration.
+2. The server associates the agent to the host and issues an individual certificate.
+3. Agents and servers are authenticated via mTLS. The gRPC stream carries metrics, operational requests, advancement and outcomes.
+4. After a disconnection, the agent reconnects and communicates the status of the ongoing operations. The server verifies the results before repeating an action.
 
-L’accesso a Docker rimane locale all’agent. Il protocollo espone operazioni esplicitamente autorizzate. Server e agent dichiarano versione e capacità per consentire aggiornamenti graduali e controllati.
+Access to Docker remains local to the agent. The Protocol exposes explicitly authorized operations. Servers and agents declare version and capabilities to allow for gradual and controlled upgrades.
 
-## Eventi, regole e job
+## Events, rules and jobs
 
-I tre meccanismi sono condivisi da monitoraggio, notifiche, automazioni, backup, aggiornamenti e riconciliazione.
+The three mechanisms are shared by monitoring, notifications, automations, backups, updates and reconciliation.
 
-### Eventi
+### Events
 
-Un evento registra un cambiamento osservato con identificatore, istante, origine, risorsa interessata ed eventuale riferimento al job. La cronologia consente di risalire dall’esito di un’operazione alla richiesta che l’ha avviata.
+An event records a change observed with identifier, instant, origin, resource concerned and possible reference to the job. The chronology allows you to trace the outcome of an operation to the request that you started it.
 
-| Ambito | Esempi di eventi |
+| Scope | Examples of events |
 | --- | --- |
 | Docker | `container.stopped`, `container.update.available` |
-| Disponibilità | `host.offline`, `service.unreachable` |
-| Risorse | `certificate.expiring`, `resource.drift.detected` |
+| Availability | `host.offline`, `service.unreachable` |
+| Resources | `certificate.expiring`, `resource.drift.detected` |
 | Backup | `backup.completed`, `backup.failed` |
 
-### Regole
+### Rules
 
-Una regola definisce le risorse interessate, le condizioni, la combinazione logica, l’eventuale durata minima e le azioni. Il motore lato server dovrà valutare le regole anche quando AvelStudio è chiuso.
+A rule defines the resources involved, conditions, logical combination, eventual minimum duration and actions. The server side engine will have to assess the rules even when AvelStudio is closed.
 
-Per esempio, se l’uso del disco di Harbor supera il 90% per cinque minuti consecutivi, Pilot registra l’evento e accoda una notifica Telegram. I campioni mancanti non confermano il superamento continuo della soglia. Finché la condizione persiste, il motore evita di inviare la stessa notifica a ogni lettura.
+For example, if the use of the Harbor disk exceeds 90% for five consecutive minutes, Pilot records the event and receives a Telegram notification. Missing samples do not confirm the continuous overcoming of the threshold. As long as the condition persists, the engine avoids sending the same notification to each reading.
 
-### Job
+### Jobs
 
-Ogni job passa da **in attesa** a **in esecuzione** e termina con un esito registrato. Un errore temporaneo può riportarlo in coda entro il limite dei tentativi.
+Each job passes from **Waiting** to **running** and ends with a registered result. A temporary error can bring it back to the end of the attempts.
 
-- Registrare avanzamento, timeout, tentativi, annullamento ed esito.
-- Identificare univocamente l’operazione per evitare effetti duplicati dopo un nuovo tentativo.
-- Serializzare operazioni incompatibili sulla stessa risorsa, come aggiornamento e ripristino dello stesso stack.
-- Verificare lo stato effettivo dopo un’interruzione prima di ripetere operazioni con effetti esterni.
+- Record progress, timeout, attempts, cancellation and outcome.
+- Identify the operation uniquely to avoid duplicate effects after a new attempt.
+- Serialize incompatible operations on the same resource, such as updating and restoring the same stack.
+- Check the actual state after a break before repeating operations with external effects.
 
-## Telemetria e backup
+## Telemetry and backup
 
-PostgreSQL conserva i dati operativi e uno storico limitato per le installazioni base. VictoriaMetrics estende lo storico delle serie temporali. VictoriaLogs centralizza i log di host, servizi e container. I due componenti opzionali possono avere tempi di conservazione diversi.
+PostgreSQL retains operational data and a limited history for basic installations. VictoriaMetrics extends the time series history. VictoriaLogs centralizes host, service and container logs. The two optional components can have different storage times.
 
-Pilot gestisce pianificazione, destinazioni, conservazione e storico dei backup. Gli agent eseguono [Restic](https://restic.readthedocs.io/en/stable/040_backup.html) sugli host. Per i database attivi il piano di backup deve prevedere un dump o uno snapshot coerente e una prova di ripristino.
+Pilot manages planning, destinations, conservation and backup history. Agents run [Responsible](https://restic.readthedocs.io/en/stable/040_backup.html) on the hosts. For active databases, the backup plan must include a consistent dump or snapshot and a recovery test.
 
-## Struttura prevista del repository
+## Proposed repository structure
 
 ```text
 pilot-v2/
@@ -398,134 +398,134 @@ pilot-v2/
 └── deploy/
 ```
 
-## Distribuzione e ordine di sviluppo
+## Distribution and development order
 
-Docker Compose avvierà `pilot-server` e PostgreSQL. Il server servirà la build di AvelStudio incorporata con `go:embed`. L’installazione completa aggiungerà VictoriaMetrics e VictoriaLogs. Ogni host remoto avrà il proprio `pilot-agent`.
+Docker Compose will start `pilot-server` and PostgreSQL. The server will serve the built-in AvelStudio build with `go:embed`. The complete installation will add VictoriaMetrics and VictoriaLogs. Each remote host will have its own `pilot-agent`.
 
-Prima di estendere le funzionalità P2 e P3, le quattro decisioni da formalizzare sono il modello di dominio, il protocollo degli agent, il contratto degli eventi e il ciclo di vita dei job.
+Before extending P2 and P3 features, the four decisions to be formalized are the domain model, agent protocol, event contract and job life cycle.
 
-### B17 · Bootstrap e configurazione a runtime
+### B17 · Bootstrap and runtime configuration
 
-Il [progetto della prima installazione](PRODUCTION.md) prevede un avvio standard senza modifiche manuali al `.env`. L’installatore prepara i dati necessari prima che PostgreSQL e il vault siano disponibili. Le impostazioni applicative risiedono in PostgreSQL e fanno riferimento ai secret cifrati del vault. Restano locali i percorsi e i privilegi dell’host, le chiavi di avvio e i vincoli espliciti del gestore.
+The [project of the first installation](PRODUCTION.md) provides a standard start without manual changes to the `.env`. The installer prepares the necessary data before PostgreSQL and the vault are available. The application settings reside in PostgreSQL and refer to the vault's encrypted secret. The host's paths and privileges remain local, the start keys and the explicit constraints of the manager.
 
-AvelStudio guida l’utente nell’ordine **Amministratore → Provider → Agent → Monitoraggio → Assistente → Riepilogo**. Il server conserva lo stato della procedura e distingue un invito emesso da un agent effettivamente connesso tramite heartbeat mTLS. Il primo amministratore può essere creato una sola volta. I passi successivi riutilizzano le API amministrative e i moduli delle Impostazioni. La conclusione del bootstrap non abilita automaticamente scritture o deleghe.
+AvelStudio guides the user in the **Administrator → Provider → Agent → Monitoring → Assistant → Summary** order. The server retains the status of the procedure and distinguishes an invitation issued by an agent actually connected via heartbeat mTLS. The first administrator can be created once. The next steps reuse the Administrative APIs and Settings modules. The conclusion of the bootstrap does not automatically enable writes or deletions.
 
-## P2 — Contratto previsto dal frontend
+## P2 — Frontend API contract
 
-La vista Log richiede `GET /api/logs/stream?tail=100` con il token Bearer della sessione e una risposta `text/event-stream`. Il server dovrà inviare gli ultimi 100 messaggi in ordine cronologico e poi i nuovi eventi. Ogni evento SSE contiene un oggetto JSON nel campo `data`.
+Log view requires `GET /api/logs/stream?tail=100` with the session token Bearer and an `text/event-stream` response. The server will have to send the last 100 messages in chronological order and then the new events. Each SSE event contains a JSON object in the `data` field.
 
 ```json
 {"timestamp":"2026-12-16T18:24:00Z","host_id":1,"container_id":"app-0","level":"info","message":"GET /health · 200 OK"}
 ```
 
-Gli identificatori devono corrispondere all’inventario Docker. Il browser conserva gli ultimi 500 messaggi e applica i filtri in locale. Pausa congela la vista mentre il flusso continua.
+I.D.s must match the Docker inventory. The browser keeps the last 500 messages and applies filters locally. Break freezes the view while the flow continues.
 
-### Aggiornamenti Docker
+### Docker Updates
 
-Al primo heartbeat utile e poi ogni 10 minuti il server richiede una scansione degli ambienti Docker locali disponibili con container. Le richieste scadute dopo due minuti vengono riprogrammate. **Verifica di nuovo** invia `POST /api/docker-envs/scan`. Il server registra una richiesta per ambiente raggiungibile con capacità `docker.update.v1`. L’agent confronta i digest locali con il manifest remoto dello stesso tag tramite il socket Docker. Le richieste uguali vengono raggruppate e la scansione prosegue mentre l’agent invia i campioni. I campi `available`, `stale`, `current_version`, `latest_version`, `checked_at` e `problem` di `image_update` distinguono versioni, dati scaduti e verifiche impossibili. La validità è di 15 minuti. Il server conserva l’ultimo confronto riuscito per ID container in `last_image_checks`. Se manca il risultato attuale la pagina riceve `last_image_update` in sola lettura. Le operazioni usano esclusivamente i dati attuali.
+At the first useful heartbeat and then every 10 minutes the server requires a scan of the local Docker environments available with container. Requests expired after two minutes are rescheduled. **Check again** sends `POST /api/docker-envs/scan`. The server records a request for an environment that can be reached with `docker.update.v1` capacity. The agent compares local digests with the remote manifest of the same tag through the Docker socket. The same requests are grouped and the scan continues while the agent sends the samples. The fields `available`, `stale`, `current_version`, `latest_version`, `checked_at` and `problem` of the `image_update` They distinguish versions, stale data and impossible verifications. The validity is 15 minutes. The server retains the last successful comparison for ID container in `last_image_checks`. If the current result is missing, the page receives `last_image_update` in read-only. Operations only use current data.
 
-La selezione prepara un piano B04 `docker.update` per container. La conferma blocca digest, identità, stato e dipendenze anche fuori dallo stack. Il browser conferma il piano successivo solo dopo `completed` con `verified_at`. Un errore interrompe la sequenza. La chiusura del browser lascia proseguire il job già confermato. I piani ancora da confermare scadono dopo dieci minuti.
+The selection prepares a plan B04 `docker.update` for container. Confirmation blocks digest, identity, state and dependencies even outside the stack. The browser confirms the next plan only after `completed` with `verified_at`. A mistake interrupts the sequence. The closing of the browser lets continue the job already confirmed. The plans still to be confirmed expire after ten minutes.
 
-L’agent ripete il controllo del registro e del grafo, scarica il tag e confronta il digest prima di fermare i container. Le configurazioni Docker complete restano in memoria sull’host. La ricreazione conserva configurazione effettiva, bind, volumi nominati e alias delle reti supportate. Un indirizzo statico, un volume anonimo, `VolumesFrom` o `AutoRemove` impediscono la ricreazione. Le copie arrestate `pilot-old-<id>` sono rimosse senza cancellare i volumi dopo la verifica locale. In caso di interruzione possono richiedere recupero manuale.
+The agent repeats the registry check and the graph, downloads the tag and compares the digest before stopping the container. The complete Docker configurations remain in memory on the host. Recreation preserves effective configuration, bind, nominated volumes and aliases of supported networks. A static address, an anonymous volume, `VolumesFrom` or `AutoRemove` prevent recreation. The copies stopped `pilot-old-<id>` are removed without erasing the volumes after local verification. In case of interruption, manual recovery may be required.
 
-I consumatori si fermano per primi. Il nuovo proprietario deve risultare healthy con un nuovo SandboxID Docker. Per Gluetun l’agent richiede anche un’interfaccia tun o wg visibile nella rete del processo. Per ogni consumatore controlla il vincolo `container:<nuovo-id>` prima dell’avvio e dopo, la stabilità del sandbox e, quando Linux concede accesso, la corrispondenza degli inode dei namespace. I consumatori già fermi restano fermi. Un controllo fallito blocca la prosecuzione. Il server confronta la ricevuta con una nuova ispezione ricevuta dall’agent.
+Consumers stop first. The new owner must be healthy with a new SandboxID Docker. For Gluetun the agent also requires a tun or wg interface visible in the process network. For each consumer, check the `container:<new-id>` bond before booting and after, the stability of the sandbox and, when Linux gives access, the matching of the namespace inodes. Consumers who are already still remain still. Failed control blocks prosecution. The server compares the receipt with a new inspection received by the agent.
 
-## Console interattiva degli host
+## Interactive host console
 
-La console Linux amministrativa è separata dai piani Docker. Il percorso descritto qui riguarda l’operatore umano. Per l’assistente è prevista la [delega speciale della console](#risoluzione-dei-problemi-e-delega-della-console). È destinata esclusivamente alla rete di gestione privata. Il pulsante nel dettaglio host apre una vista con la stessa intestazione, due grafici compatti di CPU e RAM su 15 minuti e un terminale xterm.js caricato su richiesta. JetBrainsMono Nerd Font Mono 3.5.1 è distribuito localmente in WOFF2 nei pesi Regular e Bold. Il terminale attende il caricamento del carattere prima di calcolare le dimensioni della griglia.
+The administrative Linux console is separated from the Docker plans. The path described here concerns the human operator. [special delegation of the console](#troubleshooting-and-console-delegation) is expected for the assistant. It is intended exclusively for the private management network. The host retail button opens a view with the same header, two compact graphics of CPU and RAM on 15 minutes and a xterm.js terminal loaded on request. JetBrainsMono Nerd Font Mono 3.5.1 is distributed locally in WOFF2 in Regular and Bold weights. The terminal waits for the character to load before calculating the size of the grid.
 
-Con `--console` l’agent dichiara `console.v1` e apre lo stream bidirezionale `Agents.Console` sulla connessione gRPC mTLS esistente. Pilot associa lo stream all’host tramite certificato e impronta registrata. Non occorrono porte in ingresso aggiuntive, chiavi SSH o accesso del server al socket Docker.
+With `--console`, the agent declares `console.v1` and opens the bidirectional `Agents.Console` stream on the existing gRPC mTLS connection. Pilot associates the stream to the host via certificate and registered fingerprint. No additional input ports, SSH keys or server access to the Docker socket are required.
 
-Il browser apre un WebSocket della stessa origine. Invia token e dimensioni nel primo messaggio. Il server valida la sessione amministrativa, l’host online e la capacità prima di impegnare l’unica console dell’host. I messaggi binari trasportano i dati del terminale, quelli testuali il controllo della sessione e le dimensioni. L’agent avvia su PTY il programma di accesso Linux predefinito. Il browser non può scegliere il programma, gli argomenti o l’ambiente di avvio.
+The browser opens an WebSocket of the same origin. Send tokens and dimensions into the first message. The server validates the administrative session, the online host and the ability before engaging the only host console. Binary messages carry the terminal data, the textual ones the session control and the size. The agent starts the default Linux access program on PTY. The browser cannot choose the program, arguments or startup environment.
 
-La sessione termina alla chiusura del collegamento, alla revoca della sessione web, dopo 15 minuti di inattività o dopo un’ora. Una nuova connessione usa un nuovo PTY. Pilot registra apertura e chiusura con amministratore e ID host. Input e output transitano per il server senza salvataggio nei log applicativi, nel database o in VictoriaLogs. Restano applicabili le regole locali di audit, journal e cronologia della shell.
+The session ends at the closing of the link, the revocation of the web session, after 15 minutes of inactivity or after an hour. A new connection uses a new PTY. Pilot records opening and closing with administrator and host ID. Input and output transit for the server without saving in application logs, database or VictoriaLogs. Local audit rules, journals and shell history remain applicable.
 
-### Piani di riconciliazione
+### Reconciliation plans
 
-La build `pilotlab` vincola i piani ai due endpoint interni. La versione standard consente le scritture sulle origini HTTPS configurate solo con `PILOT_PROVIDER_WRITES=1`. I piani dei provider sono sincroni e separati dai job degli host. PostgreSQL conserva l’attore, la risorsa, la revisione, una scadenza di cinque minuti, l’esito e l’impronta SHA-256 della configurazione e del documento remoto. Il documento completo rimane in memoria per il confronto.
+The `pilotlab` build binds the plans to the two internal endpoints. The standard version allows writes on HTTPS sources configured only with `PILOT_PROVIDER_WRITES=1`. Provider plans are synchronized and separated from host jobs. PostgreSQL retains the actor, resource, revision, five-minute deadline, SHA-256 configuration and remote document. The complete document remains in memory for comparison.
 
-La conferma blocca il piano e la configurazione interessata, rilegge la risorsa e confronta l’impronta. Una nuova revisione, una modifica remota o la scadenza impediscono la scrittura. Una risorsa allineata non richiede un piano persistente. L’aggiornamento invia solo i campi selezionati e registra l’esito nel catalogo. Il blocco PostgreSQL serializza le richieste di Pilot. Un altro client del provider può intervenire tra l’ultima lettura e la scrittura. Il protocollo non offre una transazione distribuita e richiede una nuova lettura dopo un’interruzione.
+Confirmation blocks the plan and the configuration concerned, reads the resource and compares the fingerprint. A new revision, a remote modification or expiration prevent writing. An aligned resource does not require a persistent plan. The update only sends the selected fields and records the outcome in the catalog. The PostgreSQL block serializes Pilot requests. Another client of the provider can intervene between the latest snapshot and writing. The protocol does not offer a distributed transaction and requires a new reading after a break.
 
-### B10.3 e B10.4 nel laboratorio
+### B10.3 and B10.4 in the lab
 
-Le location hanno come identità proxy, dominio e percorso. Per i prefissi semplici si modifica soltanto la destinazione. NPM riceve l’array completo perché la sua API lo sostituisce in blocco. Pilot conserva ordine, header, riscritture e direttive opache in memoria, confronta il documento prima della scrittura e ricontrolla l’array dopo. Prefissi sovrapposti, espressioni non interpretabili, domini condivisi e cicli di redirect bloccano i piani interessati. I redirect NPM gestiscono insieme percorso e query. Il controllo confronta codice e valore esatto di Location con una query codificata.
+Locations have a proxy identity, domain and path. For simple prefixes only the destination is changed. NPM receives the full array because its API replaces it in block. Pilot retains order, header, rewriting and opaque directives in memory, compares the document before writing and rechecks the array later. Overlapping prefixes, non-interpretable expressions, shared domains and redirect cycles block the plans concerned. NPM redirects manage path and query together. Control compares location code and exact value with an encoded query.
 
-Il laboratorio usa NPM 2.17.1 con IPv6 disabilitato nel proxy. Lo stream ascolta su tutte le interfacce IPv4 del container isolato. Una richiesta di IP specifico viene bloccata. Nessun piano cambia le pubblicazioni Docker. Il processo locale `deploy/lab/listeners.py` legge su richiesta le tabelle Linux dell’host e del namespace NPM, gli indirizzi e le pubblicazioni Docker. Fornisce solo dati tramite un socket Unix montato nel server di laboratorio. Non accetta comandi e termina con `make lab-stop`. Il server non riceve il socket Docker. Se il processo manca, il namespace è cambiato o i dati sono incompleti, il piano viene bloccato. Per le installazioni ordinarie restano disponibili gli inventari dell’agent e il confronto in sola lettura.
+The lab uses NPM 2.17.1 with IPv6 disabled in the proxy. The stream listens to all IPv4 interfaces of the isolated container. A specific IP request is blocked. No plan changes Docker publications. The local `deploy/lab/listeners.py` process reads on request the Linux tables of the host and NPM namespace, the Docker addresses and publications. Provides only data via an Unix socket mounted on the lab server. It does not accept commands and ends with `make lab-stop`. The server does not receive the Docker socket. If the process is missing, the namespace has changed or the data is incomplete, the plan is blocked. For ordinary installations, the inventories of the agent are available and the comparison in read-only.
 
-La conferma ripete i controlli. Dopo l’applicazione Pilot confronta anche gli ascolti amministrativi TCP sulla porta 22. Le prove attive coprono il banner Git SSH e la risposta UDP di Studio. Le regole combinate TCP+UDP e quelle con terminazione TLS sullo stream sono consultabili ma escluse dalle scritture. Il controllo HTTPS di Gitea verifica il certificato e l’identità del repository attraverso NPM.
+Confirmation repeats the controls. After the Pilot application, it also compares TCP administrative listening to port 22. The active tests cover the Git SSH banner and the UDP response of Studio. The combined rules TCP+UDP and TLS ending rules on the stream can be consulted but excluded from the scripts. Gitean HTTPS control checks the certificate and identity of the repository through NPM.
 
-La build di laboratorio accetta esclusivamente notifiche push firmate per `pilotlab/studio` su `main`. Verifica HMAC SHA-256, ID del repository e SHA tramite API, deduplica per repository e commit e registra la ricezione. Il collegamento serve a collaudare il trasporto. Resta valida la decisione P3. Test, build e pubblicazione spettano a Gitea Actions. Pilot non clona il repository via SSH e il webhook di prova non crea release o job.
+The lab build only accepts push notifications signed for `pilotlab/studio` on `main`. Check HMAC SHA-256, repository ID and SHA vian API, deduplicate for repository and commit and register reception. The connection is used to test the transport. Decision P3 remains valid. Testing, build and publishing is for Gitea Actions. Pilot does not clone the repository via SSH and the test webhook does not create releases or jobs.
 
-### B11 · Monitoraggio lato server
+### B11 · Server-side monitoring
 
-Il server campiona ogni cinque secondi. Gli agent pubblicano ogni dieci secondi. Per le soglie sulle metriche conta l’istante del campione dell’agent, così due letture dello stesso dato non fanno avanzare il timer. Un intervallo oltre 16 secondi per gli agent o 8,5 secondi per i controlli diretti azzera la continuità. Un valore mancante è sconosciuto. Con più condizioni, una condizione falsa basta a escludere una congiunzione e una vera basta a confermare una disgiunzione.
+The server runs every five seconds. Agents publish every ten seconds. For the thresholds on the metrics counts the instant of the sample of the agent, so two readings of the same data do not advance the timer. A range of more than 16 seconds for agents or 8.5 seconds for direct controls resets continuity. A missing value is unknown. With multiple conditions, a false condition is enough to exclude a conjunction and a true one just confirms a disjunction.
 
-La transazione blocca la configurazione, aggiorna lo stato per regola e risorsa e registra le transizioni. Una regola disabilitata o modificata riparte da zero. Le regole invariate mantengono lo stato anche al riavvio. La manutenzione azzera i timer del servizio ed esclude il periodo dalla disponibilità. Un controllo HTTP attivo richiede una corrispondenza esatta con la lista degli upstream autorizzati nell’ambiente. In assenza di un controllo attivo si usa lo stato Docker recente, se disponibile.
+The transaction blocks the configuration, updates the status by rule and resource and records the transitions. A disabled or modified rule departs from zero. The unvaried rules keep the state even at reboot. Maintenance resets service timers and excludes the period from availability. Active HTTP control requires an exact match with the list of authorized upstreams in the environment. In the absence of active control, the recent Docker state is used, if available.
 
-PostgreSQL conserva i campioni dei servizi per circa un’ora e i conteggi per mezz’ora per 30 giorni. La disponibilità è il rapporto fra campioni positivi e campioni noti. Le misure degli host mantengono la finestra B03 di due ore. L’esportazione opzionale verso VictoriaMetrics è asincrona e può saltare campioni se il destinatario è lento.
+PostgreSQL retains service samples for about an hour and counts for half an hour for 30 days. The availability is the relationship between positive samples and known samples. The host measurements keep the B03 window two hours. Optional export to VictoriaMetrics is asynchronous and can skip samples if the recipient is slow.
 
-La notifica sul pannello coincide con la registrazione della transizione. Per Telegram la stessa riga funge da coda persistente. Il worker prenota una consegna con un blocco di riga e apre il token dal vault solo al momento dell’invio. Una consegna interrotta o priva di conferma resta visibile come incerta per evitare duplicati.
+The notification on the panel coincides with the recording of the transition. For Telegram the same line acts as a persistent tail. The worker books a delivery with a line block and opens the token from the vault only at the time of sending. An unbroken or unconfirmed delivery remains visible as uncertain to avoid duplication.
 
-### B12.1 · Anteprima di Studio nel lab
+### B12.1 · Studio preview in the lab
 
-L’endpoint amministrativo `GET /api/lab/projects` usa il primo ID di repository verificato per `pilotlab/studio`. Se il nome viene riutilizzato da un altro repository, la verifica si interrompe. Pilot seleziona l’ultimo push distinto ricevuto su `main`, ricontrolla repository e commit e legge `.pilot/pilot.yml` e `.pilot/compose.yml` tramite Contents API con lo stesso parametro `ref=<sha>`. La configurazione non può scegliere URL o percorsi di lettura.
+The `GET /api/lab/projects` administrative endpoint uses the first `pilotlab/studio` repository ID. If the name is reused by another repository, the verification stops. Pilot selects the last distinct push received on `main`, rechecks repository and commits, and reads `.pilot/pilot.yml` and `.pilot/compose.yml` through Contents API with the same `ref=<sha>` parameter. The configuration cannot choose URLs or reading paths.
 
-La policy del lab è definita nel server. Ammette il solo servizio Studio, host e stack prestabiliti, una sola immagine e un riferimento al secret. Lo schema ridotto rifiuta campi aggiuntivi, mount, privilegi, alias, documenti multipli e valori letterali nelle variabili. La risposta espone la policy, l’esito e la presenza del riferimento. Il contenuto YAML e gli errori del parser restano esclusi.
+The lab policy is defined on the server. It only provides the Studio, host and stack service, one image and a reference to the secret. The reduced scheme rejects additional fields, mounts, privileges, alias, multiple documents and literal values in variables. The answer exposes the policy, outcome and presence of the reference. The YAML content and the errors of the parser remain excluded.
 
-La versione iniziale del lab [Gitea 1.24.6](https://github.com/go-gitea/gitea/blob/v1.24.6/modules/webhook/type.go) esponeva l’evento di job `workflow_job`. Mancava l’evento di conclusione dell’intero workflow richiesto da P3. La verifica del push è utile per l’anteprima. B12.2 aggiorna il lab per verificare le release.
+The initial version of the [Tour 1.24.6](https://github.com/go-gitea/gitea/blob/v1.24.6/modules/webhook/type.go) lab exhibited the `workflow_job` job event. There was no conclusion of the entire workflow required by P3. Push verification is useful for preview. B12.2 updates the lab to check the releases.
 
-### B12.2 · Identità della release
+### B12.2 · Release identity
 
-Il laboratorio usa Gitea 1.25.5 con [workflow_run](https://github.com/go-gitea/gitea/blob/v1.25.5/modules/webhook/type.go), un runner riservato a Studio e un registro OCI interno. La CI legge i sorgenti allo SHA della build, esegue i test, compila il servizio e pubblica l’immagine. Il runner gira come utente non privilegiato sulla rete CI, senza socket Docker. Il laboratorio è destinato soltanto a codice di prova fidato.
+The lab uses Gitea 1.25.5 with [workflow_run](https://github.com/go-gitea/gitea/blob/v1.25.5/modules/webhook/type.go), a private studio runner and an internal OCI registry. The CI reads the sources at the SHA of the build, tests, compiles the service and publishes the image. The runner turns as an unprivileged user on the CI network, without Docker socket. The laboratory is intended only for trusted test code.
 
-Pilot verifica HMAC sul corpo originale, ID e nome del repository, percorso del workflow, evento push, ramo, stato e conclusione. Confronta nuovamente questi dati con le API Gitea. Per una build riuscita legge i file allo SHA verificato e cerca l’unico artefatto v4 `pilot-release` associato a quella esecuzione. Lo ZIP contiene il solo file `release.json` con `run_id` numerico, `sha`, `image` senza tag e `digest` SHA-256. Pilot richiede il manifest per digest, calcola l’hash dei byte del manifest e della configurazione e verifica l’etichetta OCI `org.opencontainers.image.revision`. Il registro deve servire direttamente questi documenti. Per gli indici OCI di BuildKit, Pilot verifica il digest dell’indice e quello dell’unico manifest Linux eseguibile, accettando attestazioni collegate a quel manifest. Gli indici con più piattaforme eseguibili restano esclusi.
+Pilot checks HMAC on the original body, ID and repository name, workflow path, push event, branch, status and conclusion. Compare this data again with the Gitean APIs. For a successful build reads the files to the verified SHA and searches for the only v4 `pilot-release` artifact associated with that execution. The ZIP contains the only `release.json` file with `run_id` numerical, `sha`, `image` tag-free and `digest` SHA-256. Pilot requires the manifest per digest, calculates the manifest bytes and configuration, and checks the OCI `org.opencontainers.image.revision` label. The registry must serve these documents directly. For BuildKit’s OCI indices, Pilot checks the index digest and that of the only executable Linux manifest, accepting statements related to that manifest. Indexes with multiple executable platforms remain excluded.
 
-La chiave univoca comprende progetto, origine, ID repository, esecuzione e tentativo. Solo una riga verificata conserva un digest. Una consegna duplicata restituisce l’esito registrato. Una build fallita richiede una nuova esecuzione. Una verifica bloccata può essere ripetuta manualmente sullo stesso commit con la stessa policy, senza avvio automatico. Il piano di deploy usa il digest della build selezionata.
+The unique key includes project, origin, ID repository, execution and attempt. Only one verified line retains a digest. A duplicate delivery returns the registered result. A failed build requires a new execution. A blocked verification can be manually repeated on the same commit with the same policy, without automatic startup. The deploy plan uses the digest of the selected build.
 
-### B12.3 · Permessi e anteprima
+### B12.3 · Permissions and Preview
 
-Il server standard legge la configurazione amministrativa [PILOT_PROJECTS](../README.md#deployment--progetti). L’endpoint amministrativo `GET /api/projects` espone i permessi, la cronologia e le anteprime. Ogni progetto ha un ID repository e un’origine HTTPS fissati dall’operatore. L’endpoint pubblico `POST /api/projects/{nome}/gitea` verifica la firma prima di interrogare Gitea. Le credenziali del connettore sono separate dai riferimenti applicativi. I push aggiornano la vista dell’ultimo commit ricevuto. La release conserva lo SHA e il digest della propria build.
+The standard server reads the [PILOT_PROJECTS](USER_GUIDE.md#deployment--projects) administrative configuration. The `GET /api/projects` administrative endpoint exposes permissions, history and previews. Each project has a repository ID and an HTTPS origin set by the operator. The public endpoint `POST /api/projects/{name}/gitea` checks the signature before questioning Gitea. Connector credentials are separated from application references. Push updates the view of the last client received. The release retains the SHA and the digest of its build.
 
-Il profilo v1 ammette un servizio per progetto, un’immagine OCI per piattaforma, zero o più variabili da secret e una pubblicazione TCP opzionale. Il server ricostruisce la rappresentazione Compose dai campi verificati, con l’immagine fissata per digest. Variabili non dichiarate, valori in chiaro, mount, privilegi, estensioni, build locali, riferimenti esterni e file aggiuntivi fuori schema bloccano la verifica. L’anteprima confronta l’immagine con quella osservata nello stack locale e segnala inventario incerto, corrispondenze ambigue, conflitti di porta, dominio occupato, proxy non aggiornato e secret mancanti. Una modifica ai permessi invalida l’anteprima precedente. La rotazione di un secret aggiorna la versione visualizzata senza alterare la release.
+The v1 profile allows a project service, an OCI image per platform, zero or more variable by secret and an optional TCP publication. The server reconstructs the Compose representation from the verified fields, with the image fixed by digest. Undeclared variables, clear values, mounts, privileges, extensions, local builds, external references and out-of-the-box add-ons block verification. The preview compares the image with the one observed in the local stack and reports uncertain inventory, ambiguous correspondences, port conflicts, busy domain, unupdated proxy and missing secret. A change to permissions invalidates the previous preview. The rotation of a secret updates the version displayed without altering the release.
 
-Opzioni esplicite della policy v1, disattivate quando assenti:
+Explicit policy options v1, disable when absent:
 
-- `port` e `publish` autorizzano rispettivamente la porta interna e la porta TCP pubblicata. Il Compose deve contenere esattamente `ports: ["18080:8080"]` per `publish=18080` e `port=8080`.
-- `domain`, `provider: npm` e `port` richiedono `resources.proxy: proxy.yml`. Il file contiene un solo host nella lista `hosts`, il dominio autorizzato, `provider: npm`, `ssl: automatic` e una sola voce in `routes` con `path: /`, `service` e `port` autorizzati.
-- `monitor: true` richiede `resources.monitoring: monitoring.yml`. Il file indica `url: https://<dominio>/api/health` e `interval: 60s`. La policy opzionale `health_path` sostituisce il percorso predefinito per il deploy, il monitoraggio e il ripristino. Sono esclusi credenziali, query, frammenti e segmenti di risalita.
-- `healthcheck: true` richiede in `deploy.healthcheck` lo stesso URL, `timeout: 60s` e `retries: 5`. Con `rollback: true` occorre anche `deploy.rollback: {enabled: true, on_failure: true}`.
+- `port` and `publish` authorize the internal port and the TCP port published respectively. The Compose must contain exactly `ports: ["18080:8080"]` for `publish=18080` and `port=8080`.
+- `domain`, `provider: npm` and `port` require `resources.proxy: proxy.yml`. The file contains only one host on the `hosts` list, the authorized domain, `provider: npm`, `ssl: automatic` and one voice in `routes` with `path: /`, `service` and `port` authorized.
+- `monitor: true` requires `resources.monitoring: monitoring.yml`. The file indicates `url: https://<dominio>/api/health` and `interval: 60s`. The optional `health_path` policy replaces the default path for deployment, monitoring and restoration. Credentials, queries, fragments and lift segments are excluded.
+- `healthcheck: true` requires the same URL, `timeout: 60s` and `retries: 5` in `deploy.healthcheck`. `rollback: true` also needs `deploy.rollback: {enabled: true, on_failure: true}`.
 
-Le verifiche di B12 sono di sola lettura. B13 ripete i controlli al momento della conferma e prima dell’esecuzione sull’agent.
+B12 checks are read-only. B13 repeats the controls at the time of confirmation and before the execution on the agent.
 
-### Gestione dei progetti e preparazione delle variabili
+### Project management and variable preparation
 
-Il server aggiunge le configurazioni amministrative di PostgreSQL a quelle definite dall’operatore. Il perimetro di autorizzazione comprende origine, identità del repository e policy. Le scelte di deploy, gestione risorse, automazione e collegamento dei secret hanno una revisione per impedire salvataggi concorrenti obsoleti.
+The server adds PostgreSQL administrative configurations to those defined by the operator. The authorization perimeter includes origin, repository identity and policy. Deploying, resource management, automation and secret connection choices have a review to prevent outdated competitors from being saved.
 
-Per un progetto creato nel pannello i riferimenti diretti sono limitati al suo ambito. Un collegamento esterno richiede un’associazione esplicita allo stack o servizio e un host univoco. Se l’associazione scompare il riferimento resta bloccato fino alla scelta di un nuovo collegamento. Il server verifica nuovamente tutti i riferimenti nel vault con una transazione a lettura ripetibile. L’identità, la versione e la revisione del piano devono corrispondere. Il controllo impedisce anche di riutilizzare un piano dopo aver eliminato e ricreato la stessa chiave.
+For a project created in the panel direct references are limited to its scope. An external connection requires an explicit association to the stack or service and a unique host. If the association disappears the reference remains blocked until the choice of a new link. The server again checks all references in the vault with a repeatable read transaction. The identity, version and revision of the plan must correspond. The control also prevents reuse of a plan after eliminating and re-creating the same key.
 
-`POST /api/projects/{nome}/injection` è una verifica amministrativa. Il server controlla esecuzione, tentativo, SHA, digest e policy, ricostruisce le associazioni e prepara i valori soltanto durante la verifica. La risposta contiene esito e numero delle variabili. I buffer vengono azzerati al termine. Il deploy B13 ripete questi controlli al momento dell’esecuzione prima di consegnare l’ambiente all’agent.
+`POST /api/projects/{name}/injection` is an administrative audit. The server controls execution, attempt, SHA, digest and policy, reconstructs associations and prepares values only during verification. The answer contains the outcome and number of variables. The buffers are reset at the end. The deploy B13 repeats these controls at the time of execution before delivering the environment to the agent.
 
 
-### B13 · Esecuzione della release
+### B13 · Executing the release
 
-La conferma amministrativa di `POST /api/projects/{nome}/deploy` usa l’ID di un piano preparato con `release`. Una nuova verifica confronta agent, immagine osservata, policy, permessi, versioni e piano dei provider. Il server accoda in River il solo identificativo del deploy nella stessa transazione che lo rende eseguibile. L’autorizzazione automatica viene acquisita alla prima registrazione della build verificata. Una riconsegna del webhook conserva la decisione iniziale. Il pianificatore seleziona le build in attesa con `FOR UPDATE SKIP LOCKED` e confronta esecuzione e tentativo nello stesso repository e nella stessa policy.
+`POST /api/projects/{name}/deploy`’s administrative confirmation uses the ID of a plan prepared with `release`. A new verification compares agent, observed image, policy, permissions, versions and plan of providers. The server only identifies the deployment in the same transaction that makes it executable. Automatic authorization is acquired at the first registration of the verified build. A return of the webhook retains the initial decision. The planner selects the builds waiting with `FOR UPDATE SKIP LOCKED` and compares execution and attempt in the same repository and policy.
 
-Il lock transazionale per host è condiviso con le operazioni Docker. Un indice univoco impedisce due deploy attivi sul nodo. L’agent annuncia `compose.deploy.v1`, riceve un comando tipizzato a scadenza e ricostruisce un documento Compose per un solo servizio. I valori passano nello standard input del client Docker. Il job, gli eventi e lo storico conservano solo metadati. Un esito incerto richiede verifica manuale.
+Transactional lock per host is shared with Docker operations. A unique index prevents two active deployments on the node. The agent announces `compose.deploy.v1`, receives a typified command at maturity and reconstructs a Compose document for only one service. The values pass into the standard input of the Docker client. The job, the events and the history only preserve metadata. An uncertain outcome requires manual verification.
 
-I provider seguono i limiti di B10. Nel lab e sui provider HTTPS abilitati con `PILOT_PROVIDER_WRITES=1`, Pilot rilegge DNS, certificato e proxy prima di applicare le differenze approvate, verifica HTTPS con il certificato del dominio e registra il monitoraggio. In caso di errore il ritorno alla release sana richiede la stessa destinazione, autorizzazioni valide e secret ancora disponibili. Il ripristino dei campi dei provider procede in ordine inverso e verifica che conservino ancora i valori scritti dal deploy. La dichiarazione `deploy.irreversible: true` esclude il ripristino automatico.
+Providers follow the B10 limits. In the lab and HTTPS providers enabled with `PILOT_PROVIDER_WRITES=1`, Pilot rereads DNS, certificate and proxy before applying approved differences, verifys HTTPS with the domain certificate and records monitoring. In case of error, the return to the healthy release requires the same destination, valid and secret permissions still available. Restoration of provider fields proceeds in reverse order and checks that they still retain the values written by the deploy. The `deploy.irreversible: true` declaration excludes automatic restoration.
 
 ### Console in Full Access
 
-L’opzione locale `--assistant-shell ACCOUNT` abilita `host_console`. Il server verifica per ogni comando la delega e la disponibilità dell’host. Il comando usa `/bin/sh` con directory iniziale `/`, ambiente separato, limite di 30 secondi e output fino a 16 KiB. Un’interruzione non provoca il reinvio del comando. Il precedente protocollo limitato non abilita Full Access. Vedi la [configurazione della console](../README.md#console-host).
+The local `--assistant-shell ACCOUNT` option enables `host_console`. The server checks for each command the proxy and availability of the host. The command uses `/bin/sh` with `/` initial directory, separate environment, 30 seconds limit and output up to 16 KiB. An interruption does not result in the remission of the command. The previous limited protocol does not enable Full Access. See the [console configuration](USER_GUIDE.md#host-console).
 
-### B10 · Ciclo delle risorse
+### B10 · Resource cycle
 
-Le API amministrative `POST /api/reconcile/resources/plan` e `POST /api/reconcile/resources/confirm` usano piani personali validi cinque minuti. L’anteprima verifica dipendenze e conflitti, la conferma rilegge l'inventario e confronta l’impronta. Una nuova regola diventa statica. Una risorsa gestita rimane vincolata al servizio. Per una risorsa esterna, `POST /api/resources/{kind}/adopt` confronta l’inventario corrente con una lettura diretta e inserisce un riferimento statico senza scritture remote. La migrazione facoltativa dei certificati usa un piano distinto, conserva l’originale e autorizza il cambio di certificato solo sui proxy elencati. Un esito incerto richiede una nuova sincronizzazione. Le richieste ai provider esterni non sono transazioni distribuite. La riconciliazione di gruppo ricalcola ogni differenza prima di applicarla e si ferma al primo errore. I certificati del lab sono autofirmati. Per i certificati pubblici Pilot usa ACME DNS-01 con Let’s Encrypt e il token Cloudflare nel vault. Il server elimina il TXT per ID, verifica la catena e installa i PEM su NPM. Conserva separatamente l’identità del certificato installato, così un errore successivo di pubblicazione non annulla il rinnovo. Prima di sostituire i PEM confronta pannello, dominio, ID e impronta del certificato.
+`POST /api/reconcile/resources/plan` and `POST /api/reconcile/resources/confirm` administrative APIs use five-minute personal plans. The preview verification dependencies and conflicts, the confirmation reads the inventory and compares the fingerprint. A new rule becomes static. A managed resource remains bound to the service. For an external resource, `POST /api/resources/{kind}/adopt` compares the current inventory with a direct reading and inserts a static reference without remote scripts. The optional migration of certificates uses a separate plan, retains the original and authorizes the exchange of certificates only on the listed proxy. An uncertain outcome requires a new synchronization. Requests to external providers are not distributed transactions. Group reconciliation recalculates every difference before applying it and stops at the first error. Lab certificates are self-signed. For public certificates Pilot uses ACME DNS-01 with Let’s Encrypt and Cloudflare token in the vault. The server deletes the TXT for ID, checks the chain and installs PEM on NPM. It saves separately the identity of the certificate installed, so a subsequent error of publication does not cancel the renewal. Before replacing PEM compares panel, domain, ID and certificate fingerprint.
 
-### B15 · Esito degli interventi in chat
+### B15 · Chat action results
 
-Il server segue i piani della chat anche a finestra chiusa. Per un avvio, un riavvio o un aggiornamento Docker confronta, quando disponibile, il controllo HTTP del minuto precedente alla conferma con la misura successiva alla verifica del job. In presenza di un errore attende venti secondi dal termine del job per consentire al servizio di avviarsi. Una sonda in attesa può richiedere fino a cento secondi. Il resoconto distingue un esito negativo da una verifica mancante. La scheda mostra separatamente lo stato corrente. Il comando `/outcome` recupera l’ultimo resoconto della conversazione. La raccolta usa PostgreSQL senza chiamare il modello o ripetere operazioni. La cancellazione della conversazione elimina i resoconti.
+The server also follows the chat plans in the closed window. For a start, reboot or Docker update, when available, compares the HTTP control of the minute before confirming with the measure after the job verification. In the presence of an error, it waits twenty seconds from the end of the job to allow the service to start. A waiting probe can take up to one hundred seconds. The report distinguishes a negative outcome from a missing verification. The card shows separately the current state. The `/outcome` command retrieves the last account of the conversation. The collection uses PostgreSQL without calling the model or repeating operations. Deletion of conversation eliminates reporting.
 
-### B15 · Ripristino dal servizio
+### B15 · Service recovery
 
-La chat offre `/diagnose <id>` e `/recover <id>`. La diagnosi incrocia misure HTTP e inventari accessibili. Lo strumento `service_recovery_plan` accetta il solo ID servizio e risolve il container locale dal catalogo. Il piano di avvio è disponibile in Copilot per un container fermo o appena creato. Il server ricontrolla l’associazione e la manutenzione alla conferma e prima dell’invio all’agent. Il piano passa da Operations anche quando proposto dal modello. Una delega di console non conferma mai un piano.
+The chat offers `/diagnose <id>` and `/recover <id>`. Diagnosis crosses accessible HTTP measurements and inventories. The `service_recovery_plan` tool only accepts the service ID and solves the local container from the catalog. The start plan is available in Copilot for a fixed or newly created container. The server rechecks the association and maintenance to the confirmation and before sending to the agent. The plan goes from Operations even when proposed by the model. A consul delegation never confirms a plan.

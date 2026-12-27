@@ -1,16 +1,16 @@
-# Collaudo del frontend sul server
+# Frontend test report
 
-Verifica del 18 dicembre 2026 sul laboratorio locale. Sono state aperte 19 viste del server a 1366 × 850 e le cinque schede di dettaglio del progetto. Sono stati controllati intestazioni, presenza di contenuto, comandi visibili, richieste HTTP, errori JavaScript, dialog nativi e larghezza della pagina. Un controllo della navigazione non certifica ogni operazione di scrittura.
+On December 18, 2026, we opened 19 views and all five project tabs in the local lab at 1366 × 850. We checked headings, content, visible actions, HTTP requests, JavaScript errors, native dialogs and horizontal scrolling. These navigation checks did not exercise write operations.
 
-| Area | Riscontro | Limite o differenza |
+| Area | Observations | Limitations and follow-up |
 | --- | --- | --- |
-| Dashboard, servizi | Le viste mostrano inventario, stato e dettagli. Il server include la configurazione dei servizi. | Le fonti scadute restano sconosciute. |
-| Docker, rete, reti condivise | Pagine accessibili nel laboratorio. | Il lab ha due agent, uno solo con Docker. La console dedicata non espone il socket. |
-| Risorse | Il server separa proxy, percorsi, redirect e stream, con inventari DNS, TLS e provider. | Una sincronizzazione manuale è necessaria dopo 15 minuti. Le scritture esterne sono opzionali. |
-| Riconciliazione | Il server dispone di anteprime singole e di gruppo. | Aggiunti al server la ricerca e i filtri di stato. L’anteprima di gruppo considera solo le differenze visibili. Gli oggetti esterni sono consultabili nelle pagine Risorse. |
-| Monitoraggio | I grafici e le notifiche sono raggiungibili. Il server aggiunge stato persistente, campionamento, manutenzione e regole. | La consegna verso Telegram, Webhook e Gotify richiede configurazione. |
-| Log e aggiornamenti | Filtri, sorgenti e selezione delle immagini presenti. | Le viste interrogavano anche il daemon Docker assente. Corretto il caricamento quando l’inventario indica che il daemon non è raggiungibile. |
-| Progetti e Secrets | Riepilogo, Manifest, Secrets, Cronologia e Autorizzazioni navigabili. | Il server usa Gitea, digest, vault e agent. Non è stato lanciato un deploy di produzione. |
-| Operations e assistente | Il server espone piani e job, chat, revisioni e console delegata. | I test del ciclo precedente coprono avvio di un container temporaneo, diagnosi, mancata prova HTTP e revoca. Le simulazioni locali non equivalgono a verifiche su infrastruttura esterna. |
+| Dashboard and services | Views displayed inventory, status and details. The server also provides service configuration. | Stale sources show an unknown status. |
+| Docker, network and shared networks | All pages opened in the lab. | Only one of the two agents had Docker. The dedicated console had no socket access. |
+| Resources | The server separates proxies, routes, redirects and streams and lists DNS, TLS and provider resources. | Refresh manually after 15 minutes. External writes are optional. |
+| Reconciliation | The server supports individual and bulk previews. | Add server-side search and status filters. Bulk previews include only visible differences. External objects appear under Resources. |
+| Monitoring | Charts and notifications loaded. The server stores status, samples, maintenance windows and rules. | Telegram, webhook and Gotify delivery require configuration. |
+| Logs and updates | Filters, sources and image selection were available. | The views queried a missing Docker daemon. Loading now skips daemons marked unreachable in the inventory. |
+| Projects and secrets | The summary, manifest, secrets, history and permissions tabs opened. | Deployment uses Gitea, image digests, the vault and an agent. We did not run a production deployment. |
+| Operations and assistant | The server provides plans, jobs, chat, reviews and delegated consoles. | Earlier tests covered temporary container startup, diagnostics, HTTP failure and revocation. External infrastructure still needs verification. |
 
-Dopo la sincronizzazione dei due provider di lab e la correzione Docker, il controllo di navigazione non ha rilevato risposte HTTP di errore, eccezioni JavaScript, finestre native o pagine con scorrimento orizzontale. Restano da verificare i flussi distruttivi su risorse dedicate, i certificati pubblici, le destinazioni reali di notifica e le varianti di dispositivo. Il piano operativo comprendeva B15 senza una sezione di consuntivo dedicata.
+After syncing both lab providers and fixing Docker loading, we saw no HTTP errors, JavaScript exceptions, native dialogs or horizontal scrolling. Remaining checks include destructive operations on dedicated resources, public certificates, real notification destinations and other device types. At the time of the audit, the roadmap listed B15 without a dedicated section.

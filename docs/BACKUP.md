@@ -1,55 +1,55 @@
-# Backup e ripristino di Pilot
+# Back up and restore Pilot
 
-## Dalla webapp
+A backup contains a PostgreSQL dump in custom format, the vault key and the private certificate authority (CA) used by agents. Pilot encrypts the archive with AES-256-GCM using a key derived with scrypt. **Keep the passphrase separate. If you lose it, you cannot restore the backup.**
 
-Apri **Impostazioni → Backup e ripristino** con l’account amministratore. Usa il collegamento locale oppure HTTPS. Con l’immagine Docker di Pilot puoi eseguire tutte le operazioni dal browser.
+Keep a separate copy of the Compose configuration, `.env`, the Pilot version, local agent identities and the data of managed services. Host volumes, external logs and provider resources are outside the archive. Restoring a backup can reactivate credentials, agents and automations that were valid when you created it.
 
-- **Crea backup**. Inserisci una passphrase di almeno 12 caratteri, ripetila e conferma con la password attuale di amministratore. Pilot salva un file cifrato nel volume persistente del server, in `/state/backups`.
-- **Scarica**. Conserva una copia fuori host e la passphrase in un luogo separato. Per file grandi occorre spazio sufficiente anche sul dispositivo del browser.
-- **Verifica**. Inserisci la passphrase per controllare integrità, chiavi e compatibilità dello schema.
-- **Importa backup**. Seleziona un file `.pilot` scaricato da questa installazione, anche se hai eliminato la copia sul server. Pilot conserva nel volume l’impronta delle copie generate e rifiuta i file modificati o sconosciuti. Per migrare su una nuova installazione o recuperare un volume perduto usa la procedura da terminale più avanti.
-- **Ripristina**. Attendi che siano terminate le operazioni sugli host. Inserisci passphrase, password di amministratore attuale e `RIPRISTINA`. Mantieni aperta la pagina durante il riavvio. Dopo il nuovo accesso trovi la copia dei dati precedenti contrassegnata come automatica. È cifrata con la passphrase del backup che hai appena ripristinato. Puoi scaricarla o ripristinarla nello stesso modo.
-- **Elimina**. Conferma la rimozione con la password di amministratore. Gestisci lo spazio eliminando solo copie che non servono più.
+## From the web app
 
-Il server usa un processo locale di supervisione per fermare e riavviare Pilot durante lo scambio dei database. Non richiede accesso al socket Docker. Non aggiornare o riavviare il container durante il ripristino. Le copie web rimangono nel volume anche dopo la sostituzione del database.
+Sign in as an administrator over HTTPS or a local connection and open **Settings → Backup and restore**. The Pilot Docker image supports the full workflow in your browser.
 
-## Dal terminale
+- **Create backup**. Enter a unique passphrase of at least 12 characters twice and confirm with your current administrator password. Pilot stores the encrypted file in `/state/backups` on the persistent server volume.
+- **Download**. Save a copy off the server. Check that the device running your browser has enough space.
+- **Verify**. Supply the passphrase to check file integrity, keys and database schema compatibility.
+- **Import backup**. Select a `.pilot` file exported from this installation. Pilot keeps a fingerprint on the volume even after you delete the server copy. It rejects modified or unknown files. To move to a new installation or recover after losing the volume, use the terminal procedure below.
+- **Restore**. Wait for host operations to finish. Enter the archive passphrase, your current administrator password and the exact confirmation word `RIPRISTINA`. Leave the page open during the restart. Sign in again with the restored credentials. The automatic backup contains the previous state and uses the same passphrase as the archive you restored. You can download or restore it like any other backup.
+- **Delete**. Confirm with your administrator password. Remove only copies you no longer need.
 
-Servono il progetto Docker Compose standard di Pilot, Python 3 e il modulo `cryptography` (su Debian e Ubuntu, `sudo apt install python3-cryptography`). La passphrase si inserisce nel terminale.
+A local supervisor stops and restarts Pilot during the database swap without accessing the Docker socket. Do not update or restart the container during recovery. Replacing the database leaves web backups on the volume.
 
-### Creare e verificare
+## From the terminal
+
+Use the standard Pilot Docker Compose project, Python 3 and the `cryptography` module. On Debian or Ubuntu, install the module with `sudo apt install python3-cryptography`. Run the commands from the project root and enter the passphrase when prompted.
+
+### Create and verify a backup
 
 ```sh
 python3 deploy/backup.py create backups/pilot-01.pilot
 python3 deploy/backup.py verify backups/pilot-01.pilot
 ```
 
-Scegli una passphrase lunga e unica di almeno 12 caratteri. Salvala separatamente. La perdita della passphrase rende inutilizzabile la copia. Usa un nome nuovo per ogni backup e trasferisci il file anche fuori host. La creazione può avvenire a server acceso. Evita aggiornamenti e operazioni sugli host durante la copia.
+Choose a new filename each time. The server can keep running during a backup. Avoid updates and host operations until it finishes. Pilot checks integrity and reads the dump index before saving the file. The `verify` command checks authenticity, keys and the header without Docker. Periodically test a full restore on an isolated network.
 
-Il file contiene un dump PostgreSQL in formato custom, la chiave del vault e la CA privata degli agent. La cifratura usa AES-256-GCM con chiave derivata tramite scrypt. La creazione controlla l’integrità e legge l’indice del dump prima di pubblicare il file. Il comando `verify` controlla autenticità, chiavi e intestazione senza Docker. Per verificare l’intero recupero prova periodicamente un ripristino in una rete isolata.
+### Replace the current instance
 
-Conserva a parte la configurazione Compose, il file `.env`, la versione di Pilot, le identità locali degli agent e i dati dei servizi gestiti. I volumi degli host, i log esterni e i provider restano indipendenti. Il ripristino può riattivare credenziali, agent e automazioni presenti alla data della copia.
-
-### Sovrascrivere l’istanza attuale
-
-Usa solo archivi prodotti da installazioni fidate. Un dump può contenere istruzioni SQL. Usa la stessa versione di Pilot e attendi la fine di deploy e operazioni. Prevedi spazio per un secondo database, la copia automatica e due dump temporanei. Il limite del singolo archivio è 60 GiB. La verifica usa file temporanei in chiaro senza nome. Imposta `TMPDIR` su un volume cifrato se necessario.
+Only restore archives from trusted installations. A dump can contain SQL commands. Use the same version of Pilot and wait for deployments and other operations to finish. Allow space for a second database, the automatic backup and two temporary dumps. Each archive is limited to 60 GiB. Verification uses unnamed temporary files containing plaintext. Set `TMPDIR` to an encrypted volume if needed.
 
 ```sh
 python3 deploy/backup.py restore backups/pilot-01.pilot
 ```
 
-1. Controlla data e schema. Digita `RIPRISTINA` per autorizzare la sostituzione.
-2. Pilot importa il dump in un database temporaneo e confronta versione dello schema e impronta della chiave del vault. Revoca sessioni, codici di setup e inviti pendenti. Annulla i lavori in coda e interrompe gli invii pendenti.
-3. Il server si ferma. La procedura salva e verifica `backups/prima-del-ripristino-AAAAMMGG-HHMMSS.pilot` con **la stessa passphrase dell’archivio selezionato**. Se questa copia fallisce i dati correnti rimangono in uso.
-4. La procedura sostituisce le chiavi e scambia i database, riavvia Pilot e controlla `/api/health`. Se il controllo fallisce tenta di riattivare database e chiavi precedenti. Dopo il successo elimina il vecchio database e conserva il file di sicurezza.
-5. Accedi con le credenziali e il secondo fattore della copia ripristinata. Verifica gli agent, le automazioni e i provider. Eventuali azioni già eseguite sui sistemi esterni rimangono effettive.
+1. Check the date and schema version. Type `RIPRISTINA` to authorize replacement.
+2. Pilot imports the dump into a temporary database and checks the schema version and vault key fingerprint. It revokes restored sessions, setup codes and pending invitations, cancels queued jobs and stops pending deliveries.
+3. The server stops. Pilot saves and verifies `backups/prima-del-ripristino-YYYYMMDD-HHMMSS.pilot` using **the selected archive’s passphrase**. If this fails, Pilot keeps the current data.
+4. Pilot replaces the keys, swaps the databases, restarts and checks `/api/health`. If the check fails, it attempts to restore the previous database and keys. On success it removes the old database and keeps the backup file.
+5. Sign in using the credentials and second factor from the restored backup. Check agents, automations and providers. Actions already performed on external systems remain in effect.
 
-Per tornare indietro usa di nuovo `restore` indicando la copia automatica. Anche questa operazione salva prima lo stato corrente. Su un host nuovo inizializza prima un’istanza della stessa versione con il Compose standard, poi sovrascrivila. Tieni scollegata la vecchia istanza.
+To roll back, run `restore` again with the automatic backup. Pilot saves the current state first. On a new host, initialize the same Pilot version with the standard Compose configuration before restoring. Keep the old instance disconnected.
 
-Il recupero automatico richiede Docker e PostgreSQL funzionanti. Non interrompere il comando. In caso di perdita di alimentazione durante la sostituzione conserva entrambi i volumi e la copia automatica. Se le chiavi e il database non corrispondono, ripristina la copia automatica su un’istanza appena inizializzata.
+Automatic recovery requires working Docker and PostgreSQL services. Do not interrupt the command. If power fails during the swap, preserve both volumes and the automatic backup. If the keys and database no longer match, restore the automatic backup on a freshly initialized instance.
 
-## Collaudo
+## Tests
 
-`python3 -B deploy/test_backup.py` usa un progetto temporaneo con rete interna, senza porte pubblicate. Richiede le immagini locali di PostgreSQL e del server (default `pilot-v2-server:latest`, configurabile con `PILOT_TEST_IMAGE`).
+Run `python3 -B deploy/test_backup.py` with local PostgreSQL and server images. The default server image is `pilot-v2-server:latest`. Override it with `PILOT_TEST_IMAGE`. By default the test uses a temporary project on an internal network with no published ports.
 
-Imposta `PILOT_WEB_TEST=1` per il test HTTP con ripristino completo. Con `PILOT_BROWSER_TEST=1` il test usa Playwright e pubblica il server temporaneo su una porta libera di loopback. Servono Node e Playwright con Chromium.
+Set `PILOT_WEB_TEST=1` for the HTTP restore test or `PILOT_BROWSER_TEST=1` for the browser test. The browser test requires Node.js and Playwright with Chromium and publishes the temporary server on a free loopback port.
