@@ -13,3 +13,6 @@ dist/
 
 /backups/
 *.pilot
+
+# Project manifests live in .pilot directories, including the import test fixture.
+!.pilot/

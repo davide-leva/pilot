@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=http://127.0.0.1:8090/api/schemas/pilot.json
+version: 1
+name: bank
+deploy:
+  host: thinkpad
+  stack: bank
+  compose: compose.yml
+  triggers:
+    - event: build.success
+      workflow: build
+      branch: master
+secrets:
+  DATABASE_URL: secret://bank/database-url

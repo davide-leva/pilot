@@ -1,0 +1,14 @@
+services:
+  frontend:
+    image: registry.example.org/team/bank-web
+    ports: ["8080:80"]
+  backend:
+    image: registry.example.org/team/bank-api
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+    volumes:
+      - ./data:/app/data
+      - /mnt/shared:/app/shared:ro
+      - cache:/app/cache
+volumes:
+  cache: {}
