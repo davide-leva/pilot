@@ -48,7 +48,7 @@ test('Container rows handle missing stats and Compose labels', () => {
     [],
   )
   assert.equal(row.name, 'db')
-  assert.equal(row.state, 'In pausa')
+  assert.equal(row.state, 'Paused')
   assert.equal(row.stack, '—')
   assert.equal(row.usage, '— CPU · — RAM')
 })

@@ -1,13 +1,13 @@
+import { tr, locale } from './i18n.js'
 import React, { useEffect, useState } from 'react'
-import { Alert, Badge, EmptyState } from '@avel/ui'
+import { Alert, Badge, EmptyState, SegmentedControl } from '@avel/ui'
 import { Server, Link2, Plus } from 'lucide-react'
-import { containers, demo } from './api'
+import { containers } from './api'
 import { address, bytes, containerRow, endpoint, percent } from './dockerData'
 import { Stacks } from './Stacks'
 import { ContainerPage } from './ContainerPage'
 import { Artwork } from './Artwork'
 import { ResourceDialog } from './Dialogs'
-
 export function dockerCell(key, row, onPort) {
   if (key === 'cpu') return percent(row.cpu)
   if (key === 'ram') return bytes(row.ram)
@@ -34,14 +34,14 @@ export function dockerCell(key, row, onPort) {
           return <span key={port.label}>{port.label}</span>
         return (port.links.length ? port.links : [null]).map((service) => {
           const title = service
-            ? 'Apri ' + service.name + ' · ' + service.domain
-            : 'Crea servizio'
+            ? tr('Open') + ' ' + service.name + ' · ' + service.domain
+            : tr('Create a service')
           return (
             <button
               key={port.label + '-' + service?.id}
               className={service ? 'linked' : ''}
               title={title}
-              aria-label={title + ' · Porta ' + port.label}
+              aria-label={title + (' ' + tr('· Port') + ' ') + port.label}
               onClick={(e) => {
                 e.stopPropagation()
                 onPort(row, port, service)
@@ -57,8 +57,8 @@ export function dockerCell(key, row, onPort) {
     </div>
   )
 }
-
 export function Docker({
+  proxyIP,
   initialHost,
   stacks,
   detail,
@@ -84,10 +84,18 @@ export function Docker({
     let active = true
     containers(host).then(
       (rows) => {
-        if (active) setResult({ host, rows })
+        if (active)
+          setResult({
+            host,
+            rows,
+          })
       },
       (error) => {
-        if (active) setResult({ host, error: error.message })
+        if (active)
+          setResult({
+            host,
+            error: error.message,
+          })
       },
     )
     return () => {
@@ -97,9 +105,11 @@ export function Docker({
   if (!host)
     return (
       <EmptyState
-        actions={target ? <a href="#/docker">Torna a Docker</a> : undefined}
-        title={target ? 'Host non disponibile' : 'Nessun host Docker'}
-        description="Non ci sono host configurati."
+        actions={
+          target ? <a href="#/docker">{tr('Back to Docker')}</a> : undefined
+        }
+        title={target ? tr('Host not available') : tr('No Docker Hosts')}
+        description={tr('There are no configured hosts.')}
       />
     )
   function onPort(row, port, service) {
@@ -115,20 +125,19 @@ export function Docker({
   }
   return (
     <>
-      {!demo && (
-        <p className="server-note">
-          {host.collected_at
-            ? 'Ultimo inventario · ' +
-              new Date(host.collected_at).toLocaleString('it-IT')
-            : 'Nessun inventario disponibile'}
-        </p>
-      )}
-      {!demo && !host.stats?.reachable && (
+      <p className="server-note">
+        {host.collected_at
+          ? tr('Last inventory ·') +
+            ' ' +
+            new Date(host.collected_at).toLocaleString(locale)
+          : tr('No inventory available')}
+      </p>
+      {!host.stats?.reachable && (
         <Alert tone="warning">
           {!host.online
             ? 'Agent offline.'
-            : 'Docker non disponibile o dati non recenti.'}
-          {host.collected_at && ' Sono visualizzati gli ultimi dati salvati.'}
+            : tr('Docker not available or not recent data.')}
+          {host.collected_at && ' ' + tr('The last saved data is displayed.')}
         </Alert>
       )}
       {detail && (
@@ -173,7 +182,7 @@ export function Docker({
                 </strong>
                 <small>
                   {offline
-                    ? 'Non raggiungibile'
+                    ? tr('Unreachable')
                     : 'CPU ' +
                       percent(stats?.cpu_usage) +
                       ' · RAM ' +
@@ -185,32 +194,31 @@ export function Docker({
           })}
         </div>
         <div className="line docker-mode">
-          <div className="periods">
-            <button
-              aria-pressed={!stacks}
-              onClick={() => (location.hash = '/docker')}
-            >
-              Container
-            </button>
-            <button
-              aria-pressed={!!stacks}
-              onClick={() => (location.hash = '/docker/stacks/' + host.id)}
-            >
-              Stack
-            </button>
-          </div>
+          <SegmentedControl
+            label={tr('View Docker')}
+            value={stacks ? 'stacks' : 'containers'}
+            options={[
+              {
+                value: 'containers',
+                label: 'Container',
+              },
+              {
+                value: 'stacks',
+                label: 'Stack',
+              },
+            ]}
+            onValueChange={(view) => {
+              location.hash =
+                view === 'stacks' ? '/docker/stacks/' + host.id : '/docker'
+            }}
+          />
           <a className="host-link" href={'#/docker/host/' + host.id}>
-            Dettaglio host
+            {tr('Detail of host')}
           </a>
         </div>
-        {demo && !services && (
-          <Alert tone="warning">
-            Servizi non disponibili. Collegamenti delle porte sospesi.
-          </Alert>
-        )}
-        {result.host !== host &&
-        !((stacks || !demo) && result.host?.id === host.id) ? (
-          <p>Caricamento container…</p>
+
+        {result.host !== host && !(result.host?.id === host.id) ? (
+          <p>{tr('Loading container…')}</p>
         ) : result.error ? (
           <Alert tone="danger" title={host.name}>
             {result.error}
@@ -229,7 +237,7 @@ export function Docker({
           <Inventory
             key={host.id}
             kind="docker"
-            title={'Container · ' + host.name}
+            title={tr('Containers ·') + ' ' + host.name}
             rows={result.rows.map((c) => containerRow(host, c, services))}
             open={(row) => {
               location.hash = '/docker/container/' + host.id + '/' + row.id
@@ -242,6 +250,7 @@ export function Docker({
         <ResourceDialog
           kind="services"
           draft={draft}
+          proxyIP={proxyIP}
           close={() => setDraft(undefined)}
           refresh={refresh}
         />

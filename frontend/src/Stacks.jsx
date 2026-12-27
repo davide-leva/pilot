@@ -1,32 +1,12 @@
+import { tr } from './i18n.js'
 import React, { useState } from 'react'
-import { Button, Badge, EmptyState, Input } from '@avel/ui'
-import {
-  Layers,
-  ChevronRight,
-  ArrowLeft,
-  Play,
-  Square,
-  RefreshCw,
-  Download,
-} from 'lucide-react'
-import { containerAction, demo } from './api'
+import { Badge, EmptyState, Input } from '@avel/ui'
+import { Layers, ChevronRight, ArrowLeft } from 'lucide-react'
 import { groupStacks, targets } from './operations'
 import { containerRow, bytes, percent } from './dockerData'
-import { dependencies } from './management'
 import { DockerControls } from './DockerControls'
-import { Confirm } from './Overview'
-
-const actions = {
-  start: ['Avvia', Play],
-  stop: ['Arresta', Square],
-  restart: ['Riavvia', RefreshCw],
-  update: ['Aggiorna immagini', Download],
-}
-export function Stacks({ host, rows, services, selected, refresh, loading }) {
-  const [query, search] = useState(''),
-    [action, setAction] = useState(''),
-    [report, setReport] = useState([]),
-    [progress, setProgress] = useState('')
+export function Stacks({ host, rows, services, selected, loading }) {
+  const [query, search] = useState('')
   const stacks = groupStacks(rows)
   const base = '#/docker/stacks/' + host.id
   const stack = stacks.find((s) => encodeURIComponent(s.name) === selected)
@@ -38,8 +18,8 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
           <div className="search">
             <Input
               type="search"
-              aria-label="Cerca stack"
-              placeholder="Cerca stack…"
+              aria-label={tr('Search stack')}
+              placeholder={tr('Search stack…')}
               value={query}
               onValueChange={search}
             />
@@ -61,7 +41,9 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
                 <Layers />
                 <strong>{s.name}</strong>
                 {updates > 0 && (
-                  <Badge tone="info">{updates} da aggiornare</Badge>
+                  <Badge tone="info">
+                    {updates} {tr('to update')}
+                  </Badge>
                 )}
                 <Badge
                   tone={
@@ -72,7 +54,7 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
                         : 'neutral'
                   }
                 >
-                  {active} / {s.containers.length} attivi
+                  {active} / {s.containers.length} {tr('active [plural]')}
                 </Badge>
                 <ChevronRight />
               </a>
@@ -80,17 +62,16 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
           })}
         {!stacks.some((s) =>
           s.name.toLowerCase().includes(query.toLowerCase()),
-        ) && <EmptyState title="Nessuno stack trovato" />}
+        ) && <EmptyState title={tr('No stack found')} />}
       </section>
     )
   if (!stack)
     return (
       <EmptyState
-        title="Stack non trovato"
-        actions={<a href={base}>Torna agli stack</a>}
+        title={tr('Stack not found')}
+        actions={<a href={base}>{tr('Back to stacks')}</a>}
       />
     )
-  const affected = targets(stack, action)
   const members = stack.containers.map((c) => containerRow(host, c, services))
   const linked = services?.filter(
     (s) =>
@@ -106,42 +87,16 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
         .filter(Boolean),
     ),
   ]
-  async function run() {
-    const results = []
-    for (const c of affected) {
-      setProgress(results.length + 1 + ' / ' + affected.length)
-      const name = c.names?.[0]?.replace(/^\//, '') || c.id
-      try {
-        await containerAction(host, c, action)
-        results.push({
-          name,
-          message:
-            action === 'update' && !demo
-              ? 'Aggiornamento accodato'
-              : 'Completato',
-        })
-      } catch (error) {
-        results.push({ name, message: error.message, failed: true })
-      }
-    }
-    setProgress('')
-    setReport(results)
-    refresh()
-  }
   return (
     <div className="stack-detail">
       <a href={base} className="back">
         <ArrowLeft />
-        Tutti gli stack
+        {tr('All stacks')}
       </a>
       <div className="panel service-intro">
         <div>
           <h2>{stack.name}</h2>
-          {demo && (
-            <a className="host-link" href="#/deployment/projects">
-              Progetti e revisioni
-            </a>
-          )}
+
           <p>
             {host.name} · {members.length} container
           </p>
@@ -150,48 +105,17 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
           ))}
         </div>
         <div className="line">
-          {!demo && (
-            <DockerControls
-              host={host}
-              stack={stack.name}
-              rows={stack.containers}
-              loading={loading}
-            />
-          )}
-          {demo &&
-            Object.entries(actions).map(([key, [label, Icon]]) => (
-              <Button
-                key={key}
-                variant="secondary"
-                disabled={loading || !targets(stack, key).length}
-                onClick={() => setAction(key)}
-              >
-                <Icon />
-                {label}
-              </Button>
-            ))}
+          <DockerControls
+            host={host}
+            stack={stack.name}
+            rows={stack.containers}
+            loading={loading}
+          />
         </div>
       </div>
-      {report.length > 0 && (
-        <details
-          className="panel action-report"
-          open={report.some((r) => r.failed)}
-        >
-          <summary>
-            {report.length} {report.length === 1 ? 'operazione' : 'operazioni'}{' '}
-            · {report.filter((r) => r.failed).length} errori
-          </summary>
-          {report.map((r) => (
-            <div key={r.name} className="summary-line">
-              {r.name}
-              <strong>{r.message}</strong>
-            </div>
-          ))}
-        </details>
-      )}
       <section className="panel stacks">
         <div className="toolbar">
-          <h2>Container</h2>
+          <h2>{tr('Container')}</h2>
         </div>
         {members.map((m) => (
           <a
@@ -215,7 +139,7 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
       </section>
       <section className="panel stacks">
         <div className="toolbar">
-          <h2>Servizi esposti</h2>
+          <h2>{tr('Exposed services')}</h2>
         </div>
         {linked?.length ? (
           linked.map((s) => (
@@ -227,48 +151,10 @@ export function Stacks({ host, rows, services, selected, refresh, loading }) {
           ))
         ) : (
           <p>
-            {services ? 'Nessun servizio esposto' : 'Servizi non disponibili'}
+            {services ? tr('No exposed service') : tr('Services not available')}
           </p>
         )}
       </section>
-      {action && (
-        <Confirm
-          title={actions[action][0] + ' · ' + stack.name}
-          description={
-            'Host ' +
-            host.name +
-            ' · ' +
-            affected.length +
-            ' container su ' +
-            members.length +
-            '. I comandi vengono inviati in sequenza. ' +
-            (action === 'update'
-              ? 'Sono incluse solo le immagini con aggiornamento disponibile. '
-              : '') +
-            (action === 'stop' || action === 'restart' || action === 'update'
-              ? 'I servizi associati potrebbero diventare irraggiungibili.'
-              : '')
-          }
-          action={actions[action][0]}
-          close={() => setAction('')}
-          run={run}
-        >
-          {demo &&
-            dependencies({ ...stack, host }).map((g) => (
-              <p key={g.ref}>
-                Rete condivisa · {g.ref} →{' '}
-                {g.members.map((c) => c.id).join(', ')}. Arrestando il
-                proprietario si sospendono anche i dipendenti degli altri stack.
-              </p>
-            ))}
-          <div className="confirm-list">
-            {affected.map((c) => (
-              <div key={c.id}>{c.names?.[0] || c.id}</div>
-            ))}
-          </div>
-          {progress && <p role="status">{progress}</p>}
-        </Confirm>
-      )}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { tr, locale } from './i18n.js'
 import React, { useEffect, useState } from 'react'
 import { Alert, Badge, Button, EmptyState } from '@avel/ui'
 import {
@@ -17,13 +18,12 @@ import {
   Link2,
   ArrowRight,
 } from 'lucide-react'
-import { inspectContainer, demo } from './api'
+import { inspectContainer } from './api'
 import { containerRow, bytes, percent } from './dockerData'
 import { DockerControls } from './DockerControls'
 import { sharedNetworks } from './management'
 import { Fact } from './HostPage'
 import './container.css'
-
 function date(value) {
   if (
     !value ||
@@ -31,7 +31,7 @@ function date(value) {
     !Number.isFinite(Date.parse(value))
   )
     return '—'
-  return new Date(value).toLocaleString('it')
+  return new Date(value).toLocaleString(locale)
 }
 function Panel({ title, icon: Icon, children }) {
   return (
@@ -72,10 +72,18 @@ export function ContainerPage({
     let active = true
     inspectContainer(host, container).then(
       (data) => {
-        if (active) setInspection({ container, data })
+        if (active)
+          setInspection({
+            container,
+            data,
+          })
       },
       (error) => {
-        if (active) setInspection({ container, error: error.message })
+        if (active)
+          setInspection({
+            container,
+            error: error.message,
+          })
       },
     )
     return () => {
@@ -89,15 +97,18 @@ export function ContainerPage({
     container &&
     containerRow(
       host,
-      { ...container, state: info?.state || container.state },
+      {
+        ...container,
+        state: info?.state || container.state,
+      },
       services,
     )
   const busy = loading || !current || (container && !ready)
   const stopped = row?.rawState === 'exited' || row?.rawState === 'dead'
   const health = {
-    healthy: 'Superato',
-    unhealthy: 'Non superato',
-    starting: 'In avvio',
+    healthy: tr('Passed'),
+    unhealthy: tr('Not passed'),
+    starting: tr('Starting'),
   }
   const published = row?.ports || []
   const internal = (container?.ports || []).filter(
@@ -134,40 +145,42 @@ export function ContainerPage({
               )}
             </div>
             <p>{info?.image || row?.image}</p>
-            {!demo && container && (
+            {container && (
               <a
                 className="host-link"
                 href={'#/logs/' + host.hostNodeId + '/' + container.id}
               >
-                Log del container
+                {tr('Container log')}
               </a>
             )}
             {container &&
-              sharedNetworks({ containers: result.rows }).some(
+              sharedNetworks({
+                containers: result.rows,
+              }).some(
                 (g) => g.owner === container || g.members.includes(container),
               ) && (
-                <a href="#/network/shared" className="host-link">
-                  Rete condivisa · Vedi dipendenze
+                <a href="#/docker/shared" className="host-link">
+                  {tr('Shared network · View dependencies')}
                 </a>
               )}
           </div>
         </div>
         <Button variant="secondary" disabled={!!busy} onClick={refresh}>
           <RefreshCw className={busy ? 'spin' : ''} />
-          Aggiorna
+          {tr('Refresh')}
         </Button>
       </div>
-      {!demo && container && (
+      {container && (
         <DockerControls host={host} rows={[container]} loading={loading} />
       )}
       {!current ? (
-        <p>Caricamento container…</p>
+        <p>{tr('Loading container…')}</p>
       ) : result.error ? (
         <Alert tone="danger">{result.error}</Alert>
       ) : !container ? (
         <EmptyState
-          title="Container non trovato"
-          description="Il container non è più presente su questo host."
+          title={tr('Container not found')}
+          description={tr('The container is no longer present on this host.')}
         />
       ) : (
         <>
@@ -197,23 +210,29 @@ export function ContainerPage({
             <Fact icon={Cpu} label="CPU">
               {percent(row.cpu)}
             </Fact>
-            <Fact icon={MemoryStick} label="Memoria">
+            <Fact icon={MemoryStick} label={tr('Memory')}>
               {bytes(row.ram)}
             </Fact>
-            <Fact icon={RotateCw} label="Riavvii">
+            <Fact icon={RotateCw} label={tr('Restarts')}>
               {info?.restarts}
             </Fact>
-            <Fact icon={Clock} label={stopped ? 'Arrestato il' : 'Avviato il'}>
+            <Fact
+              icon={Clock}
+              label={stopped ? tr('Stopped on') : tr('Started on')}
+            >
               {date(stopped ? info?.finished : info?.started)}
             </Fact>
           </div>
           {error && (
-            <Alert title="Configurazione Docker non disponibile" tone="warning">
+            <Alert
+              title={tr('Docker Configuration not available')}
+              tone="warning"
+            >
               {error}
             </Alert>
           )}
           <div className="container-sections">
-            <Panel title="Configurazione" icon={Settings2}>
+            <Panel title={tr('Configuration')} icon={Settings2}>
               <Fields
                 items={{
                   'ID container': <code>{info?.id || id}</code>,
@@ -227,17 +246,21 @@ export function ContainerPage({
                           health[info.health] || info.health,
                       }
                     : {}),
-                  ...(stopped ? { 'Codice di uscita': info?.exitCode } : {}),
+                  ...(stopped
+                    ? {
+                        'Codice di uscita': info?.exitCode,
+                      }
+                    : {}),
                 }}
               />
             </Panel>
-            <Panel title="Porte e servizi" icon={Cable}>
-              {!services && <p>Servizi non disponibili</p>}
+            <Panel title={tr('Ports and services')} icon={Cable}>
+              {!services && <p>{tr('Services not available')}</p>}
               {published.length > 0 && (
                 <div className="port-row port-header">
-                  <span>Host</span>
-                  <span>Container</span>
-                  <span>Servizio</span>
+                  <span>{tr('Host')}</span>
+                  <span>{tr('Container')}</span>
+                  <span>{tr('Service')}</span>
                 </div>
               )}
               {published.map((p) => (
@@ -248,14 +271,6 @@ export function ContainerPage({
                     {p.private_port}/{p.type}
                   </code>
                   <div>
-                    {demo && p.app && (
-                      <a
-                        className="host-link"
-                        href={'#/docker/container/' + host.id + '/' + p.app}
-                      >
-                        {p.app}
-                      </a>
-                    )}
                     {p.links?.length
                       ? p.links.map((s) => (
                           <div className="service-entry" key={s.id}>
@@ -275,17 +290,17 @@ export function ContainerPage({
                   </div>
                 </div>
               ))}
-              {!published.length && <p>Nessuna porta pubblicata</p>}
+              {!published.length && <p>{tr('No published ports')}</p>}
               {internal.length > 0 && (
                 <p>
-                  Porte interne ·{' '}
+                  {tr('Internal ports ·')}{' '}
                   {internal
                     .map((p) => p.private_port + '/' + p.type)
                     .join(', ')}
                 </p>
               )}
             </Panel>
-            <Panel title="Reti Docker" icon={Network}>
+            <Panel title={tr('Docker networks')} icon={Network}>
               {info?.networks.length ? (
                 info.networks.map((net) => (
                   <div key={net.name}>
@@ -303,14 +318,14 @@ export function ContainerPage({
                   {info?.mode ||
                     container.network_mode ||
                     (!ready
-                      ? 'Caricamento…'
+                      ? tr('Loading…')
                       : error
-                        ? 'Reti non disponibili'
-                        : 'Nessuna rete collegata')}
+                        ? tr('Networks not available')
+                        : tr('No connected network'))}
                 </p>
               )}
             </Panel>
-            <Panel title="Volumi e mount" icon={HardDrive}>
+            <Panel title={tr('Volumes and mounts')} icon={HardDrive}>
               {info?.mounts.length ? (
                 info.mounts.map((m, i) => (
                   <div className="mount" key={i}>
@@ -322,17 +337,17 @@ export function ContainerPage({
                       </code>
                     </div>
                     <Badge>
-                      {m.writable ? 'Lettura e scrittura' : 'Sola lettura'}
+                      {m.writable ? tr('Reading and writing') : tr('Read-only')}
                     </Badge>
                   </div>
                 ))
               ) : (
                 <p>
                   {!ready
-                    ? 'Caricamento…'
+                    ? tr('Loading…')
                     : error
-                      ? 'Volumi non disponibili'
-                      : 'Nessun volume montato'}
+                      ? tr('Volumes not available')
+                      : tr('No volume mounted')}
                 </p>
               )}
             </Panel>

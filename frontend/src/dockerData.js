@@ -1,3 +1,4 @@
+import { tr, locale } from './i18n.js'
 export function address(host) {
   if (host.ipAddr) return host.ipAddr
   try {
@@ -67,14 +68,14 @@ export function published(host, container, services) {
 
 export function percent(n) {
   return Number.isFinite(n)
-    ? n.toLocaleString('it', { maximumFractionDigits: 1 }) + '%'
+    ? n.toLocaleString(locale, { maximumFractionDigits: 1 }) + '%'
     : '—'
 }
 export function bytes(n) {
   if (!Number.isFinite(n)) return '—'
   const unit = Math.min(4, Math.floor(Math.log2(Math.max(1, n)) / 10))
   return (
-    (n / 1024 ** unit).toLocaleString('it', { maximumFractionDigits: 1 }) +
+    (n / 1024 ** unit).toLocaleString(locale, { maximumFractionDigits: 1 }) +
     ' ' +
     ['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit]
   )
@@ -84,13 +85,13 @@ export function containerRow(host, c, services) {
   const project = c.labels?.['com.docker.compose.project']
   const state =
     {
-      running: 'Attivo',
-      exited: 'Terminato',
-      paused: 'In pausa',
-      created: 'Creato',
-      restarting: 'In riavvio',
-      dead: 'Errore',
-      removing: 'In rimozione',
+      running: tr('Active'),
+      exited: tr('Exited'),
+      paused: tr('Paused'),
+      created: tr('Created'),
+      restarting: tr('Restarting'),
+      dead: tr('Error'),
+      removing: tr('Removal'),
     }[c.state] ||
     c.state ||
     '—'
