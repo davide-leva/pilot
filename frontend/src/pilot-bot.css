@@ -1,0 +1,122 @@
+.ai-drawer .pilot-bot {
+  display: block;
+  flex: none;
+  width: 46px;
+  height: 45px;
+  pointer-events: none;
+}
+.ai-intro .pilot-bot.greeting {
+  float: right;
+  width: clamp(78px, 23vw, 106px);
+  height: auto;
+  margin: 0 0 4px 12px;
+}
+.ai-intro :is(.ai-stats, h4) {
+  clear: both;
+}
+.bot-eyes,
+.bot-star,
+.bot-shadow,
+.bot-light {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.bot-head {
+  transform-origin: 60px 66px;
+}
+.bot-hand {
+  transform-origin: 34px 76px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-hover {
+    animation: pilot-float 3.6s ease-in-out infinite;
+  }
+  .bot-shadow {
+    animation: pilot-shadow 3.6s ease-in-out infinite;
+  }
+  .bot-eyes {
+    animation: pilot-blink 5s ease-in-out infinite;
+  }
+  .bot-star {
+    animation: pilot-twinkle 3s ease-in-out infinite;
+  }
+  .bot-star.late {
+    animation-delay: -1.6s;
+  }
+  .greeting .bot-hand {
+    animation: pilot-wave 1.6s ease-in-out 0.2s;
+  }
+  .greeting .bot-head {
+    animation: pilot-tilt 1.6s ease-in-out 0.2s;
+  }
+  .pilot-bot[data-busy='true'] .bot-light {
+    animation: pilot-pulse 0.9s ease-in-out infinite;
+  }
+  .pilot-bot[data-busy='true'] .bot-head {
+    animation: pilot-tilt 1.8s ease-in-out infinite;
+  }
+  .pilot-bot[data-busy='true'] .bot-eyes {
+    animation: pilot-look 1.8s ease-in-out infinite;
+  }
+}
+@keyframes pilot-float {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes pilot-shadow {
+  50% {
+    transform: scaleX(0.74);
+    opacity: 0.09;
+  }
+}
+@keyframes pilot-blink {
+  0%,
+  45%,
+  49%,
+  94%,
+  98%,
+  100% {
+    transform: scaleY(1);
+  }
+  47%,
+  96% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes pilot-twinkle {
+  50% {
+    transform: scale(0.6) rotate(24deg);
+    opacity: 0.4;
+  }
+}
+@keyframes pilot-wave {
+  20%,
+  50%,
+  80% {
+    transform: rotate(39deg);
+  }
+  35%,
+  65% {
+    transform: rotate(8deg);
+  }
+}
+@keyframes pilot-tilt {
+  50% {
+    transform: rotate(-7deg);
+  }
+}
+@keyframes pilot-pulse {
+  50% {
+    transform: scale(1.4);
+    fill: #ffd66b;
+  }
+}
+@keyframes pilot-look {
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
