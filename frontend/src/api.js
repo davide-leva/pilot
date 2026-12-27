@@ -1,58 +1,19 @@
-import { audit, serviceTarget } from './operations.js'
+import { timelineEntry } from './activity.js'
+import { language, serverText, tr } from './i18n.js'
+import { serviceTarget } from './operations.js'
 import { merge, editable, normalize } from './resources.js'
-import {
-  initial,
-  demoHosts,
-  demoNetwork,
-  demoInterfaces,
-  demoHistory,
-  demoInspect,
-} from './demo.js'
-import { managementKey, bindingId, sharedNetworks } from './management.js'
-export const standalone =
-  typeof location !== 'undefined' && location.protocol === 'file:'
 export const lab = import.meta.env?.VITE_PILOT_LAB === '1'
-export const demo =
-  !lab &&
-  (standalone ||
-    (typeof window === 'undefined'
-      ? __DEMO__
-      : (sessionStorage.getItem('pilot.mode') ||
-          (__DEMO__ ? 'demo' : 'real')) === 'demo'))
-
+export const chatPermissionsKey = 'pilot.ai.permissions'
+export const workspaceKey = 'pilot.files.workspace'
 export async function endSession() {
+  sessionStorage.removeItem(chatPermissionsKey)
+  sessionStorage.removeItem(workspaceKey)
   if (!sessionStorage.getItem('pilot.session')) return
   const pending = request('logout', 'POST')
   sessionStorage.removeItem('pilot.session')
   await pending
 }
-
-export async function switchMode() {
-  if (!demo) await endSession().catch(() => {})
-  sessionStorage.setItem('pilot.mode', demo ? 'real' : 'demo')
-  location.hash = '/dashboard'
-  location.reload()
-}
-
 export const session = () => request('session', 'GET', undefined, 'session')
-
-const storage = 'pilot.demo.v1'
-function example() {
-  const data = JSON.parse(localStorage.getItem(storage)) || initial()
-  // Keep locally edited DNS and proxy records when upgrading the old demo.
-  if (data.docker) {
-    const { services } = initial()
-    data.services = services
-    data.routes = data.routes.map(
-      (route) =>
-        services.find(
-          (s) => s.domain === route.domain && route.type === 'managed',
-        ) || route,
-    )
-    delete data.docker
-  }
-  return data
-}
 async function request(
   path,
   method = 'GET',
@@ -61,36 +22,87 @@ async function request(
   revision,
   chatView,
 ) {
-  const token = demo ? null : sessionStorage.getItem('pilot.session')
+  const token = sessionStorage.getItem('pilot.session')
   const response = await fetch('/api/' + path, {
     method,
-    keepalive: Boolean(chatView && body?.revoke),
+    ...(path === 'repositories/pipeline' && {
+      redirect: 'error',
+    }),
+    keepalive: Boolean(chatView && (body?.revoke || body?.detach)),
     headers: {
-      ...(chatView && { 'X-Pilot-Chat': chatView }),
-      ...(token && { Authorization: 'Bearer ' + token }),
-      ...(revision && { 'If-Match': revision }),
-      ...(body && { 'Content-Type': 'application/json' }),
+      ...(path.startsWith('assistant/') && { 'X-Pilot-Language': language }),
+      ...(chatView && {
+        'X-Pilot-Chat': chatView,
+      }),
+      ...(token && {
+        Authorization: 'Bearer ' + token,
+      }),
+      ...(revision && {
+        'If-Match': revision,
+      }),
+      ...(body && {
+        'Content-Type': 'application/json',
+      }),
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(
-      path === 'logout' ? 3000 : method === 'POST' ? 65000 : 20000,
+      method === 'POST' && path.startsWith('pve/') && path.endsWith('/power')
+        ? 670000
+        : (method === 'POST' &&
+              (path === 'services' ||
+                path.endsWith('/publish') ||
+                path === 'reconcile/resources/confirm')) ||
+            (method === 'PUT' && path.startsWith('services/'))
+          ? 255000
+          : path === 'files/zip'
+            ? 1805000
+            : path === 'files'
+              ? 615000
+              : path === 'logout'
+                ? 3000
+                : method === 'POST' ||
+                    (['PUT', 'DELETE'].includes(method) &&
+                      path.startsWith('services/'))
+                  ? 65000
+                  : 20000,
     ),
   })
-  if (response.status === 401 && path !== 'login' && path !== 'logout') {
+  if (
+    response.status === 401 &&
+    path !== 'login' &&
+    path !== 'login/otp' &&
+    path !== 'logout'
+  ) {
+    sessionStorage.removeItem(chatPermissionsKey)
+    sessionStorage.removeItem(workspaceKey)
     sessionStorage.removeItem('pilot.session')
     window.dispatchEvent(new Event('expired'))
-    throw Error('Sessione scaduta')
+    throw Error(tr('Session expired'))
+  }
+  if (expectList === 'zip' && response.ok) {
+    if (response.headers.get('content-type') !== 'application/zip')
+      throw Error(tr('Archive not available. Update the Pilot server.'))
+    return response
   }
   const data = await response.json().catch(() => null)
   if (!response.ok && response.status >= 500 && !data)
-    throw Error('Server Pilot non raggiungibile. Riprova tra poco.')
+    throw Error(tr('Pilot server not reachable. Try again soon.'))
+  if (path === 'login/otp' && response.status === 410)
+    throw Object.assign(
+      Error(
+        serverText(data?.message) || tr('Verification expired. Sign in again.'),
+      ),
+      {
+        expired: true,
+      },
+    )
   if (!response.ok)
     throw Error(
-      data?.error?.message ||
-        data?.message ||
+      serverText(data?.error?.message) ||
+        serverText(data?.message) ||
         (response.status === 401
-          ? 'Credenziali non valide'
-          : 'Errore Pilot (' + response.status + ')'),
+          ? tr('Invalid credentials')
+          : tr('Pilot error (') + response.status + ')'),
     )
   if (
     expectList === 'recovery' &&
@@ -99,10 +111,27 @@ async function request(
     Array.isArray(data?.runs)
   )
     return data
+  if (
+    expectList === 'topology' &&
+    Array.isArray(data?.devices) &&
+    Array.isArray(data.links) &&
+    data.positions
+  )
+    return data
+  if (expectList === 'topology')
+    throw Error(tr('Topology not available. Update the page.'))
+  if (expectList === 'router' && data && Object.hasOwn(data, 'router'))
+    return data
+  if (expectList === 'guest' && data?.impact) return data
+  if (expectList === 'dashboard') {
+    if (Array.isArray(data?.cards) && data.settings) return data
+    throw Error(tr('Overview Preferences not available.'))
+  }
   if (expectList === 'monitor' && Array.isArray(data?.rules)) return data
+  if (expectList === 'repositories' && Array.isArray(data?.items)) return data
   if (expectList === 'gitStatus') {
     if (typeof data?.ssh !== 'boolean' || typeof data?.https !== 'boolean')
-      throw Error('Stato Gitea non disponibile')
+      throw Error(tr('State Gitea not available'))
     return data
   }
   if (
@@ -112,53 +141,34 @@ async function request(
     return data
   if (expectList === 'session') {
     if (!data?.username || !Date.parse(data.expires_at))
-      throw Error('Sessione non valida')
+      throw Error(tr('invalid session'))
     return data
   }
   if (method === 'GET' && (expectList ? !Array.isArray(data) : !data?.Id))
-    throw Error(
-      'API Pilot non raggiungibile. Verifica la configurazione di /api.',
-    )
+    throw Error(tr('Pilot API not reachable. Check the configuration of /api.'))
   return data
 }
 export async function login(credentials) {
-  const { token } = (await request('login', 'POST', credentials)) || {}
-  if (!token) throw Error('Accesso non riuscito')
+  const path = credentials.challenge ? 'login/otp' : 'login'
+  const { token, challenge } = (await request(path, 'POST', credentials)) || {}
+  if (challenge && path === 'login') return challenge
+  if (!token) throw Error(tr('Sign-in failed'))
+  sessionStorage.removeItem(chatPermissionsKey)
+  sessionStorage.removeItem(workspaceKey)
   sessionStorage.setItem('pilot.session', token)
 }
 export async function list(kind) {
-  if (kind === 'interfaces')
-    return demo ? demoInterfaces() : request('agents/metrics')
-  if (kind === 'network') return demo ? demoNetwork() : request('network/nodes')
+  if (kind === 'topology') return networkTopology()
+  if (kind === 'gateway') return routerStatus()
+  if (kind === 'interfaces') return request('agents/metrics')
+  if (kind === 'network') return request('network/nodes')
   if (kind === 'activities')
-    return demo ? example().events || [] : request('activities')
+    return (await request('activities')).map(timelineEntry)
   if (kind === 'ingress')
-    return demo
-      ? '203.0.113.42'
-      : (await request('config')).find((e) => e.key === 'PILOT_INGRESS_ADDRESS')
-          ?.value
-  if (kind === 'docker')
-    return demo ? localHosts(example()) : request('docker-envs')
-  if (demo && kind === 'services') {
-    const data = example(),
-      hosts = localHosts(data)
-    return data.services.map((s) => {
-      const { container } = serviceTarget(s, hosts)
-      const code = s.maintenance
-        ? 'maintenance'
-        : container && container.state !== 'running'
-          ? 'down'
-          : !data.routes.some(
-                (r) => r.domain === s.domain && r.upstream === s.upstream,
-              ) ||
-              !data.records.some((r) => r.name === s.domain) ||
-              (s.tls && !data.certs.some((r) => r.domain === s.domain))
-            ? 'down'
-            : 'up'
-      return { ...s, status: { code } }
-    })
-  }
-  if (demo) return example()[kind]
+    return (await request('config')).find(
+      (e) => e.key === 'PILOT_INGRESS_ADDRESS',
+    )?.value
+  if (kind === 'docker') return request('docker-envs')
   if (kind === 'certs') return (await request(kind)).map(normalize)
   if (kind === 'services') return request(kind)
   const [provider, statics] = await Promise.all([
@@ -173,111 +183,36 @@ export async function change(kind, row, values) {
     (row && !editable(kind, row)) ||
     (!row && !values)
   )
-    throw Error('Operazione non consentita')
-  if (!demo)
-    return request(
-      'static-' + kind + (row ? '/' + row.id : ''),
-      !row ? 'POST' : values ? 'PUT' : 'DELETE',
-      values,
-    )
-  const data = structuredClone(example())
-  const rows = data[kind]
-  const same = (r) =>
-    kind === 'records'
-      ? r.name === values.name &&
-        r.record_type === values.record_type &&
-        r.value === values.value
-      : r.domain === values.domain
-  if (values && rows.some((r) => r.id !== row?.id && same(r)))
-    throw Error('Risorsa già presente')
-  if (row) data[kind] = rows.filter((r) => r.id !== row.id)
-  if (values)
-    data[kind].unshift({
-      id: row?.id ?? Date.now(),
-      type: 'static',
-      enabled: true,
-      ...values,
-    })
-  if (kind === 'routes') {
-    const old = data.certs.find(
-      (c) => c.type === 'static' && c.domain === row?.domain,
-    )
-    if (old) data.certs = data.certs.filter((c) => c !== old)
-    if (
-      values?.tls &&
-      values.enabled !== false &&
-      !data.certs.some((c) => c.domain === values.domain)
-    )
-      data.certs.unshift(
-        old?.domain === values.domain
-          ? old
-          : {
-              domain: values.domain,
-              type: 'static',
-              expires_at: new Date(Date.now() + 90 * 86400000).toISOString(),
-            },
-      )
-  }
-  localStorage.setItem(storage, JSON.stringify(data))
-}
-
-export async function containers(host) {
-  if (!demo && host.stats?.reachable === false) return []
-  return demo
-    ? host.containers
-    : request('docker-envs/' + host.id + '/containers')
-}
-
-export async function createService(values) {
-  if (!demo) return request('services', 'POST', values)
-  const data = example()
-  if (
-    data.routes.some(
-      (r) => r.domain.toLowerCase() === values.domain.toLowerCase(),
-    )
+    throw Error(tr('Non-allowed operation'))
+  return request(
+    'static-' + kind + (row ? '/' + row.id : ''),
+    !row ? 'POST' : values ? 'PUT' : 'DELETE',
+    values,
   )
-    throw Error('Dominio già presente')
-  const row = { ...values, id: Date.now(), enabled: true, type: 'managed' }
-  data.services.unshift(row)
-  data.routes.unshift(row)
-  data.records.unshift({
-    id: row.id,
-    name: row.domain,
-    record_type: 'A',
-    value: '203.0.113.42',
-    ttl: 300,
-    type: 'managed',
-  })
-  if (row.tls && !data.certs.some((c) => c.domain === row.domain))
-    data.certs.unshift({
-      domain: row.domain,
-      type: 'managed',
-      expires_at: new Date(Date.now() + 90 * 86400000).toISOString(),
-    })
-  localStorage.setItem(storage, JSON.stringify(data))
 }
-
+export async function containers(host, { includeOffline = false } = {}) {
+  if (!includeOffline && host.stats?.reachable === false) return []
+  return request('docker-envs/' + host.id + '/containers')
+}
+export async function createService(values) {
+  return request('services', 'POST', values)
+}
 export async function hostHistory(id) {
   if (!/^\d+$/.test(id)) return []
-  return demo
-    ? demoHistory(id)
-    : request('network/nodes/' + id + '/metrics/history')
+  return request('network/nodes/' + id + '/metrics/history')
 }
-
 export async function inspectContainer(host, container) {
-  const raw = demo
-    ? demoInspect(host, container)
-    : await request(
-        'docker-envs/' +
-          host.id +
-          '/containers/' +
-          encodeURIComponent(container.id),
-        'GET',
-        undefined,
-        false,
-      )
+  const raw = await request(
+    'docker-envs/' +
+      host.id +
+      '/containers/' +
+      encodeURIComponent(container.id),
+    'GET',
+    undefined,
+    false,
+  )
   if (!raw.Id?.startsWith(container.id))
-    throw Error('Il container è cambiato. Aggiorna la pagina.')
+    throw Error(tr('The container has changed. Refresh the page.'))
   return {
     id: raw.Id,
     created: raw.Created,
@@ -306,161 +241,41 @@ export async function inspectContainer(host, container) {
     })),
   }
 }
-
-function localHosts(data) {
-  const hosts = demoHosts()
-  const bindings =
-    JSON.parse(localStorage.getItem(managementKey))?.bindings || {}
-  for (const host of hosts) {
-    for (const c of host.containers) {
-      for (const port of c.ports)
-        if (port.app) port.app = bindings[bindingId(host, c, port)] ?? port.app
-      const override = data.overrides?.[host.id + ':' + c.id]
-      if (!override) continue
-      if (override.state) c.state = override.state
-      if (override.updated) {
-        const version = c.image_update?.latest_version
-        if (version) c.image = c.image.replace(/:[^:]+$/, ':' + version)
-        c.image_update = { available: false, current_version: version }
-      }
-      if (c.state !== 'running') delete c.stats
-    }
-  }
-  return hosts
-}
-function persistEvent(data, title) {
-  data.events = [
-    { id: crypto.randomUUID(), title, started_at: new Date().toISOString() },
-    ...(data.events || []),
-  ].slice(0, 40)
-  localStorage.setItem(storage, JSON.stringify(data))
-}
 export async function containerAction(host, c, action) {
   if (!['start', 'stop', 'restart', 'update'].includes(action))
-    throw Error('Azione non valida')
-  if (!demo) {
-    const result = await request(
-      'docker-envs/' +
-        host.id +
-        '/containers/' +
-        encodeURIComponent(c.id) +
-        '/' +
-        action,
-      'POST',
-      {},
-    )
-    if (action === 'update' ? result?.status !== 'updating' : !result?.id)
-      throw Error('Esito non confermato da Pilot')
-    return result
-  }
-  const data = example()
-  data.overrides ??= {}
-  const key = host.id + ':' + c.id
-  const group = sharedNetworks(host).find(
-    (g) => g.owner === c || g.members.includes(c),
+    throw Error(tr('Action not valid'))
+  const result = await request(
+    'docker-envs/' +
+      host.id +
+      '/containers/' +
+      encodeURIComponent(c.id) +
+      '/' +
+      action,
+    'POST',
+    {},
   )
-  if (group) {
-    const stateOf = (member) =>
-      data.overrides[host.id + ':' + member.id]?.state || member.state
-    if (c === group.owner && action === 'stop') {
-      for (const member of group.members) {
-        if (stateOf(member) === 'running') {
-          const override = (data.overrides[host.id + ':' + member.id] ??= {})
-          override.state = 'exited'
-          override.suspended = true
-        }
-      }
-    } else if (c === group.owner && action === 'start') {
-      for (const member of group.members) {
-        const override = data.overrides[host.id + ':' + member.id]
-        if (override?.suspended) {
-          override.state = 'running'
-          delete override.suspended
-        }
-      }
-    } else if (
-      c !== group.owner &&
-      action !== 'stop' &&
-      (!group.owner || stateOf(group.owner) !== 'running')
-    ) {
-      throw Error(
-        'Rete condivisa non disponibile. Avvia prima ' + group.ref + '.',
-      )
-    }
-  }
-  const changes = (data.overrides[key] ??= {})
-  if (action === 'update') changes.updated = true
-  else changes.state = action === 'stop' ? 'exited' : 'running'
-  persistEvent(
-    data,
-    host.name +
-      ' · ' +
-      c.names[0].slice(1) +
-      ' · ' +
-      {
-        start: 'Avviato',
-        stop: 'Arrestato',
-        restart: 'Riavviato',
-        update: 'Aggiornato',
-      }[action],
-  )
+  if (action === 'update' ? result?.status !== 'updating' : !result?.id)
+    throw Error(tr('Outcome not confirmed by Pilot'))
+  return result
 }
-
 export async function setMaintenance(service, enabled) {
-  if (!demo) {
-    const result = await request(
-      'services/' + service.id + '/maintenance',
-      'PATCH',
-      { enabled },
-    )
-    if (result?.maintenance !== enabled)
-      throw Error('Modifica non confermata da Pilot')
-    return result
-  }
-  const data = example()
-  const target = data.services.find((s) => s.id === service.id)
-  target.maintenance = enabled
-  persistEvent(
-    data,
-    service.name + ' · Manutenzione ' + (enabled ? 'attivata' : 'terminata'),
+  const result = await request(
+    'services/' + service.id + '/maintenance',
+    'PATCH',
+    {
+      enabled,
+    },
   )
+  if (result?.maintenance !== enabled)
+    throw Error(tr('Edit not confirmed by Pilot'))
+  return result
 }
-
 export async function reconcile() {
-  if (!demo) {
-    const result = await request('reconcile', 'POST', {})
-    if (result?.status !== 'queued')
-      throw Error('Accodamento non confermato da Pilot')
-    return
-  }
-  const data = example()
-  const plan = audit({ ...data, ingress: '203.0.113.42' })
-  if (plan.some((row) => row.state === 'conflict'))
-    throw Error('Risolvi i conflitti prima di procedere.')
-  for (const row of plan) {
-    if (
-      !['changed', 'missing', 'expired', 'orphan'].includes(row.state) ||
-      row.found?.type === 'external'
-    )
-      continue
-    const list = data[row.kind]
-    if (row.state === 'orphan') {
-      list.splice(list.indexOf(row.found), 1)
-      continue
-    }
-    const target = row.found || { provider_id: crypto.randomUUID() }
-    if (row.kind === 'certs')
-      Object.assign(target, {
-        domain: row.name,
-        type: row.service ? 'managed' : 'static',
-        expires_at: new Date(Date.now() + 90 * 86400000).toISOString(),
-      })
-    else Object.assign(target, row.expected)
-    if (!row.found) list.push(target)
-  }
-  persistEvent(data, 'Riconciliazione completata')
+  const result = await request('reconcile', 'POST', {})
+  if (result?.status !== 'queued')
+    throw Error(tr('Accodation not confirmed by Pilot'))
+  return
 }
-
 export async function overview(page, serviceId) {
   const keys = [
     'services',
@@ -499,19 +314,25 @@ export async function overview(page, serviceId) {
           }
         }),
     )
-  return { data, errors }
+  return {
+    data,
+    errors,
+  }
 }
-
 export async function logStream(signal, host, source, tail, service) {
-  const query = new URLSearchParams({ tail })
+  const query = new URLSearchParams({
+    tail,
+  })
   if (host) query.set('host_id', host)
   if (source) query.set('container_id', source)
   if (service) query.set('compose', service)
-  const token = demo ? null : sessionStorage.getItem('pilot.session')
+  const token = sessionStorage.getItem('pilot.session')
   const response = await fetch('/api/logs/stream?' + query, {
     headers: {
       Accept: 'text/event-stream',
-      ...(token && { Authorization: 'Bearer ' + token }),
+      ...(token && {
+        Authorization: 'Bearer ' + token,
+      }),
     },
     signal,
   })
@@ -521,28 +342,22 @@ export async function logStream(signal, host, source, tail, service) {
     !response.headers.get('content-type')?.includes('text/event-stream') ||
     !response.body
   )
-    throw Error('Flusso dei log non disponibile. Verifica il server Pilot.')
+    throw Error(tr('Log flow not available. Check the Pilot server.'))
   return {
     body: response.body,
     archive: response.headers.get('X-Pilot-Archive') === 'true',
   }
 }
-
-export async function askAssistant(message, history, context) {
-  const data = await request('assistant/messages', 'POST', {
-    message,
-    history,
-    context,
-  })
-  if (typeof data?.answer !== 'string' || !data.answer.trim())
-    throw Error('Risposta non disponibile')
-  return data.answer
-}
-
 export const agents = () => request('agents')
+export const updateAgent = (id, repo) =>
+  request('agents/' + encodeURIComponent(id) + '/update', 'POST', {
+    repo,
+  })
+export const removeAgent = (id) =>
+  request('agents/' + encodeURIComponent(id), 'DELETE')
 export const inviteAgent = () => request('agents/invitations', 'POST', {})
-
 export const operations = () => request('operations')
+export const activityHistory = () => request('operations/history')
 export const prepareDocker = (host_id, action, target) =>
   request('operations', 'POST', {
     host_id,
@@ -550,14 +365,18 @@ export const prepareDocker = (host_id, action, target) =>
     ...target,
   })
 export const prepareCheck = (host_id) =>
-  request('operations', 'POST', { host_id, action: 'host.inventory.check' })
+  request('operations', 'POST', {
+    host_id,
+    action: 'host.inventory.check',
+  })
 export const decidePlan = ({ id, version }, cancel = false) =>
   request(
     'operations/' + encodeURIComponent(id) + (cancel ? '/cancel' : '/confirm'),
     'POST',
-    { version },
+    {
+      version,
+    },
   )
-
 export const secretList = () => request('secrets')
 export const secretTargets = () => request('secrets/targets')
 export function changeSecret(action, item, fields = {}) {
@@ -565,13 +384,15 @@ export function changeSecret(action, item, fields = {}) {
   return request(
     'secrets/' + encodeURIComponent(item.id) + '/' + action,
     'POST',
-    { ...fields, revision: item.revision },
+    {
+      ...fields,
+      revision: item.revision,
+    },
   )
 }
-
 export const scanImages = () => request('docker-envs/scan', 'POST', {})
-
-export const catalogResources = (kind) => request('resources/' + kind)
+export const catalogResources = (kind, cached = false) =>
+  request('resources/' + kind + (cached ? '?cached=true' : ''))
 export const providerList = () => request('providers')
 export const syncProvider = (kind) =>
   request('providers/' + kind + '/sync', 'POST', {})
@@ -587,9 +408,17 @@ export const saveService = (id, values) =>
   id
     ? request('services/' + id, values ? 'PUT' : 'DELETE', values)
     : createService(values)
-
 export const labGit = () => request('lab/gitea', 'GET', undefined, 'gitStatus')
+export const inspectRepository = (fields) =>
+  request('repositories/inspect', 'POST', fields)
+export const repositoryList = () =>
+  request('repositories', 'GET', undefined, 'repositories')
 export const projectList = () => request('projects')
+export const saveHealth = ({ id, health_revision }, health_config) =>
+  request('services/' + id + '/health', 'PUT', {
+    health_revision,
+    health_config,
+  })
 export const monitorSnapshot = () =>
   request('monitor', 'GET', undefined, 'monitor')
 export const monitorChange = (data) => request('monitor', 'PUT', data)
@@ -604,30 +433,119 @@ export const editExpected = (kind, previous, revision, value, tls, extra) =>
     revision,
     value,
   })
-
 const reconcilePath = (service) =>
   service ? 'services/' + service + '/reconcile/' : 'reconcile/'
 export const planProvider = (kind, key, revision, service) =>
-  request(reconcilePath(service) + 'plan', 'POST', { kind, key, revision })
+  request(reconcilePath(service) + 'plan', 'POST', {
+    kind,
+    key,
+    revision,
+  })
 export const confirmProvider = (id, service) =>
-  request(reconcilePath(service) + 'confirm', 'POST', { id })
-
+  request(reconcilePath(service) + 'confirm', 'POST', {
+    id,
+  })
+export const registerProjectHook = (name) =>
+  request('projects/' + encodeURIComponent(name) + '/webhook', 'POST', {})
+export const checkProjectBuild = (name) =>
+  request('projects/' + encodeURIComponent(name) + '/check-build', 'POST', {})
 export const createProject = (fields) => request('projects', 'POST', fields)
+export const unlinkProject = (project) =>
+  request(
+    'projects/' + encodeURIComponent(project.id),
+    'DELETE',
+    undefined,
+    false,
+    project.scope,
+  )
 export const editProject = (name, fields) =>
   request('projects/' + encodeURIComponent(name), 'PUT', fields)
 export const verifyInjection = (name, plan) =>
   request('projects/' + encodeURIComponent(name) + '/injection', 'POST', plan)
 export const deployProject = (name, body) =>
   request('projects/' + encodeURIComponent(name) + '/deploy', 'POST', body)
-
 export const chatList = () => request('assistant/conversations')
 export const chatHistory = (id) =>
   request('assistant/conversations/' + encodeURIComponent(id))
+export const chatTask = (id, stop = false) =>
+  request(
+    'assistant/tasks/' + encodeURIComponent(id) + (stop ? '/stop' : ''),
+    'POST',
+    {},
+  )
+// Each event replaces the preview, including after a reconnect.
+export async function streamChatTask(id, update, signal) {
+  const response = await fetch(
+    '/api/assistant/tasks/' + encodeURIComponent(id),
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'text/event-stream',
+        Authorization: 'Bearer ' + sessionStorage.getItem('pilot.session'),
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+      signal,
+    },
+  )
+  if (response.status === 401) window.dispatchEvent(new Event('expired'))
+  if (
+    !response.ok ||
+    !response.headers.get('content-type')?.includes('text/event-stream')
+  ) {
+    if (
+      response.ok &&
+      response.headers.get('content-type')?.includes('application/json')
+    )
+      return response.json()
+    return chatTask(id)
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) throw new TypeError(tr('Interrupted flow'))
+      const lines = (buffer + value).split('\n')
+      buffer = lines.pop()
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue
+        const status = JSON.parse(line.slice(5))
+        if (status.done) return status
+        update(status)
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
+export const chatMentions = (query, kind) =>
+  request('assistant/mentions', 'POST', {
+    query,
+    kind,
+  })
+export const chatTools = (mode, conversation_id, view) =>
+  request(
+    'assistant/tools',
+    'POST',
+    {
+      mode,
+      conversation_id,
+    },
+    true,
+    undefined,
+    view,
+  )
 export const sendChat = (message, conversation_id, mode, view) =>
   request(
     'assistant/messages',
     'POST',
-    { message, conversation_id, mode },
+    {
+      message,
+      conversation_id,
+      mode,
+      async: true,
+    },
     true,
     undefined,
     view,
@@ -648,12 +566,12 @@ export const consoleAccess = (id, body, view) =>
     undefined,
     view,
   )
-
 export async function planStream(id, signal) {
   const response = await fetch(
     '/api/assistant/conversations/' + encodeURIComponent(id) + '/plans',
     {
       headers: {
+        'X-Pilot-Language': language,
         Accept: 'text/event-stream',
         Authorization: 'Bearer ' + sessionStorage.getItem('pilot.session'),
       },
@@ -665,19 +583,114 @@ export async function planStream(id, signal) {
     !response.ok ||
     !response.headers.get('content-type')?.includes('text/event-stream')
   )
-    throw Error('Stato del piano non disponibile')
+    throw Error(tr('Plan status not available'))
   return response.body
 }
+export const adoptResource = (kind, { key, revision }) =>
+  request('resources/' + kind + '/adopt', 'POST', {
+    key,
+    revision,
+  })
 export const changeResource = (body) =>
   request('reconcile/resources/' + (body.id ? 'confirm' : 'plan'), 'POST', body)
 export const recoverySnapshot = () =>
   request('operations/recovery', 'GET', undefined, 'recovery')
 export const recoveryChange = (data) =>
   request('operations/recovery', 'POST', data)
-
 export const readSetup = (auth) =>
   request(auth ? 'setup' : 'setup/status', 'GET', undefined, 'setup')
 export const writeSetup = (action, body) =>
   request('setup' + (action ? '/' + action : ''), 'POST', body)
 export const publishService = (id, plan = '') =>
-  request('services/' + id + '/publish', 'POST', { plan })
+  request('services/' + id + '/publish', 'POST', {
+    plan,
+  })
+export const routerStatus = (force = false) =>
+  request('network/router', force ? 'POST' : 'GET', undefined, 'router')
+export const changeRouter = (data) =>
+  request('network/router/change', 'POST', data)
+export const organizationList = () => request('repositories/organizations')
+export const previewPipeline = (fields) =>
+  request('repositories/pipeline/preview', 'POST', fields)
+export const publishPipeline = (fields) =>
+  request('repositories/pipeline', 'POST', fields)
+export async function dashboardLayout(next) {
+  return request('dashboard/layout', next ? 'PUT' : 'GET', next, 'dashboard')
+}
+export async function networkTopology(next) {
+  return request('network/topology', next ? 'PUT' : 'GET', next, 'topology')
+}
+export const notifications = (through) =>
+  request(
+    'notifications',
+    through ? 'PUT' : 'GET',
+    through
+      ? {
+          through,
+        }
+      : undefined,
+  )
+export const volumeMounts = async (host) =>
+  request('docker-envs/' + host.id + '/volumes')
+export async function volumeAction(host, body) {
+  return request('docker-envs/' + host.id + '/volumes', 'POST', body)
+}
+export const hostFiles = (body) => request('files', 'POST', body)
+export const workspaceZIP = (files) =>
+  request(
+    'files/zip',
+    'POST',
+    {
+      files,
+    },
+    'zip',
+  )
+
+export const pveSources = () => request('pve')
+export const savePVE = (source, config) =>
+  source.id
+    ? request('pve/' + source.id, 'PUT', config, false, source.revision)
+    : request('pve', 'POST', config)
+export const syncPVE = (id) => request('pve/' + id + '/sync', 'POST')
+export const removePVE = (source) =>
+  request('pve/' + source.id, 'DELETE', undefined, false, source.revision)
+export const archiveChat = (id, archived) =>
+  request('assistant/conversations/' + encodeURIComponent(id), 'PUT', {
+    archived,
+  })
+export const deleteChat = (id) =>
+  request('assistant/conversations/' + encodeURIComponent(id), 'DELETE')
+
+export const configurePVEPower = (source, enabled) =>
+  request(
+    'pve/' + source.id + '/power',
+    enabled ? 'PUT' : 'DELETE',
+    enabled ? { enabled: true } : undefined,
+    false,
+    source.revision,
+  )
+export const guestPVE = (source, vm, period) =>
+  request(
+    'pve/' + source.id + '/guests/' + vm.vmid + '?window=' + period,
+    'GET',
+    undefined,
+    'guest',
+    source.revision,
+  )
+export const runPVEPower = (source, vm, action, options) =>
+  request(
+    'pve/' + source.id + '/power',
+    'POST',
+    {
+      ...options,
+      action,
+      type: vm.type,
+      vmid: vm.vmid,
+      name: vm.name || '',
+      node: vm.node,
+      checked_at: source.checked_at,
+      confirm: true,
+    },
+    false,
+    source.revision,
+  )

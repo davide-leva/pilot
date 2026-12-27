@@ -1,12 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-globalThis.__DEMO__ = false
 const { list, login, change, inspectContainer } = await import('./api.js')
 test('Use the session token and the Pilot ID, never the Cloudflare ID', async (t) => {
-  const store = new Map()
+  const store = new Map([['pilot.files.workspace', 'old']])
   Object.defineProperty(globalThis, 'sessionStorage', {
     configurable: true,
-    value: { setItem: (k, v) => store.set(k, v), getItem: (k) => store.get(k) },
+    value: {
+      removeItem: (k) => store.delete(k),
+      setItem: (k, v) => store.set(k, v),
+      getItem: (k) => store.get(k),
+    },
   })
   const record = {
     name: 'nas.example.org',
@@ -27,6 +30,7 @@ test('Use the session token and the Pilot ID, never the Cloudflare ID', async (t
     return Response.json([{ ...record, id: 8, enabled: true }])
   })
   await login({ username: 'test', password: 'test' })
+  assert.equal(store.has('pilot.files.workspace'), false)
   const [row] = await list('records')
   await change('records', null, record)
   await change('records', row, { ...record, enabled: false })
@@ -75,7 +79,7 @@ test('Inspect keeps display fields and excludes sensitive Docker configuration',
   assert.equal(result.networks[0].ip, '10.0.5.20')
   assert.ok(!JSON.stringify(result).includes('private-value'))
   raw.Id = 'other'
-  await assert.rejects(read, /container è cambiato/)
+  await assert.rejects(read, /container has changed/)
 })
 
 test('Pilot mutations use the selected environment, explicit actions and the global queue', async (t) => {
@@ -99,4 +103,20 @@ test('Pilot mutations use the selected environment, explicit actions and the glo
     ['/api/services/4/maintenance', 'PATCH', { enabled: true }],
     ['/api/reconcile', 'POST', {}],
   ])
+})
+
+test('Chat sends the selected language independently of the prompt', async (t) => {
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: { getItem: () => 'test-token' },
+  })
+  const { sendChat } = await import('./api.js')
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    assert.equal(path, '/api/assistant/messages')
+    assert.equal(options.headers['X-Pilot-Language'], 'en')
+    assert.equal(JSON.parse(options.body).message, 'Stato host')
+    return Response.json({ task_id: 'task' })
+  })
+  const task = await sendChat('Stato host', 'existing', 'observer', 'view')
+  assert.equal(task.task_id, 'task')
 })
