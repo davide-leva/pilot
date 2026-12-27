@@ -22,8 +22,10 @@
 }
 .agent-host {
   justify-content: space-between;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
   overflow-wrap: anywhere;
 }
 .agent-host > div,
@@ -48,8 +50,8 @@
   padding: 5px 10px;
 }
 .agent-badge.connected {
-  color: #11633c;
-  background: #d9f8e6;
+  color: var(--green);
+  background: var(--avel-success-subtle);
 }
 .agent-invite label {
   display: grid;
@@ -57,19 +59,86 @@
   min-width: 0;
   font-size: 14px;
 }
-.agent-invite input {
-  box-sizing: border-box;
+.agent-host + .agent-host {
+  margin-top: 10px;
+}
+.agent-invite input,
+.agent-repository input {
+  width: 100%;
+  min-width: 0;
+  background: var(--paper);
+}
+.agent-invite .agent-line strong svg,
+.agent-repository h2 svg,
+.agent-host strong > svg {
+  color: var(--blue);
+  flex-shrink: 0;
+}
+.agent-repository,
+.agent-invite {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  padding: clamp(14px, 2vw, 22px);
+  background: var(--avel-surface-subtle);
+  min-width: 0;
+}
+.agent-repository h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-repository small {
+  line-height: 1.5;
+}
+.agent-repository .agent-badge {
+  color: var(--blue);
+  background: var(--avel-primary-subtle);
+}
+.agent-options[role='group'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
 }
 .agent-options button[aria-pressed] {
-  padding: 8px 11px;
+  padding: 12px;
+  text-align: left;
+  color: var(--ink);
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 13px;
+  font-weight: 550;
+  height: 100%;
+  cursor: pointer;
 }
-.agent-options button[aria-pressed="true"] {
+.agent-options button[aria-pressed] > svg {
+  flex-shrink: 0;
+}
+.agent-options button[aria-pressed]:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.agent-options button[aria-pressed]:enabled:hover {
   border-color: var(--blue);
+}
+.agent-options button[aria-pressed='true'] {
+  border-color: var(--blue);
+  background: var(--avel-primary-subtle);
   color: var(--blue);
+}
+.agent-choice {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.agent-options [aria-pressed='true'] .agent-choice {
+  color: var(--avel-on-primary, white);
+  background: var(--avel-primary);
+  border-color: transparent;
 }
 .agent-invite code.agent-command {
   display: block;
@@ -82,4 +151,38 @@
   overflow-wrap: anywhere;
   user-select: all;
   white-space: pre-wrap;
+}
+.agent-host-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-host-actions button {
+  color: var(--avel-danger, #b42318);
+  font-size: 13px;
+  padding-inline: 8px;
+}
+.agent-version > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+.agent-version > div > strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.agent-version > div > button {
+  font-size: 12px;
+  min-height: 30px;
+  padding: 4px 9px;
+}
+.agent-version small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.agent-version small:empty {
+  display: none;
 }

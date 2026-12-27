@@ -1,16 +1,30 @@
+import { tr, locale } from './i18n.js'
+import { AgentVersion } from './AgentVersion'
 import React, { useEffect, useState } from 'react'
-import { Alert, Button } from '@avel/ui'
-import { Check, Copy, Plus, Server } from 'lucide-react'
+import { Alert, Button, Input } from '@avel/ui'
+import {
+  Check,
+  Copy,
+  Plus,
+  Server,
+  Trash2,
+  Power,
+  Terminal,
+  SquareTerminal,
+  Fingerprint,
+} from 'lucide-react'
+import { Confirm } from './Overview'
+import { removeAgent } from './api'
 import './agent-panel.css'
 
 const options = [
-  ['console', 'Console Linux'],
-  ['assistant-console', 'Console AI limitata'],
-  ['assistant-shell', 'Shell AI'],
-  ['identity', 'Identità personalizzata'],
+  ['systemd', tr('Automatic start (systemd)'), Power],
+  ['console', tr('Linux console'), Terminal],
+  ['assistant-shell', tr('AI console'), SquareTerminal],
+  ['identity', tr('Personalized identity'), Fingerprint],
 ]
 
-export function HostList({ hosts, links }) {
+export function HostList({ hosts, links, onRemove }) {
   return (
     <div aria-live="polite">
       {hosts
@@ -28,35 +42,55 @@ export function HostList({ hosts, links }) {
                   h.hostname
                 )}
               </strong>
+              <AgentVersion host={h} />
               <small>
-                {h.ip || 'IP in attesa'} · Docker{' '}
+                {h.ip || tr('Pending IP')} · Docker{' '}
                 {h.docker == null
-                  ? 'in verifica'
+                  ? tr('in check')
                   : h.docker
-                    ? 'disponibile'
-                    : 'non disponibile'}
+                    ? tr('available')
+                    : tr('not available')}
               </small>
             </div>
-            <span
-              className={h.online ? 'agent-badge connected' : 'agent-badge'}
-            >
-              {h.online ? (
-                <>
-                  <Check size={14} /> Connesso
-                </>
-              ) : h.last_seen ? (
-                'Disconnesso'
-              ) : (
-                'Registrato'
+            <div className="agent-host-actions">
+              <span
+                className={h.online ? 'agent-badge connected' : 'agent-badge'}
+              >
+                {h.online ? (
+                  <>
+                    <Check size={14} /> {tr('Connected')}
+                  </>
+                ) : h.last_seen ? (
+                  tr('Disconnected')
+                ) : (
+                  tr('Registered')
+                )}
+              </span>
+              {onRemove && (
+                <Button
+                  variant="ghost"
+                  type="button"
+                  aria-label={tr('Remove agent') + ' ' + h.hostname}
+                  onClick={() => onRemove(h)}
+                >
+                  <Trash2 size={16} /> {tr('Remove')}
+                </Button>
               )}
-            </span>
+            </div>
           </div>
         ))}
     </div>
   )
 }
 
-export function AgentPanel({ hosts, address, generate, links = false }) {
+export function AgentPanel({
+  hosts,
+  address,
+  generate,
+  links = false,
+  onRemoved,
+}) {
+  const [removing, setRemoving] = useState(null)
   const registered = hosts.some((h) => h.agent_id)
   const [adding, setAdding] = useState(false)
   const [invite, setInvite] = useState(null)
@@ -70,7 +104,36 @@ export function AgentPanel({ hosts, address, generate, links = false }) {
   const open = !linked && (adding || !registered || !!invite)
   return (
     <div className="agent-panel">
-      {registered && <HostList hosts={hosts} links={links} />}
+      {registered && (
+        <HostList hosts={hosts} links={links} onRemove={setRemoving} />
+      )}
+      {removing && (
+        <Confirm
+          title={tr('Remove the agent of') + ' ' + removing.hostname + '?'}
+          description={
+            tr('Host #') +
+            removing.host_id +
+            (removing.ip ? ' · ' + removing.ip : '')
+          }
+          action={tr('Remove agent')}
+          close={() => setRemoving(null)}
+          run={async () => {
+            await removeAgent(removing.agent_id)
+            onRemoved(removing.agent_id)
+          }}
+        >
+          <p>
+            {tr(
+              'Pilot will close the connections and retrieve the identity of the agent.The historian and the services will remain saved.',
+            )}
+          </p>
+          <p>
+            {tr(
+              'The program will be installed on the host. To reconnect it, it generates a new invitation and repeats the registration.',
+            )}
+          </p>
+        </Confirm>
+      )}
       {open ? (
         <Registration
           address={address}
@@ -90,7 +153,7 @@ export function AgentPanel({ hosts, address, generate, links = false }) {
       ) : (
         <Button variant="secondary" onClick={() => setAdding(true)}>
           <Plus />
-          Aggiungi host
+          {tr('Add host')}
         </Button>
       )}
     </div>
@@ -112,8 +175,10 @@ function Registration({
       : input
   const loopback = /^(localhost:|127\.|\[::1\]:)/i.test(target)
   const resume = !invite && pending.length === 1 ? pending[0] : null
-  const [flags, setFlags] = useState({})
+  const [flags, setFlags] = useState({ systemd: true })
+  const aiConsole = flags.console && flags['assistant-shell']
   const [account, setAccount] = useState('')
+  const [root, setRoot] = useState('/docker')
   const [identity, setIdentity] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -131,16 +196,27 @@ function Registration({
   const port = Number(target.split(':').at(-1))
   function validationMessage() {
     if (!target)
-      return 'Inserisci il nome DNS o l’IP di Pilot. La porta predefinita è 8091.'
+      return tr("Enter Pilot's DNS name or IP. The default port is 8091.")
     if (
       !/^(?:[a-z0-9][a-z0-9.-]*|\[[a-f0-9:]+\]):[1-9]\d{0,4}$/i.test(target) ||
       port > 65535
     )
-      return 'Usa un host senza http:// o https:// e una porta da 1 a 65535.'
-    if (flags['assistant-shell'] && !/^[a-z_][a-z0-9_-]*$/i.test(account))
-      return 'Inserisci un account Linux valido o disattiva Shell AI.'
+      return tr(
+        'Use a host without http:// or https:// and a port from 1 to 65535.',
+      )
+    if (aiConsole && !/^[a-z_][a-z0-9_-]*$/i.test(account))
+      return tr('Enter a valid Linux account or disable the AI console.')
+    if (
+      !/^\/(?:[\w.-]+\/)*[\w.-]+$/.test(root) ||
+      root.split('/').some((x) => x === '.' || x === '..')
+    )
+      return tr(
+        'Use an absolute deployment folder without spaces or relative segments.',
+      )
     if (flags.identity && !/^\/[\w./-]+$/.test(identity))
-      return 'Inserisci un percorso assoluto senza spazi o disattiva Identità personalizzata.'
+      return tr(
+        'Enter an absolute path without spaces or disable Personal identity.',
+      )
     return ''
   }
   const problem = validationMessage()
@@ -148,12 +224,12 @@ function Registration({
   const command =
     valid && invite && !expired
       ? [
-          'pilot-agent',
+          flags.systemd ? 'sudo /usr/bin/pilot-agent --systemd' : 'pilot-agent',
           '--server',
           target,
           flags.console && '--console',
-          flags['assistant-console'] && '--assistant-console',
-          flags['assistant-shell'] && '--assistant-shell ' + account,
+          aiConsole && '--assistant-shell ' + account,
+          root !== '/docker' && '--deploy-root ' + root,
           flags.identity && '--identity ' + identity,
           "--register <<< '" + invite.code + "'",
         ]
@@ -167,7 +243,7 @@ function Registration({
     try {
       const next = await generate(target, id)
       if (!next?.id || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(next.code))
-        throw Error('Invito non valido')
+        throw Error(tr('Not valid invitation'))
       setInvite(next)
     } catch (e) {
       setError(e.message)
@@ -178,21 +254,24 @@ function Registration({
   return (
     <div className="agent-invite">
       <div className="agent-line">
-        <strong>Collega un host</strong>
+        <strong>
+          <Server size={18} />
+          {tr('Connect a host')}
+        </strong>
         {close && (
           <Button variant="ghost" disabled={busy} onClick={close}>
-            Chiudi
+            {tr('Close')}
           </Button>
         )}
       </div>
       <label>
-        Indirizzo gRPC di Pilot
-        <input
+        {tr('Address gRPC by Pilot')}
+        <Input
           placeholder="pilot.example.com:8091"
           value={input}
           disabled={busy || (!!invite && !expired)}
-          onChange={(e) => {
-            setInput(e.target.value.trim())
+          onValueChange={(value) => {
+            setInput(value.trim())
             setError('')
           }}
         />
@@ -200,62 +279,96 @@ function Registration({
       <small>
         {problem ||
           (loopback
-            ? 'Questo indirizzo funziona solo sul server Pilot o tramite tunnel. Per altri host usa il DNS o l’IP di rete di Pilot.'
-            : 'Indirizzo usato dall’agent: ' + target)}
+            ? tr(
+                'This address only works on the Pilot server or through tunnels. For other hosts, use the DNS or the Pilot network IP.',
+              )
+            : tr('Address used by the agent:') + ' ' + target)}
       </small>
       <div
         className="agent-options"
         role="group"
-        aria-label="Opzioni di registrazione"
+        aria-label={tr('Registration Options')}
       >
-        {options.map(([flag, label]) => (
+        {options.map(([flag, label, Icon]) => (
           <button
             type="button"
             key={flag}
+            disabled={flag === 'assistant-shell' && !flags.console}
+            title={
+              flag === 'assistant-shell' && !flags.console
+                ? tr('Enable Linux console first.')
+                : undefined
+            }
             aria-pressed={!!flags[flag]}
-            onClick={() => setFlags({ ...flags, [flag]: !flags[flag] })}
+            onClick={() =>
+              setFlags({
+                ...flags,
+                ...(flag === 'console' && { 'assistant-shell': false }),
+                ...(flag === 'identity' && { systemd: false }),
+                ...(flag === 'systemd' && { identity: false }),
+                [flag]: !flags[flag],
+              })
+            }
           >
-            {flags[flag] && <Check size={14} />}
-            {label}
+            <Icon size={17} />
+            <span>{label}</span>
+            <span className="agent-choice">
+              {flags[flag] && <Check size={13} />}
+            </span>
           </button>
         ))}
       </div>
-      {flags['assistant-shell'] && (
+      {flags.systemd && (
+        <small>
+          {tr(
+            'It requires the .deb package. After registration the agent starts as root and restarts at each ignition. To run it first, turn off the automatic start.',
+          )}
+        </small>
+      )}
+      {aiConsole && (
         <label>
-          Account Linux per la shell AI · consente comandi con i privilegi
-          dell’account
-          <input
+          {tr(
+            'Linux account for the AI console · Commands run with this account’s privileges',
+          )}
+          <Input
             placeholder="pilot-ai"
             value={account}
-            onChange={(e) => setAccount(e.target.value)}
+            onValueChange={setAccount}
           />
         </label>
       )}
+      <label>
+        {tr('Deploy Folder')}
+        <Input value={root} onValueChange={setRoot} />
+      </label>
       {flags.identity && (
         <label>
-          Percorso assoluto del file di identità
-          <input
+          {tr('Absolute path of the identity file')}
+          <Input
             placeholder="/var/lib/pilot-agent/identity.json"
             value={identity}
-            onChange={(e) => setIdentity(e.target.value)}
+            onValueChange={setIdentity}
           />
         </label>
       )}
       {error && <Alert tone="danger">{error}</Alert>}
       {resume && (
         <small>
-          {resume.label} · {resume.expired ? 'scaduto' : 'in attesa'}.
-          Rigenerando il comando sostituisci il token precedente.
+          {resume.label} · {resume.expired ? tr('expired') : tr('Waiting')}
+          {tr('. Regenerating the command replaces the previous token.')}
         </small>
       )}
-      {expired && <small>Invito scaduto. Rigenera il comando.</small>}
+      {expired && (
+        <small>{tr('Expired envoy, regenerates the command.')}</small>
+      )}
       {command && (
         <>
           <small>
-            Esegui in Bash sull’host con pilot-agent nel PATH. Il comando
-            contiene un token monouso valido fino alle{' '}
-            {new Date(invite.expires_at).toLocaleTimeString('it-IT')} e può
-            restare nella cronologia.
+            {tr(
+              'Run in Bash on the host with pilot-agent in the PATH. The command contains a valid disposable token up to',
+            )}{' '}
+            {new Date(invite.expires_at).toLocaleTimeString(locale)}{' '}
+            {tr('and can stay in the history.')}
           </small>
           <code className="agent-command">{command}</code>
         </>
@@ -269,12 +382,12 @@ function Registration({
                 setCopied(command)
                 setError('')
               } catch {
-                setError('Seleziona e copia il comando manualmente.')
+                setError(tr('Select and copy the command manually.'))
               }
             }}
           >
             <Copy />
-            {copied === command ? 'Copiato' : 'Copia comando'}
+            {copied === command ? tr('Copied') : tr('Copy command')}
           </Button>
         )}
         {command && (
@@ -285,7 +398,7 @@ function Registration({
               setCopied('')
             }}
           >
-            Modifica indirizzo
+            {tr('Edit address')}
           </Button>
         )}
         {(!invite || expired) && (
@@ -293,7 +406,9 @@ function Registration({
             disabled={!valid || busy}
             onClick={() => issue(invite?.id ?? resume?.id)}
           >
-            {invite || resume ? 'Rigenera comando' : 'Genera comando'}
+            {invite || resume
+              ? tr('Regenerates command')
+              : tr('Generate command')}
           </Button>
         )}
       </div>
@@ -302,14 +417,14 @@ function Registration({
         pending.map((h) => (
           <div className="agent-line" key={h.id}>
             <small>
-              {h.label} · {h.expired ? 'scaduto' : 'in attesa'}
+              {h.label} · {h.expired ? tr('expired') : tr('Waiting')}
             </small>
             <Button
               variant="secondary"
               disabled={!valid || busy}
               onClick={() => issue(h.id)}
             >
-              Rigenera
+              {tr('Regenerate')}
             </Button>
           </div>
         ))}
