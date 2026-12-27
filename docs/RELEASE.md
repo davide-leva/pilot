@@ -7,6 +7,12 @@ Il [workflow](../.github/workflows/release.yml) compila per Linux amd64. Durante
 3. Per pubblicare, invia al remote GitHub un nuovo tag stabile come `v1.2.3`. Ogni tag aggiorna anche `latest`, quindi pubblica le versioni in ordine crescente.
 4. Dopo la prima pubblicazione imposta [la visibilità del pacchetto GHCR](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) su **Public** per consentire il pull anonimo. Il nome è `ghcr.io/<owner>/pilot:1.2.3`, con owner in minuscolo.
 
+## Pubblicazione parziale
+
+Dopo la build, i job `release` e `publish` verificano gli stessi checksum e pubblicano separatamente gli allegati GitHub e le immagini GHCR. Se uno dei due fallisce, controlla il suo log e riesegui solo i job falliti. Il tag e gli artefatti rimangono invariati.
+
+Se GHCR restituisce `permission_denied: write_package` per un pacchetto esistente, verifica che sia il pacchetto corretto. In **Package settings → Manage Actions access** assegna al repository di Pilot il ruolo **Write**. La visibilità pubblica consente il download e non concede la scrittura. Prima di riprovare, verifica che un tag più recente non abbia già aggiornato `latest`.
+
 ## Installazione
 
 Scarica nella stessa cartella l’immagine Docker, il pacchetto pilot-agent e `SHA256SUMS`. Sostituisci la versione negli esempi.

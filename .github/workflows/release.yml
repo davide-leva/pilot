@@ -65,12 +65,33 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  publish:
+  release:
     needs: build
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pilot-linux-amd64
+          path: release
+      - name: Publish GitHub Release
+        working-directory: release
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "Pilot $GITHUB_REF_NAME" \
+            pilot-agent_*.deb *.tar.gz SHA256SUMS
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
       packages: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -80,7 +101,7 @@ jobs:
         with:
           name: pilot-linux-amd64
           path: release
-      - name: Publish image and GitHub Release
+      - name: Publish Docker image
         working-directory: release
         run: |
           sha256sum -c SHA256SUMS
@@ -89,6 +110,3 @@ jobs:
           docker push "$IMAGE"
           docker tag "$IMAGE" "${IMAGE%:*}:latest"
           docker push "${IMAGE%:*}:latest"
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --title "Pilot $GITHUB_REF_NAME" \
-            pilot-agent_*.deb *.tar.gz SHA256SUMS
