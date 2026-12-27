@@ -1,0 +1,326 @@
+.host-files {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+  min-width: 0;
+}
+.file-intro,
+.file-top,
+.file-label,
+.file-controls,
+.file-path,
+.file-foot,
+.file-transfer,
+.file-route,
+.file-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.file-intro,
+.file-top,
+.file-foot {
+  justify-content: space-between;
+}
+.file-intro p {
+  margin: 4px 0;
+  color: var(--muted);
+}
+.file-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.file-pane.panel {
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+  --file-tone: var(--blue);
+}
+.file-pane.workspace {
+  --file-tone: var(--purple);
+}
+.file-top {
+  padding: 16px 18px;
+  min-height: 74px;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--file-tone) 7%, var(--paper)),
+    var(--paper)
+  );
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.file-top h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.file-label > svg {
+  color: var(--file-tone);
+  width: 22px;
+  height: 22px;
+}
+.file-top select,
+.file-controls label,
+.file-review input {
+  border-radius: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.file-top select {
+  max-width: min(100%, 240px);
+}
+.file-controls {
+  padding: 0 16px 14px;
+}
+.file-controls label {
+  flex: 1 1 165px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.file-controls input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+.file-controls label:focus-within {
+  border-color: var(--file-tone);
+}
+.file-path {
+  padding: 12px 16px;
+  gap: 4px;
+}
+.file-path button {
+  font: inherit;
+  font-weight: 550;
+  color: var(--file-tone);
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.file-path button:disabled {
+  opacity: 0.4;
+}
+.file-path svg,
+.file-controls label svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.file-list {
+  border-block: 1px solid var(--line);
+  height: clamp(280px, 44vh, 540px);
+  overflow: auto;
+  padding: 8px;
+}
+.file-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 10px;
+  width: 100%;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.file-entry.selectable,
+.file-entry input {
+  cursor: pointer;
+  accent-color: var(--blue);
+}
+.file-entry input {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin: 0;
+}
+.file-entry span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-entry small,
+.file-transfer small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.file-entry > svg {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  color: var(--file-tone);
+}
+.file-entry.folder > svg:first-child {
+  color: #d7951d;
+  fill: #f4bd4740;
+}
+.file-entry.folder > svg:last-child {
+  width: 16px;
+  color: var(--muted);
+}
+.file-entry:is(button, label):hover,
+.file-entry[data-selected='true'] {
+  background: color-mix(in srgb, var(--file-tone) 8%, var(--paper));
+}
+.file-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--muted);
+}
+.file-empty svg {
+  width: 36px;
+  height: 36px;
+}
+.file-foot {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+.file-transfer.panel {
+  padding: 14px 18px;
+}
+.file-transfer > div {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.file-review {
+  overflow-wrap: anywhere;
+}
+.file-review ul {
+  max-height: 28dvh;
+  overflow: auto;
+  padding-left: 22px;
+}
+.file-review input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.file-route {
+  padding: 14px;
+  background: var(--avel-surface-subtle);
+  border-radius: 10px;
+}
+.file-route svg {
+  width: 16px;
+  color: var(--blue);
+}
+.file-buttons {
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+@media (max-width: 850px) {
+  .file-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .file-list {
+    height: clamp(200px, 32dvh, 350px);
+  }
+  .file-transfer > div {
+    width: 100%;
+  }
+  .file-transfer button {
+    flex: 1;
+  }
+  .file-transfer.panel {
+    padding: 12px;
+  }
+  .file-controls {
+    padding-inline: 10px;
+  }
+  .file-controls button {
+    flex: auto;
+  }
+}
+.file-stage,
+.workspace-row,
+.workspace-download {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.file-stage,
+.workspace-download {
+  padding: 10px 16px;
+  flex-wrap: wrap;
+}
+.file-stage small,
+.workspace-hint,
+.workspace .file-empty small {
+  color: var(--muted);
+}
+.workspace-hint {
+  margin: 0;
+  padding: 16px 18px 0;
+  font-size: 13px;
+}
+.workspace-row .file-entry {
+  min-width: 0;
+  flex: 1;
+}
+.workspace-row + .workspace-row {
+  border-top: 1px solid var(--line);
+}
+.workspace-row button {
+  flex: none;
+}
+.workspace input {
+  accent-color: var(--purple);
+}
+.workspace .file-empty {
+  text-align: center;
+  padding: 12px;
+}
+.workspace .file-empty svg {
+  color: var(--purple);
+}
+.workspace-download button {
+  width: 100%;
+}
+.file-pane.panel {
+  display: flex;
+  flex-direction: column;
+}
+.file-pane .file-list {
+  flex: 1 0 clamp(280px, 44vh, 540px);
+  min-height: 0;
+  max-height: clamp(280px, 44vh, 540px);
+}
+.file-pane.workspace .file-list {
+  flex: 1 1 0;
+  max-height: none;
+  min-height: 220px;
+}
+.file-transfer > div {
+  flex: 1;
+  min-width: 170px;
+}
+@media (max-width: 850px) {
+  .file-pane.panel .file-list {
+    flex: auto;
+    height: clamp(210px, 32dvh, 350px);
+  }
+  .file-transfer > div {
+    flex-basis: 100%;
+  }
+  .file-stage button {
+    flex: 1;
+  }
+}
