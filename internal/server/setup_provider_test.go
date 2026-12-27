@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"pilot/internal/catalog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 
@@ -27,8 +28,24 @@ func TestSetupNPM(t *testing.T) {
 	if err = Bootstrap(ctx, db, "test-password-setup"); err != nil {
 		t.Fatal(err)
 	}
+	var expired atomic.Bool
+	var renewals, logins atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/tokens" {
+			if r.Method == "GET" {
+				renewals.Add(1)
+				if expired.Load() {
+					w.WriteHeader(400)
+					return
+				}
+				if r.Header.Get("Authorization") != "Bearer test-npm-bearer" {
+					w.WriteHeader(500)
+					return
+				}
+				w.Write([]byte(`{"token":"test.eyJleHAiOjF9.sig","expires":"2099-01-01T00:00:00Z"}`))
+				return
+			}
+			logins.Add(1)
 			var in struct{ Identity, Secret string }
 			if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&in) != nil || in.Identity != "user@example.com" || in.Secret != "test-npm-password" {
 				w.WriteHeader(401)
@@ -37,7 +54,11 @@ func TestSetupNPM(t *testing.T) {
 			w.Write([]byte(`{"token":"test-npm-bearer"}`))
 			return
 		}
-		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer test-npm-bearer" {
+		if expired.Load() && r.Header.Get("Authorization") == "Bearer test.eyJleHAiOjF9.sig" {
+			w.WriteHeader(400)
+			return
+		}
+		if r.Method != "GET" || (r.Header.Get("Authorization") != "Bearer test-npm-bearer" && r.Header.Get("Authorization") != "Bearer test.eyJleHAiOjF9.sig") {
 			w.WriteHeader(403)
 			return
 		}
@@ -71,7 +92,7 @@ func TestSetupNPM(t *testing.T) {
 		}
 		stored, err := v.ProviderToken(ctx, id, "npm", in.URL, revision, nil)
 		if err != nil || string(stored) != "test-npm-bearer" {
-			t.Fatal("expected only bearer in vault", i, err)
+			t.Fatal("expected bearer in provider secret", i, err)
 		}
 		in.ProviderRevision = revision
 		in.Revision++
@@ -83,6 +104,32 @@ func TestSetupNPM(t *testing.T) {
 	if err = db.QueryRow("SELECT revision=$1 AND healthy FROM providers WHERE kind='npm'", in.ProviderRevision).Scan(&unchanged); err != nil || !unchanged {
 		t.Fatal("invalid credentials replaced provider")
 	}
+	var uid int64
+	var sealed []byte
+	if err = db.QueryRow("SELECT npm_login,(SELECT id FROM users WHERE username='admin') FROM providers WHERE kind='npm'").Scan(&sealed, &uid); err != nil || len(sealed) == 0 || strings.Contains(string(sealed), "test-npm-password") {
+		t.Fatal("unprotected login", err)
+	}
+	if _, err = v.OpenNPMLogin("https://other.invalid", sealed); err == nil {
+		t.Fatal("login reusable on another origin")
+	}
+	initial := logins.Load()
+	for i, want := range []string{"test.eyJleHAiOjF9.sig", "test-npm-bearer"} {
+		expired.Store(i == 1)
+		if i == 1 {
+			if state, e := readInventory(ctx, db, v, "npm", uid, false); e != nil || state.healthy {
+				t.Fatal("expected expired session", e)
+			}
+		} else if _, err = db.Exec("UPDATE providers SET npm_renew_at=NULL WHERE kind='npm'"); err != nil {
+			t.Fatal(err)
+		}
+		renewNPMSession(ctx, db, v)
+		renewNPMSession(ctx, db, v)
+		got, e := v.ProviderToken(ctx, uid, "npm", in.URL, in.ProviderRevision, nil)
+		if e != nil || string(got) != want || renewals.Load() != int32(i+1) || logins.Load() != initial+int32(i) {
+			t.Fatalf("renewal %d failed (%v), attempts %d logins %d", i, e, renewals.Load(), logins.Load())
+		}
+	}
+
 }
 
 func TestSetupCloudflareByName(t *testing.T) {

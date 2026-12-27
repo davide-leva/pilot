@@ -20,34 +20,40 @@ import (
 
 var ZoneID = regexp.MustCompile("^[a-fA-F0-9]{32}$")
 var ErrProvider = errors.New("inventario del provider non verificabile")
+var errProviderNotFound = fmt.Errorf("%w: risorsa assente", ErrProvider)
+var ErrProviderDenied = fmt.Errorf("%w: accesso negato", ErrProvider)
 
 type Resource struct {
-	Path     string `json:"path,omitempty"`
-	Custom   bool   `json:"custom,omitempty"`
-	Code     int    `json:"code,omitempty"`
-	Preserve bool   `json:"preserve,omitempty"`
-	Protocol string `json:"protocol,omitempty"`
-	Listen   string `json:"listen,omitempty"`
+	superseded bool
+	Path       string `json:"path,omitempty"`
+	Custom     bool   `json:"custom,omitempty"`
+	Code       int    `json:"code,omitempty"`
+	Preserve   bool   `json:"preserve,omitempty"`
+	Protocol   string `json:"protocol,omitempty"`
+	Listen     string `json:"listen,omitempty"`
 
-	Key        string `json:"key"`
-	Name       string `json:"name,omitempty"`
-	Domain     string `json:"domain,omitempty"`
-	RecordType string `json:"record_type,omitempty"`
-	Value      string `json:"value,omitempty"`
-	TTL        int    `json:"ttl,omitempty"`
-	Proxied    bool   `json:"proxied,omitempty"`
-	Upstream   string `json:"upstream,omitempty"`
-	Enabled    *bool  `json:"enabled,omitempty"`
-	TLS        bool   `json:"tls"`
-	Websocket  bool   `json:"websocket"`
-	Expires    string `json:"expires_at,omitempty"`
+	Key           string `json:"key"`
+	Name          string `json:"name,omitempty"`
+	Domain        string `json:"domain,omitempty"`
+	RecordType    string `json:"record_type,omitempty"`
+	Value         string `json:"value,omitempty"`
+	TTL           int    `json:"ttl,omitempty"`
+	Proxied       bool   `json:"proxied,omitempty"`
+	Upstream      string `json:"upstream,omitempty"`
+	Enabled       *bool  `json:"enabled,omitempty"`
+	TLS           bool   `json:"tls"`
+	Websocket     bool   `json:"websocket"`
+	Expires       string `json:"expires_at,omitempty"`
+	CertificateID int    `json:"certificate_id,omitempty"`
+	CreatedOn     string `json:"created_on,omitempty"`
 }
 type Snapshot map[string][]Resource
 
 type Adapter struct {
-	Endpoint string
-	Token    string
-	Client   *http.Client
+	Replacements map[string]Replacement
+	Endpoint     string
+	Token        string
+	Client       *http.Client
 }
 
 func (a Adapter) get(ctx context.Context, path string, out any) error {
@@ -83,6 +89,12 @@ func (a Adapter) request(ctx context.Context, method, path string, payload any, 
 	if method == "DELETE" && res.StatusCode == 204 {
 		return nil
 	}
+	if res.StatusCode == http.StatusNotFound {
+		return errProviderNotFound
+	}
+	if res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusUnauthorized {
+		return ErrProviderDenied
+	}
 	if res.StatusCode != 200 && !(method == "POST" && res.StatusCode == 201) {
 		return ErrProvider
 	}
@@ -92,6 +104,18 @@ func (a Adapter) request(ctx context.Context, method, path string, payload any, 
 	}
 	return nil
 }
+
+type dnsRecord struct {
+	ID, Type, Name, Content string
+	TTL                     int
+	Proxied                 *bool
+	CreatedOn               string `json:"created_on"`
+}
+
+func (d dnsRecord) resource() Resource {
+	return Resource{Key: d.ID, Name: strings.ToLower(d.Name), RecordType: d.Type, Value: d.Content, TTL: d.TTL, Proxied: d.Proxied != nil && *d.Proxied, CreatedOn: d.CreatedOn}
+}
+
 func (a Adapter) Cloudflare(ctx context.Context, zone string) (Snapshot, error) {
 	if !ZoneID.MatchString(zone) {
 		return nil, ErrProvider
@@ -101,12 +125,8 @@ func (a Adapter) Cloudflare(ctx context.Context, zone string) (Snapshot, error) 
 	for page := 1; page <= 100; page++ {
 		var response struct {
 			Success bool
-			Result  []struct {
-				ID, Type, Name, Content string
-				TTL                     int
-				Proxied                 bool
-			}
-			Info struct {
+			Result  []dnsRecord
+			Info    struct {
 				Page       int
 				TotalPages int `json:"total_pages"`
 				Total      int `json:"total_count"`
@@ -121,7 +141,7 @@ func (a Adapter) Cloudflare(ctx context.Context, zone string) (Snapshot, error) 
 				return nil, ErrProvider
 			}
 			seen[item.ID] = true
-			rows = append(rows, Resource{Key: item.ID, Name: strings.ToLower(item.Name), RecordType: item.Type, Value: item.Content, TTL: item.TTL, Proxied: item.Proxied})
+			rows = append(rows, item.resource())
 		}
 		if page >= response.Info.TotalPages {
 			if len(rows) != response.Info.Total {
@@ -134,14 +154,7 @@ func (a Adapter) Cloudflare(ctx context.Context, zone string) (Snapshot, error) 
 }
 func (a Adapter) NPM(ctx context.Context) (Snapshot, error) {
 	var hosts []struct {
-		Locations []struct {
-			Path        string
-			Scheme      string `json:"forward_scheme"`
-			Host        string `json:"forward_host"`
-			Port        int    `json:"forward_port"`
-			Advanced    string `json:"advanced_config"`
-			ForwardPath string `json:"forward_path"`
-		}
+		Locations   []npmLocation
 		Advanced    string `json:"advanced_config"`
 		ID          int
 		Domains     []string `json:"domain_names"`
@@ -174,10 +187,10 @@ func (a Adapter) NPM(ctx context.Context) (Snapshot, error) {
 				if l.Path == "" || l.Port < 1 || l.Port > 65535 || l.Host == "" {
 					return nil, ErrProvider
 				}
-				s["locations"] = append(s["locations"], Resource{Key: strconv.Itoa(h.ID) + "/" + domain + l.Path, Domain: domain, Path: l.Path, Upstream: fmt.Sprintf("%s://%s:%d", l.Scheme, l.Host, l.Port), TLS: h.Certificate > 0, Websocket: h.Websocket, Enabled: h.Enabled, Custom: l.Advanced != "" || h.Advanced != "" || l.ForwardPath != ""})
+				s["locations"] = append(s["locations"], Resource{Key: strconv.Itoa(h.ID) + "/" + domain + l.Path, Domain: domain, Path: l.Path, Upstream: fmt.Sprintf("%s://%s:%d", l.Scheme, l.Host, l.Port), TLS: h.Certificate > 0, Websocket: h.Websocket, Enabled: h.Enabled, Custom: l.Advanced != "" || (h.Advanced != "" && h.Advanced != onlineConfig) || l.ForwardPath != ""})
 			}
 			addr := net.JoinHostPort(strings.Trim(h.Host, "[]"), strconv.Itoa(h.Port))
-			s["routes"] = append(s["routes"], Resource{Custom: h.Advanced != "", Key: strconv.Itoa(h.ID) + "/" + domain, Domain: domain, Upstream: h.Scheme + "://" + addr, TLS: h.Certificate > 0, Websocket: h.Websocket, Enabled: h.Enabled})
+			s["routes"] = append(s["routes"], Resource{CertificateID: h.Certificate, Custom: h.Advanced != "" && h.Advanced != onlineConfig, Key: strconv.Itoa(h.ID) + "/" + domain, Domain: domain, Upstream: h.Scheme + "://" + addr, TLS: h.Certificate > 0, Websocket: h.Websocket, Enabled: h.Enabled})
 		}
 	}
 	for _, c := range certs {
@@ -189,13 +202,10 @@ func (a Adapter) NPM(ctx context.Context) (Snapshot, error) {
 			if domain == "" {
 				return nil, ErrProvider
 			}
-			expires := c.Expires
-			if ts, err := time.Parse("2006-01-02 15:04:05", expires); err == nil {
-				expires = ts.Format(time.RFC3339)
-			}
-			s["certs"] = append(s["certs"], Resource{Key: strconv.Itoa(c.ID) + "/" + domain, Domain: domain, Expires: expires})
+			s["certs"] = append(s["certs"], certificateResource(c.ID, domain, c.Expires))
 		}
 	}
+	a.markReplacements(ctx, s)
 	return s, a.ingress(ctx, s)
 }
 
@@ -243,7 +253,7 @@ func (a Adapter) ZoneName(ctx context.Context, id string) string {
 }
 
 // NPMLogin exchanges the password for a bearer token without forwarding
-// credentials across redirects. Only the returned token enters the vault.
+// credentials across redirects.
 func NPMLogin(ctx context.Context, client *http.Client, endpoint, email, password string) (string, error) {
 	body, _ := json.Marshal(map[string]string{"identity": email, "secret": password})
 	req, err := http.NewRequestWithContext(ctx, "POST", endpoint+"/api/tokens", bytes.NewReader(body))
@@ -263,4 +273,26 @@ func NPMLogin(ctx context.Context, client *http.Client, endpoint, email, passwor
 		return "", errors.New("Accesso a Nginx Proxy Manager non riuscito. Controlla URL, email e password.")
 	}
 	return reply.Token, nil
+}
+
+func certificateResource(id int, name, expires string) Resource {
+	domain := strings.ToLower(name)
+	if ts, err := time.Parse("2006-01-02 15:04:05", expires); err == nil {
+		expires = ts.Format(time.RFC3339)
+	}
+	return Resource{Key: strconv.Itoa(id) + "/" + domain, Domain: domain, Expires: expires}
+}
+
+func (a Adapter) RenewNPM(ctx context.Context) (string, time.Time, error) {
+	var reply struct {
+		Token   string
+		Expires time.Time
+	}
+	if err := a.get(ctx, "/api/tokens", &reply); err != nil {
+		return "", time.Time{}, err
+	}
+	if reply.Token == "" || !reply.Expires.After(time.Now()) {
+		return "", time.Time{}, ErrProvider
+	}
+	return reply.Token, reply.Expires, nil
 }

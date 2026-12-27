@@ -14,8 +14,8 @@ import (
 )
 
 type providerInput struct {
-	Kind, URL, Email, Password, Token, Zone, ProviderRevision string
-	Revision                                                  int64
+	Kind, URL, Email, Password, Token, Zone, ProviderRevision, ProxyIP string
+	Revision                                                           int64
 }
 
 // Verify before committing. A failed login, an ambiguous zone or an incomplete
@@ -55,6 +55,13 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 				snapshot, err = adapter.Cloudflare(ctx, zoneID)
 			}
 		case "npm":
+			if in.ProxyIP != "" {
+				in.ProxyIP, err = catalog.ProxyIP(in.ProxyIP)
+				if err != nil {
+					fail(w, 400, err.Error())
+					return
+				}
+			}
 			adapter.Endpoint = strings.TrimRight(strings.TrimSpace(in.URL), "/")
 			if !catalog.ValidEndpoint(adapter.Endpoint) {
 				fail(w, 400, "Inserisci l’URL HTTP o HTTPS del pannello Nginx Proxy Manager, senza /api.")
@@ -117,6 +124,9 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 		}
 		if in.Kind == "npm" {
 			values["PILOT_NPM_URL"] = adapter.Endpoint
+			if in.ProxyIP != "" {
+				values["PILOT_PROXY_IP"] = in.ProxyIP
+			}
 		}
 		ref := "secret://pilot/" + in.Kind
 		user := ctx.Value(userKey{}).(int64)
@@ -134,15 +144,24 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 			return
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
-			fail(w, 409, "Provider cambiato. Per sostituire zona o indirizzo scollegalo prima da Risorse → Provider.")
+			fail(w, 409, "Provider cambiato. Per sostituire zona o indirizzo scollegalo prima da Impostazioni → Provider.")
 			return
+		}
+		if in.Kind == "npm" {
+			login, _ := json.Marshal(npmLogin{strings.TrimSpace(in.Email), in.Password})
+			sealed := v.SealNPMLogin(adapter.Endpoint, login)
+			clear(login)
+			if _, err = tx.ExecContext(ctx, "UPDATE providers SET npm_login=$1,npm_renew_at=now()+interval '6 hours' WHERE kind='npm'", sealed); err != nil {
+				unavailable(w)
+				return
+			}
 		}
 		raw, _ = json.Marshal(values)
 		if _, err = tx.ExecContext(ctx, "UPDATE pilot_setup SET revision=revision+1,settings=$1", raw); err != nil {
 			unavailable(w)
 			return
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, "Provider verificato · "+in.Kind); err != nil || tx.Commit() != nil {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, "Provider verified · "+in.Kind); err != nil || tx.Commit() != nil {
 			unavailable(w)
 			return
 		}
