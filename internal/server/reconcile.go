@@ -147,5 +147,5 @@ func (a api) editStatic(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	finishCatalog(w, r, tx, "Configurazione statica aggiornata · "+in.Kind, in.Key)
+	finishCatalog(w, r, tx, "Static configuration updated · "+in.Kind, in.Key)
 }
