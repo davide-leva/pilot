@@ -2,6 +2,7 @@
   box-sizing: border-box;
 }
 :root {
+  --pilot-page-width: min(2240px, 90%);
   --line: var(--avel-border);
   --muted: var(--avel-foreground-muted);
   --blue: var(--avel-primary);
@@ -11,8 +12,12 @@
   --green: #108364;
 }
 :root[data-theme='dark'] {
+  --blue: var(--avel-focus);
   --purple: #bba0fc;
   --green: #5ad5b2;
+}
+#root > .avel-theme {
+  background: transparent;
 }
 body {
   background: var(--avel-surface-subtle);
@@ -35,7 +40,8 @@ select {
   flex: none;
 }
 .wrap {
-  width: min(1216px, 90%);
+  --heading-gap: 24px;
+  width: var(--pilot-page-width);
   margin: auto;
 }
 .actions,
@@ -68,6 +74,45 @@ main {
 footer {
   justify-content: space-between;
 }
+/* One gap after the whole heading, including wrapped actions and status. */
+.wrap .heading + * {
+  margin-block-start: var(--heading-gap);
+}
+.wrap .heading + div > .cards:first-child {
+  margin-block-start: 0;
+}
+.wrap:not(.plans) .heading ~ .avel-alert + * {
+  margin-block-start: 16px;
+}
+.heading {
+  gap: 16px 24px;
+}
+.heading > :first-child,
+.container-title > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.heading .line:not(.container-title),
+.heading > .actions,
+.service-intro > .actions,
+.toolbar > .line {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.heading .avel-badge,
+.heading > .avel-button,
+.heading > .actions > * {
+  flex-shrink: 0;
+}
+.heading > .actions,
+.service-intro > .actions {
+  justify-content: flex-end;
+}
+.heading > div > .host-link,
+.container-title > div > .host-link {
+  margin-top: 6px;
+  margin-right: 12px;
+}
 h1,
 h2,
 p {
@@ -89,8 +134,8 @@ p {
 .panel {
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 13px;
-  box-shadow: 0 2px 4px #17233004;
+  border-radius: var(--avel-radius-lg);
+  box-shadow: var(--avel-shadow-sm);
   overflow: hidden;
 }
 .cards {
@@ -352,8 +397,8 @@ footer {
   }
 }
 @media (max-width: 950px) {
-  .wrap {
-    width: 94%;
+  :root {
+    --pilot-page-width: 94%;
   }
   .cards button {
     padding: 18px 14px;
@@ -371,6 +416,19 @@ footer {
   }
 }
 @media (max-width: 760px) {
+  .wrap {
+    --heading-gap: 18px;
+  }
+  .heading > .actions,
+  .service-intro > .actions {
+    justify-content: flex-start;
+  }
+  .heading > .actions > .avel-button,
+  .service-intro > .actions > .avel-button {
+    flex: 1 0 auto;
+    max-width: 100%;
+    white-space: normal;
+  }
   main {
     padding-top: 24px;
   }
@@ -440,6 +498,12 @@ footer {
   }
   h2 {
     font-size: 16px;
+  }
+}
+@media (min-width: 1360px) {
+  .cards.hosts {
+    /* Keep the artwork beside the metrics even with a single environment. */
+    grid-template-columns: repeat(auto-fill, 396px);
   }
 }
 .hosts button {
@@ -583,13 +647,4 @@ footer {
   background: var(--avel-surface-subtle);
   border-radius: 10px;
   overflow-wrap: anywhere;
-}
-.agent-invite input {
-  width: 100%;
-  min-width: 0;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--ink);
-  background: var(--paper);
 }

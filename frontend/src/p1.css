@@ -94,7 +94,7 @@
 }
 .service-sample {
   display: grid;
-  grid-template-columns: 170px 1fr 85px 114px;
+  grid-template-columns: 170px 1fr 85px minmax(130px, 22%);
   gap: 20px;
 }
 .service-sample .host-link {
@@ -109,10 +109,12 @@
 }
 .service-sample > :last-child {
   justify-self: end;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 960px) {
   .service-sample {
-    grid-template-columns: 120px 1fr 70px 95px;
+    grid-template-columns: 120px 1fr 70px 130px;
     gap: 8px;
   }
 }
@@ -130,7 +132,7 @@
 }
 @media (max-width: 620px) {
   .service-sample {
-    grid-template-columns: 1fr auto auto;
+    grid-template-columns: 1fr auto minmax(90px, 36%);
   }
   .service-sample .p-bars {
     grid-column: 1/-1;

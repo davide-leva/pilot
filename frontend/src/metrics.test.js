@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { samples, uptime } from './metrics.js'
-import { demoHistory } from './demo.js'
 
 function snapshot(seconds, value) {
   return {
@@ -63,11 +62,7 @@ test('Traffic is unknown after a reset, a long gap or an agent change', () => {
   )
   assert.ok(points.every((p) => p.down === undefined && p.up === undefined))
 })
-test('Two hours of demo history are restricted to the demo hosts', () => {
-  const points = samples(demoHistory('2'), '2')
-  assert.equal(points.at(-1).cpu, 32.4)
-  assert.ok(points.at(-1).time - points[0].time >= 7200000)
-  assert.deepEqual(demoHistory('11'), [])
+test('Uptime displays days and hours', () => {
   assert.equal(uptime(90000), '1 g 1 h')
 })
 

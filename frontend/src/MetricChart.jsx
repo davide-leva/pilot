@@ -1,11 +1,12 @@
+import { tr, locale } from './i18n.js'
 import React, { useId } from 'react'
 import { percent } from './dockerData'
 
 const time = (t) =>
-  new Date(t).toLocaleTimeString('it', { hour: '2-digit', minute: '2-digit' })
+  new Date(t).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 const rate = (n) =>
   Number.isFinite(n)
-    ? n.toLocaleString('it', { maximumFractionDigits: 2 }) + ' Mb/s'
+    ? n.toLocaleString(locale, { maximumFractionDigits: 2 }) + ' Mb/s'
     : '—'
 export function MetricChart({
   title,
@@ -17,6 +18,7 @@ export function MetricChart({
   hover,
   setHover,
   caption,
+  controls,
   compact = false,
 }) {
   const id = useId()
@@ -98,6 +100,7 @@ export function MetricChart({
               {hover != null && selected ? time(selected.time) : caption}
             </span>
           </div>
+          {controls}
           <div className="reading">
             {network ? (
               <>
@@ -150,7 +153,7 @@ export function MetricChart({
           <div className="ticks">
             {[max, max / 2, 0].map((v) => (
               <span key={v}>
-                {v.toLocaleString('it')}
+                {v.toLocaleString(locale)}
                 {network ? '' : '%'}
               </span>
             ))}
@@ -204,7 +207,7 @@ export function MetricChart({
           </div>
         </div>
       ) : (
-        <div className="no-samples">Nessun campione nell’intervallo</div>
+        <div className="no-samples">{tr('No sample in the range')}</div>
       )}
     </section>
   )

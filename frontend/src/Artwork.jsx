@@ -14,11 +14,16 @@ function DockerArtwork({ count }) {
         {Array.from({ length: total }, (_, index) => {
           const row = Math.floor(index / columns)
           const width = Math.min(columns, total - row * columns)
-          const x = (index % columns - (width - 1) / 2) * 16 - 7
+          const x = ((index % columns) - (width - 1) / 2) * 16 - 7
           const y = -12 - row * 14
           return (
             <g key={index} transform={`translate(${x} ${y})`}>
-              <rect width="14" height="12" rx="1.5" fill="var(--avel-surface)" />
+              <rect
+                width="14"
+                height="12"
+                rx="1.5"
+                fill="var(--avel-surface)"
+              />
               <rect width="14" height="12" rx="1.5" />
               <path d="M4 3v6m3-6v6m3-6v6" strokeWidth="1.1" />
             </g>
@@ -88,6 +93,57 @@ export function Artwork({ kind, id = kind, containerCount }) {
         <g fill={'url(#' + id + ')'}>
           {kind === 'docker' ? (
             <DockerArtwork count={containerCount} />
+          ) : kind === 'pve-vm' ? (
+            <g>
+              <path d="M-19 31 0 21 19 31 0 41Z" />
+              <path d="M-5 15V29L1 32 6 29V15Z" />
+              {[-10, 0, 10].map((x, i) => (
+                <g key={x} transform={'translate(' + x + ' ' + x * 0.52 + ')'}>
+                  <path
+                    d="M-28-9 22-35 28-32V6L-22 32-28 29Z"
+                    fill="var(--avel-surface)"
+                  />
+                  <path d="M-28-9 22-35 28-32V6L-22 32-28 29Z M-28-9 -22-6 28-32M-22-6V32" />
+                  {i === 2 && (
+                    <path
+                      d="M-17-2 23-23V2L-17 23ZM-5 3 0 5-5 12M4 8l7-4"
+                      fill="none"
+                    />
+                  )}
+                </g>
+              ))}
+            </g>
+          ) : kind === 'pve-lxc' ? (
+            [
+              [-18, 8],
+              [18, 8],
+              [0, -19],
+            ].map(([x, y]) => (
+              <g key={x} transform={'translate(' + x + ' ' + y + ')'}>
+                <path
+                  d="M0-17 16-8V10L0 19-16 10V-8Z"
+                  fill="var(--avel-surface)"
+                />
+                <path d="M0-17 16-8V10L0 19-16 10V-8Z" />
+                <path
+                  d="M-16-8 0 1 16-8M0 1V19M-12 0l8 4m-8 1 8 4"
+                  fill="none"
+                />
+              </g>
+            ))
+          ) : kind === 'pve-storage' ? (
+            [16, 0, -16].map((y) => (
+              <g key={y} transform={'translate(0 ' + y + ')'}>
+                <path
+                  d="M-30-8V8a30 13 0 0 0 60 0V-8Z"
+                  fill="var(--avel-surface)"
+                />
+                <path d="M-30-8V8a30 13 0 0 0 60 0V-8Z" />
+                <ellipse cy="-8" rx="30" ry="13" fill="var(--avel-surface)" />
+                <ellipse cy="-8" rx="30" ry="13" />
+                <path d="M-19 9l2 1m5 1 2 .5" strokeWidth="2.5" />
+              </g>
+            ))
           ) : kind === 'records' ? (
             <g transform="rotate(-16)">
               <circle r="33" fill="var(--avel-surface)" />
