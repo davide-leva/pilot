@@ -2,15 +2,494 @@ openapi: 3.0.3
 info:
   title: Pilot
   version: 0.11.0
-  description: Pilot v2. Inventario, operazioni, secret, log, riconciliazione e monitoraggio. Le scritture sui provider e gli endpoint /lab sono disponibili solo in pilotlab.
+  description: Pilot v2. Inventario, operazioni, secret, log, riconciliazione e monitoraggio. Gli endpoint /lab sono disponibili solo in pilotlab.
 servers:
 - url: /api
 security:
 - session: []
 paths:
+  /pve:
+    get:
+      summary: Inventari Proxmox VE riservati all’amministratore
+      responses:
+        '200':
+          description: Ultima lettura riuscita di ciascuna origine, anche se obsoleta
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: string}
+                    revision: {type: string}
+                    name: {type: string}
+                    endpoint: {type: string, format: uri}
+                    token_id: {type: string}
+                    power_enabled: {type: boolean, description: Gestione VM e LXC con il token dell’origine}
+                    secret_id: {type: string, description: ID del secret associato a PVE}
+                    ca_pem: {type: string}
+                    checked_at: {type: string, format: date-time}
+                    attempted_at: {type: string, format: date-time}
+                    failure: {type: string}
+                    stale: {type: boolean}
+                    resources:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          id: {type: string}
+                          type: {type: string, enum: [node, qemu, lxc, storage]}
+                          node: {type: string}
+                          name: {type: string}
+                          vmid: {type: integer, description: Unico per origine}
+                          status: {type: string}
+                          storage: {type: string}
+                          template: {type: integer}
+                          network_partial: {type: boolean}
+                          interfaces:
+                            type: array
+                            items: &pveInterface
+                              type: object
+                              properties:
+                                name: {type: string}
+                                kind: {type: string}
+                                ports: {type: array, items: {type: string}}
+                                bridge: {type: string}
+                                vlan: {type: string}
+                                trunks: {type: string}
+                                address: {type: string}
+                                mac: {type: string}
+                                zone: {type: string}
+                                down: {type: boolean}
+                          cpu: {type: number, description: Frazione di CPU utilizzata}
+                          maxcpu: {type: number, description: CPU logiche o vCPU assegnate}
+                          mem: {type: number, description: RAM in uso in byte}
+                          maxmem: {type: number, description: RAM totale o assegnata in byte}
+                          disk: {type: number, description: Spazio utilizzato in byte}
+                          maxdisk: {type: number, description: Capacità o disco assegnato in byte}
+        '403': {description: Richiesto amministratore}
+    post:
+      summary: Verifica e collega una nuova origine PVE
+      requestBody: &pveConfig
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, endpoint, token_id, token]
+              properties:
+                name: {type: string}
+                endpoint: {type: string, format: uri}
+                token_id: {type: string}
+                token: {type: string, writeOnly: true}
+                ca_pem: {type: string}
+      responses: &pveSaved
+        '200':
+          description: Inventario salvato
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+        '400': {description: Configurazione non valida}
+        '403': {description: Richiesto amministratore}
+        '409': {description: Origine duplicata o modificata}
+        '422': {description: Verifica dell’inventario non riuscita}
+  /pve/{id}:
+    parameters:
+      - &pveId {in: path, name: id, required: true, schema: {type: string}}
+      - {in: header, name: If-Match, required: true, schema: {type: string}}
+    put:
+      summary: Aggiorna credenziali e nome mantenendo lo stesso endpoint PVE
+      requestBody: *pveConfig
+      responses: *pveSaved
+    delete:
+      summary: Elimina solo la configurazione e la copia locale dell’inventario PVE
+      responses:
+        '204': {description: Origine scollegata}
+        '403': {description: Richiesto amministratore}
+        '409': {description: Origine modificata}
+  /pve/{id}/guests/{vmid}:
+    get:
+      summary: Dettaglio VM o LXC riservato all’amministratore
+      parameters:
+        - *pveId
+        - {in: path, name: vmid, required: true, schema: {type: integer, minimum: 1}}
+        - {in: header, name: If-Match, required: true, schema: {type: string}}
+        - {in: query, name: window, schema: {type: string, enum: [hour, day, week, month], default: day}}
+      responses:
+        '200':
+          description: Configurazione e dati visibili al token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings: &pveSettings
+                    type: object
+                    nullable: true
+                    properties:
+                      cores: {type: integer}
+                      sockets: {type: integer}
+                      memory: {type: integer, description: RAM in MiB}
+                      onboot: {type: boolean}
+                      order: {type: string}
+                      digest: {type: string}
+                  snapshots: {type: array, nullable: true, items: {type: object, properties: {name: {type: string}, snaptime: {type: integer}, parent: {type: string}}}}
+                  stores: {type: array, nullable: true, items: {type: string}}
+                  backups: {type: array, nullable: true, items: {type: object, properties: {storage: {type: string}, ctime: {type: integer}, size: {type: integer}}}}
+                  samples: {type: array, nullable: true, items: {type: object, properties: {time: {type: integer}, cpu: {type: number, nullable: true}, mem: {type: number, nullable: true}, maxmem: {type: number, nullable: true}}}}
+                  partial: {type: boolean}
+                  privileges: {type: object, additionalProperties: {type: boolean}}
+                  impact:
+                    type: object
+                    properties:
+                      id: {type: integer}
+                      host: {type: string}
+                      confirmed: {type: boolean}
+                      online: {type: boolean}
+                      containers: {type: array, nullable: true, items: {type: string}}
+                      stacks: {type: array, nullable: true, items: {type: string}}
+                      services: {type: array, nullable: true, items: {type: object, properties: {id: {type: integer}, name: {type: string}, domain: {type: string}, managed: {type: boolean}}}}
+        '403': {description: Richiesto amministratore}
+        '404': {description: Ospite non disponibile}
+        '409': {description: Origine modificata}
+        '503': {description: Servizio non disponibile}
+  /pve/{id}/power:
+    parameters:
+      - *pveId
+      - {in: header, name: If-Match, required: true, schema: {type: string}}
+    put:
+      summary: Verifica il token già collegato e abilita la gestione VM e LXC
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: {type: boolean, enum: [true]}
+      responses:
+        '204': {description: Gestione abilitata}
+        '400': {description: Conferma non valida}
+        '403': {description: Richiesto amministratore}
+        '409': {description: Origine modificata}
+        '422': {description: Verifica permessi non riuscita}
+    delete:
+      summary: Disabilita i comandi VM e LXC mantenendo il token dell’origine
+      responses:
+        '204': {description: Gestione disabilitata}
+        '403': {description: Richiesto amministratore}
+        '409': {description: Origine modificata}
+    post:
+      summary: Esegue un comando confermato su una VM QEMU o un LXC e ne verifica l’esito
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, vmid, name, node, checked_at, confirm]
+              properties:
+                action: {type: string, enum: [start, shutdown, reboot, snapshot, delete-snapshot, rollback, backup, configure, maintenance]}
+                type: {type: string, enum: [qemu, lxc], default: qemu}
+                snapshot_name: {type: string}
+                snapshot_time: {type: integer, description: Timestamp originale per ripristino o rimozione}
+                storage: {type: string}
+                config: *pveSettings
+                host_id: {type: integer}
+                service_ids: {type: array, items: {type: integer}}
+                vmid: {type: integer, minimum: 1}
+                name: {type: string}
+                node: {type: string}
+                checked_at: {type: string, format: date-time, description: Timestamp originale della lettura confermata}
+                confirm: {type: boolean, enum: [true]}
+      responses:
+        '204': {description: Task completato da PVE}
+        '400': {description: Comando o conferma non validi}
+        '403': {description: Richiesto amministratore}
+        '409': {description: Stato o inventario cambiato oppure richiesta duplicata}
+        '422': {description: Operazione bloccata o non riuscita o esito incerto. Verificare Attività prima di riprovare.}
+        '503': {description: Servizio non disponibile. Controllare il task su Proxmox.}
+  /pve/{id}/sync:
+    post:
+      summary: Richiede una nuova lettura dell’inventario PVE
+      parameters:
+        - *pveId
+      responses:
+        '204': {description: Tentativo completato. Consultare stale e failure in GET /pve per l’esito.}
+        '403': {description: Richiesto amministratore}
+        '409': {description: Origine modificata}
+  /dashboard/cards:
+    get:
+      summary: Legge le card della Panoramica dell’utente corrente
+      responses:
+        '200':
+          description: Card in ordine di visualizzazione. La lista vuota indica la vista predefinita.
+          content:
+            application/json:
+              schema: &dashboardCards
+                type: array
+                uniqueItems: true
+                items:
+                  type: string
+                  oneOf:
+                    - pattern: '^separator-(metrics|panels)-[1-9][0-9]*$'
+                      description: Separatore orizzontale a tutta larghezza nella sezione indicata.
+                    - enum: [services, hosts, dns, certs, containers, proxy, cpu, memory, disk, offline, maintenance, providers, activity, catalog, agents, hostStatus, resources, issues, maintenanceList, router, uptime, healthSummary, latency, https, expiry, hostReachability, distribution, freeDisk, inventory, cpuHistory, ramHistory, diskHistory, downHistory, pveNodes, pveGuests, pveStorage]
+        '401': {description: Accesso richiesto}
+    put:
+      summary: Salva la Panoramica dell’utente corrente o la ripristina con una lista vuota
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *dashboardCards
+      responses:
+        '200':
+          description: Preferenze salvate
+          content:
+            application/json:
+              schema: *dashboardCards
+        '400': {description: Elenco non valido}
+        '401': {description: Accesso richiesto}
+  /dashboard/layout:
+    get:
+      summary: Legge disposizione e filtri personali della Panoramica
+      responses:
+        '200':
+          description: Preferenze correnti
+          content:
+            application/json:
+              schema: &dashboardLayout
+                type: object
+                required: [cards, settings]
+                additionalProperties: false
+                properties:
+                  cards: *dashboardCards
+                  columns:
+                    type: object
+                    description: Colonna assegnata a ciascun pannello singolo. Se assente, la posizione è automatica.
+                    additionalProperties: {type: integer, minimum: 1, maximum: 4}
+                  widths:
+                    type: object
+                    description: Larghezza in colonne. Stato degli host e Monitoraggio occupano da due a quattro colonne, le altre card da una a quattro.
+                    additionalProperties: {type: integer, minimum: 1, maximum: 4}
+                    properties:
+                      hostStatus: {type: integer, enum: [2, 3, 4]}
+                      uptime: {type: integer, enum: [2, 3, 4]}
+                  settings:
+                    type: object
+                    description: Selezione per card. Una chiave assente include anche le risorse future.
+                    additionalProperties: false
+                    properties:
+                      pveNodes: &pveNodeIds
+                        type: array
+                        uniqueItems: true
+                        items: {type: string, description: "ID origine e nome nodo separati da due punti"}
+                      pveGuests: *pveNodeIds
+                      pveStorage: *pveNodeIds
+                      uptime: &serviceIds
+                        type: array
+                        uniqueItems: true
+                        items: {type: integer, format: int64, minimum: 1}
+                      catalog: *serviceIds
+                      issues: *serviceIds
+                      maintenanceList: *serviceIds
+                      healthSummary: *serviceIds
+                      latency: *serviceIds
+                      https: *serviceIds
+        '401': {description: Accesso richiesto}
+    put:
+      summary: Salva insieme disposizione e filtri personali
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *dashboardLayout
+      responses:
+        '200':
+          description: Preferenze salvate
+          content:
+            application/json:
+              schema: *dashboardLayout
+        '400': {description: Preferenze non valide}
+        '401': {description: Accesso richiesto}
+  /schemas/pilot.json:
+    get:
+      summary: Schema JSON per pilot.yml e VS Code
+      security: []
+      responses:
+        '200':
+          description: JSON Schema draft 7
+          content:
+            application/schema+json:
+              schema: {type: object}
+  /repositories/inspect:
+    post:
+      summary: Elenca i rami o verifica gli ambienti sul ramo scelto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repo_id]
+              properties:
+                repo_id: {type: integer, format: int64}
+                branch: {type: string}
+      responses:
+        '200': {description: Rami oppure ambienti validi e SHA del commit}
+        '422': {description: Nessun ambiente valido}
+  /projects/{project}:
+    delete:
+      summary: Scollega il repository ed elimina il progetto importato da Pilot
+      description: Riservato agli amministratori. Mantiene repository, secret e stack distribuiti. Verifica warning per l’esito della rimozione del webhook.
+      parameters:
+        - {in: path, name: project, required: true, schema: {type: string}}
+        - {in: header, name: If-Match, required: true, description: Scope del progetto restituito dall’elenco repository, schema: {type: string}}
+      responses:
+        '200': {description: Progetto eliminato}
+        '409': {description: Progetto cambiato o deploy in corso}
+  /projects/{project}/webhook:
+    post:
+      summary: Registra o aggiorna il webhook con il token del provider e l’URL pubblico di Pilot
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Verifica registered e issue per conoscere l’esito su Gitea
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: {type: string}
+                  registered: {type: boolean}
+                  local: {type: boolean}
+                  received_at: {type: string, format: date-time}
+                  issue: {type: string}
+  /projects/{project}/check-build:
+    post:
+      summary: Verifica la release del commit corrente su Gitea senza avviare deploy
+      parameters:
+        - name: project
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Stato dei job e risultato della verifica della release se presente}
+        '422': {description: Repository, configurazione o credenziali non disponibili}
+  /projects:
+    post:
+      summary: Importa o aggiorna una destinazione dal commit verificato
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [repo_id, branch, environment, sha]
+              properties:
+                repo_id: {type: integer, format: int64}
+                branch: {type: string}
+                environment: {type: string}
+                sha: {type: string, pattern: '^[a-f0-9]{40}$'}
+      responses:
+        '200': {description: Progetto importato con deploy disabilitato ed esito del webhook nel campo webhook}
+        '409': {description: Ramo cambiato o conflitto di destinazione}
+        '422': {description: Ambiente non valido}
+  /services:
+    post:
+      summary: Crea un servizio e pubblica il proxy NPM e il record DNS Cloudflare
+      description: Con TLS, Pilot riutilizza un certificato valido oppure lo emette con DNS-01 tramite Cloudflare e lo installa su NPM. Usa l’IP del proxy configurato in Impostazioni. Controllare published e publication_error per distinguere una pubblicazione completa da un salvataggio parziale. Le istanze senza provider né IP consentono ancora importazioni nel solo catalogo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, domain, upstream]
+              properties:
+                name: {type: string}
+                domain: {type: string}
+                upstream: {type: string, format: uri}
+                tls: {type: boolean}
+                websocket: {type: boolean}
+                health_config: {$ref: '#/components/schemas/HealthConfig'}
+                docker_env_id: {type: integer, format: int64}
+                docker_container_id: {type: string}
+      responses:
+        '200':
+          description: Servizio salvato ed esito della pubblicazione
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: integer, format: int64}
+                  published: {type: boolean}
+                  publication_error: {type: string}
+                  preview: {type: object}
+        '400': {description: Dati del servizio non validi}
+        '409': {description: Configurazione incompleta o conflitto con le risorse esistenti}
+  /services/{id}:
+    delete:
+      summary: Rimuove il servizio e le risorse create per la sua pubblicazione
+      description: Pilot verifica prima entrambi i provider. Rimuove solo il record DNS e il proxy NPM di proprietà del servizio. In caso di esito parziale mantiene il servizio e permette di riprendere la rimozione.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer, format: int64}}
+      responses:
+        '200': {description: Rimozione completata}
+        '404': {description: Servizio inesistente}
+        '409': {description: Conflitto, provider non disponibile o rimozione parziale}
+    put:
+      summary: Aggiorna il servizio e il proxy NPM gestito
+      description: Pilot verifica il proxy associato prima di salvare destinazione, TLS e WebSocket. Le risorse esterne e il record DNS restano invariati. Il dominio è fisso per i servizi con associazioni.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        $ref: '#/paths/~1services/post/requestBody'
+      responses:
+        '200': {description: Servizio salvato e proxy gestito verificato se presente}
+        '400': {description: Dati del servizio non validi}
+        '409': {description: Modifica non salvata per conflitto o errore del provider}
+  /services/{id}/health:
+    put:
+      summary: Aggiorna i controlli di disponibilità del servizio
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [health_revision, health_config]
+              properties:
+                health_revision: {type: string, format: uuid}
+                health_config: {$ref: '#/components/schemas/HealthConfig'}
+      responses:
+        '200': {description: Controlli aggiornati}
+        '400': {description: Configurazione non valida}
+        '409': {description: Servizio modificato o rimosso}
   /services/{id}/publish:
     post:
-      summary: Prepara o conferma la pubblicazione DNS e proxy di un servizio esterno
+      summary: Prepara o conferma la pubblicazione DNS e proxy di un servizio salvato
+      description: Il campo preview.issue_dns01 indica che la conferma richiederà un nuovo certificato tramite Cloudflare.
       parameters:
         - {in: path, name: id, required: true, schema: {type: integer, format: int64}}
       requestBody:
@@ -28,9 +507,9 @@ paths:
   /setup/status:
     get:
       security: []
-      summary: Stato della prima installazione e richiesta del secondo fattore
+      summary: Stato della prima installazione
       responses:
-        '200': {description: Flag initial e mfa}
+        '200': {description: Flag initial}
   /setup/prepare:
     post:
       security: []
@@ -41,7 +520,19 @@ paths:
   /setup/admin:
     post:
       security: []
-      summary: Consuma il codice e crea il primo amministratore con password e OTP
+      summary: Consuma il codice e crea il primo amministratore con OTP facoltativo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, password]
+              properties:
+                code: {type: string, writeOnly: true}
+                password: {type: string, writeOnly: true}
+                otp: {type: string, writeOnly: true, description: Obbligatorio se skipOTP è falso}
+                skipOTP: {type: boolean, default: false, description: Crea l’account senza secondo fattore}
       responses:
         '200': {description: Sessione amministrativa}
         '403': {description: Codice non valido o già usato}
@@ -49,23 +540,70 @@ paths:
     get:
       summary: Leggi progresso, impostazioni pubbliche e stato degli agent
       responses:
-        '200': {description: Stato con revisione}
+        '200': {description: Stato con revisione e flag mfa}
     post:
       summary: Salva il passaggio successivo o torna a un passaggio precedente
       responses:
         '200': {description: Stato aggiornato}
         '409': {description: Revisione o passaggio non valido}
+  /setup/mfa:
+    post:
+      summary: Gestisci il secondo fattore dell’amministratore
+      description: Prepara il QR per dieci minuti nella sessione corrente. Attivazione e disattivazione richiedono password e codice e revocano le altre sessioni.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [prepare, enable, disable]}
+                password: {type: string, writeOnly: true}
+                otp: {type: string, writeOnly: true, description: TOTP oppure codice di recupero per la disattivazione}
+      responses:
+        '200': {description: QR e codici di recupero per prepare oppure stato aggiornato}
+        '400': {description: Richiesta o codice non valido}
+        '401': {description: Sessione non valida}
+        '403': {description: Credenziali non valide o accesso negato}
+        '409': {description: Configurazione cambiata o scaduta}
   /setup/options:
     post:
       summary: Salva le opzioni di una sezione con controllo di revisione
+      description: Per l’IP del proxy inviare section uguale a proxy, la revision corrente e address con un IPv4 o IPv6 senza porta. Il valore viene restituito in settings.PILOT_PROXY_IP.
       responses:
         '200': {description: Stato aggiornato}
   /setup/provider-check:
     post:
       summary: Verifica Cloudflare o Nginx Proxy Manager e salva il collegamento dopo la lettura dell’inventario
+      description: Per NPM il campo proxyIP indica l’indirizzo DNS di destinazione e url indica il pannello amministrativo.
       responses:
         '200': {description: Stato aggiornato dopo verifica della zona DNS e del token Cloudflare oppure del pannello NPM con URL email e password}
         '422': {description: Credenziali o inventario non verificabili}
+  /setup/router:
+    post:
+      summary: Importa, aggiorna o scollega un router locale come amministratore
+      description: connect richiede indirizzo IPv4 privato e password locale. refresh usa le credenziali cifrate. disconnect rimuove i dati da Pilot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, action, model]
+              properties:
+                revision: {type: integer}
+                action: {type: string, enum: [connect, refresh, disconnect]}
+                model: {type: string, enum: [tplink-archer-nx200, avm-fritzbox]}
+                url: {type: string, example: 'http://192.168.1.1'}
+                username: {type: string, maxLength: 128, description: Utente locale obbligatorio per connect su FRITZ!Box. Su NX200 sono ammessi admin e user.}
+                password: {type: string, format: password, writeOnly: true}
+                gcm: {type: boolean, deprecated: true}
+      responses:
+        '200': {description: Stato aggiornato con dati del router senza password}
+        '400': {description: Parametri non validi}
+        '409': {description: Configurazione cambiata o verifica in corso}
+        '422': {description: Accesso o modello non verificato}
   /setup/invitations:
     post:
       summary: Genera o sostituisci un invito per un singolo host
@@ -76,6 +614,108 @@ paths:
       summary: Invia una prova al canale e alla destinazione confermati
       responses:
         '204': {description: Invio confermato}
+  /maintenance/preview:
+    get:
+      security: []
+      summary: Anteprima della pagina pubblica di manutenzione
+      responses:
+        '200':
+          description: Pagina illustrata
+          content:
+            text/html:
+              schema: {type: string}
+  /files/zip:
+    post:
+      summary: Scarica i file selezionati dall’area di lavoro come archivio ZIP
+      description: Riservato agli amministratori. I percorsi sono relativi alla radice del rispettivo host. Una modifica rilevata durante il download interrompe lo stream.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [host, path, version]
+                    properties:
+                      host: {type: integer, format: int64, minimum: 1}
+                      path: {type: string, maxLength: 2048}
+                      version: {type: string}
+      responses:
+        '200':
+          description: Archivio con i percorsi originali separati per host
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        '400': {description: Selezione non valida}
+        '403': {description: Accesso riservato agli amministratori}
+        '409': {description: File modificato o non disponibile}
+  /files:
+    post:
+      summary: Esplora la radice abilitata sull’agent e trasferisce un file
+      description: Richiede un amministratore e agent con files.v1. I percorsi sono relativi alla radice di ogni host. Usare un punto per la radice.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, host, path]
+              properties:
+                action: {type: string, enum: [list, mkdir, copy, move]}
+                host: {type: integer, format: int64, minimum: 1}
+                path: {type: string, maxLength: 2048}
+                target: {type: integer, format: int64, description: ID host di destinazione per copy e move}
+                destination: {type: string, description: Cartella di destinazione per copy e move}
+                version: {type: string, description: Versione del file restituita da list}
+                confirm: {type: boolean, description: Deve essere true per copy e move}
+      responses:
+        '200':
+          description: Risultato della lettura o oggetto vuoto dopo una modifica
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  root: {type: string}
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        directory: {type: boolean, default: false}
+                        size: {type: integer, format: int64, default: 0}
+                        modified: {type: integer, format: int64, description: Unix in millisecondi}
+                        version: {type: string}
+        '400': {description: Percorso o conferma non validi}
+        '403': {description: Accesso riservato agli amministratori}
+        '409': {description: Operazione non completata o esito da verificare}
+  /notifications:
+    get:
+      summary: Ultimi 100 eventi del monitoraggio con stato di lettura personale
+      responses:
+        '200': {description: Eventi in ordine decrescente di ID con campo unread}
+    put:
+      summary: Segna come letti gli eventi fino all’ID indicato incluso
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [through]
+              properties:
+                through: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {description: Elenco aggiornato}
+        '400': {description: ID non valido}
   /monitor:
     get:
       summary: Monitoraggio amministrativo, regole, storico e ultimi 100 eventi
@@ -112,6 +752,7 @@ paths:
                 revision: {type: integer, format: int64}
                 rules: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/MonitorRule'}}
                 service_id: {type: integer, format: int64, minimum: 1}
+                maintenance_countdown: {type: integer, minimum: 0, maximum: 120, default: 10}
                 minutes: {type: integer, minimum: 0, maximum: 10080, description: Zero termina la manutenzione}
               oneOf:
               - required: [rules]
@@ -135,6 +776,12 @@ paths:
         schema:
           type: string
           enum: [records, routes, certs, locations, redirects, streams]
+      - name: cached
+        in: query
+        description: Consente la consultazione in sola lettura dell’ultimo inventario valido anche se scaduto.
+        schema:
+          type: boolean
+          default: false
       responses:
         '200':
           description: Risorse con chiave, revisione e gestione
@@ -146,9 +793,30 @@ paths:
                   $ref: '#/components/schemas/CatalogResource'
         '409':
           description: Inventario non verificato o scaduto
+  /resources/{kind}/adopt:
+    post:
+      summary: Prende in gestione una risorsa esterna come statica
+      description: Verifica il riferimento sul provider e registra la configurazione solo in Pilot. Il rinnovo DNS-01 è separato.
+      parameters:
+        - {in: path, name: kind, required: true, schema: {type: string, enum: [records, routes, certs, locations, redirects, streams]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [key, revision]
+              properties:
+                key: {type: string}
+                revision: {type: string}
+      responses:
+        '200': {description: Risorsa importata come statica}
+        '409': {description: Inventario cambiato, risorsa già in gestione o provider non disponibile}
   /reconcile/resources/plan:
     post:
       summary: Prepara la creazione di una risorsa statica, la sua eliminazione o il rinnovo di un certificato statico
+      description: Per DNS-01 accetta nomi esatti e wildcard della zona Cloudflare. Il rinnovo richiede un certificato emesso da Pilot. Per un certificato statico importato, migrate prepara la sostituzione e mostra i proxy inclusi ed esclusi.
       requestBody:
         required: true
         content:
@@ -158,7 +826,7 @@ paths:
               required: [kind, action, revision, item]
               properties:
                 kind: {type: string, enum: [records, routes, redirects, streams, locations, certs]}
-                action: {type: string, enum: [create, delete, renew]}
+                action: {type: string, enum: [create, delete, renew, migrate]}
                 revision: {type: string}
                 item: {type: object}
       responses:
@@ -167,6 +835,7 @@ paths:
   /reconcile/resources/confirm:
     post:
       summary: Conferma la modifica statica dopo la verifica della provenienza e del piano
+      description: Per i certificati Pilot gestisce DNS-01 e installa la catena e la chiave TLS in NPM. La verifica può richiedere alcuni minuti.
       requestBody:
         required: true
         content:
@@ -324,6 +993,15 @@ paths:
                   expires_at:
                     type: string
                     format: date-time
+        '202':
+          description: Password valida. Completa la verifica su /login/otp entro cinque minuti e cinque tentativi.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge]
+                properties:
+                  challenge: {type: string, description: Codice temporaneo privo di accesso alla sessione}
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -332,6 +1010,26 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /login/otp:
+    post:
+      security: []
+      summary: Completa il login con il codice dell’app o un codice di recupero
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [challenge, otp]
+              properties:
+                challenge: {type: string, writeOnly: true}
+                otp: {type: string, writeOnly: true}
+      responses:
+        '200': {description: Sessione di 12 ore con token ed expires_at}
+        '400': {description: Richiesta incompleta}
+        '401': {description: Codice non valido o già usato}
+        '410': {description: Verifica scaduta o esaurita. Ripetere il login.}
   /session:
     get:
       responses:
@@ -363,6 +1061,73 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /network/router/change:
+    post:
+      summary: Modifica un inoltro IPv4 o una prenotazione DHCP su Archer NX200
+      description: Richiede un amministratore e la conferma della modifica. Su NX200 sono consentite update e delete per nat, anche add per reservations. Su FRITZ!Box solo nat con add, update e delete per il dispositivo locale verificato. Usa checked_at dell’ultima rilevazione e id della riga per aggiornare o eliminare.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, action, confirm, checked_at]
+              properties:
+                kind: {type: string, enum: [nat, reservations]}
+                action: {type: string, enum: [add, update, delete]}
+                id: {type: string}
+                confirm: {type: boolean, enum: [true]}
+                checked_at: {type: string, format: date-time}
+                ip: {type: string, format: ipv4}
+                mac: {type: string}
+                enabled: {type: boolean}
+                name: {type: string}
+                protocol: {type: string, enum: [TCP, UDP, TCP or UDP]}
+                external: {type: string}
+                internal: {type: string}
+      responses:
+        '200': {description: Dati riletti dopo la verifica della modifica}
+        '400': {description: Parametri mancanti o non validi}
+        '409': {description: Router occupato o dati superati}
+        '422': {description: Conflitto o modifica respinta}
+        '502': {description: Esito non verificato}
+  /network/router:
+    get:
+      summary: Legge l’ultima rilevazione del router locale
+      responses:
+        '200': {description: Router, dati di rete e stato della sincronizzazione}
+    post:
+      summary: Aggiorna i dati del router in sola lettura
+      responses:
+        '200': {description: Ultima rilevazione e possibile errore di accesso}
+  /network/topology:
+    get:
+      summary: Legge apparati, collegamenti manuali e posizioni della mappa condivisa
+      responses:
+        '200':
+          description: Topologia corrente
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkTopology'}
+        '401': {description: Accesso richiesto}
+    put:
+      summary: Salva la topologia condivisa come amministratore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkTopology'}
+      responses:
+        '200':
+          description: Topologia con revisione aggiornata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkTopology'}
+        '400': {description: Apparati o collegamenti non validi}
+        '401': {description: Accesso richiesto}
+        '403': {description: Richiesto amministratore}
+        '409': {description: Revisione superata}
   /network/nodes:
     get:
       tags:
@@ -417,6 +1182,32 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /docker-envs/{host}/volumes:
+    parameters:
+    - {in: path, name: host, required: true, schema: {type: integer}}
+    get:
+      summary: Montaggi per container dall’ultimo inventario
+      responses:
+        '200': {description: Container con id, name, state e mounts}
+    post:
+      summary: Interroga o gestisce i volumi tramite agent come amministratore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [list, create, delete]}
+                name: {type: string, description: Nome del volume per create e delete}
+                confirm: {type: string, description: Ripetere il nome per create e delete}
+                created: {type: string, description: Data di creazione restituita da list obbligatoria per delete}
+      responses:
+        '200': {description: Elenco volumi per list o array vuoto dopo una modifica}
+        '403': {description: Operazione riservata agli amministratori}
+        '409': {description: Volume o agent non disponibile}
+        '504': {description: Esito sconosciuto}
   /docker-envs/{host}/containers:
     get:
       tags:
@@ -491,6 +1282,40 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /agents/{id}/update:
+    post:
+      summary: Richiede un aggiornamento singolo dell’agent
+      description: Riservato all’amministratore. Il repository deve corrispondere a quello configurato. La richiesta scade dopo dieci minuti.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repo]
+              properties:
+                repo: {type: string, format: uri}
+      responses:
+        '202': {description: Richiesta in attesa dell’agent}
+        '400': {description: Repository non valido}
+        '401': {description: Sessione non valida}
+        '403': {description: Accesso riservato all’amministratore}
+        '409': {description: Agent non disponibile, controllo in corso o repository cambiato}
+        '503': {description: Database non disponibile}
+  /agents/{id}:
+    delete:
+      summary: Revoca l’identità di un agent e interrompe i suoi canali attivi
+      description: Riservato all’amministratore. Conserva lo storico e i servizi associati all’host.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}, description: Identificativo dell’agent}
+      responses:
+        '204': {description: Agent rimosso}
+        '401': {description: Sessione non valida}
+        '403': {description: Accesso riservato all’amministratore}
+        '404': {description: Agent già rimosso o non trovato}
+        '503': {description: Database non disponibile}
   /agents/invitations:
     post:
       tags:
@@ -1057,6 +1882,87 @@ components:
       type: http
       scheme: bearer
   schemas:
+    NetworkTopology:
+      type: object
+      required: [revision, devices, links, positions]
+      properties:
+        revision: {type: integer, format: int64}
+        editable: {type: boolean, readOnly: true}
+        pve:
+          type: array
+          readOnly: true
+          description: Risorse PVE visibili agli amministratori. Gli ID degli ospiti restano stabili durante le migrazioni nella stessa origine.
+          items:
+            type: object
+            required: [id, source, origin, kind, name, node, status, stale]
+            properties:
+              id: {type: string}
+              source: {type: string}
+              origin: {type: string}
+              kind: {type: string, enum: [pve, vm, lxc, pvenet]}
+              network_partial: {type: boolean}
+              interface: *pveInterface
+              links: {type: object, additionalProperties: {type: string}}
+              name: {type: string}
+              node: {type: string}
+              parent: {type: string, description: ID del nodo PVE ospitante}
+              vmid: {type: integer}
+              status: {type: string}
+              stale: {type: boolean}
+        pve_bindings:
+          type: object
+          description: Per ID host o apparato indica la risorsa PVE scelta oppure none per escludere l’associazione automatica.
+          additionalProperties: {type: string}
+        guest_ids:
+          type: object
+          maxProperties: 3000
+          additionalProperties: {type: integer, format: int32, minimum: 1}
+        host_kinds:
+          type: object
+          maxProperties: 2500
+          additionalProperties: {type: string}
+        devices:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [id, name, kind]
+            properties:
+              id: {type: string, pattern: '^device-[a-f0-9]{32}$'}
+              name: {type: string, maxLength: 80}
+              kind: {type: string, enum: [switch, router, firewall, ap, nas, server, pc, printer, camera, internet, other, vm, pve, lxc]}
+              address: {type: string}
+              cidr: {type: string}
+              notes: {type: string, maxLength: 500}
+        links:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            required: [source, target]
+            properties:
+              source: {type: string, description: ID di apparato manuale o host o risorsa PVE oppure pilot-router}
+              target: {type: string}
+              label: {type: string, maxLength: 80}
+        positions:
+          type: object
+          maxProperties: 2500
+          additionalProperties:
+            type: object
+            properties:
+              x: {type: integer, minimum: -100000, maximum: 100000}
+              y: {type: integer, minimum: -100000, maximum: 100000}
+    HealthConfig:
+      type: object
+      additionalProperties: false
+      required: [path, codes, interval, public_interval, timeout, failures]
+      properties:
+        path: {type: string, default: '/', maxLength: 256, description: Percorso GET senza query o frammenti}
+        codes: {type: string, default: '200-399', maxLength: 100, description: Codici e intervalli HTTP separati da virgole}
+        interval: {type: integer, minimum: 5, maximum: 300, multipleOf: 5, default: 15}
+        public_interval: {type: integer, minimum: 5, maximum: 300, multipleOf: 5, default: 30}
+        timeout: {type: integer, minimum: 1, maximum: 10, default: 3}
+        failures: {type: integer, minimum: 1, maximum: 10, default: 3}
     MonitorRule:
       type: object
       required: [id, name, group, join, conditions, severity, channel]
@@ -1086,7 +1992,10 @@ components:
       required: [key]
       properties:
         key: {type: string}
+        created_on: {type: string, format: date-time, readOnly: true}
         type: {type: string, enum: [static, managed, external], readOnly: true}
+        dns01: {type: boolean, readOnly: true}
+        migrated_to: {type: integer, nullable: true, readOnly: true}
         service_id: {type: integer, nullable: true, readOnly: true}
         name: {type: string}
         domain: {type: string}
@@ -1357,6 +2266,12 @@ components:
     Agent:
       type: object
       properties:
+        agent_upstream:
+          type: string
+          format: uri
+        update_status:
+          type: string
+          enum: ['', queued, checking, current, updated, failed, missing, expired]
         invitation_id:
           type: string
           nullable: true
@@ -1488,7 +2403,7 @@ components:
         results:
           type: array
           description: Esiti in ordine di esecuzione per i passi del piano Docker.
-          items: {type: string, enum: [completed, failed, unknown]}
+          items: {type: string, enum: [completed, removed, failed, unknown]}
         id:
           type: string
         version:
