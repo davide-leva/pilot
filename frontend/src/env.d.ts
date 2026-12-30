@@ -1,3 +1,4 @@
+declare const __PILOT_OLD_IMPORT__: boolean
 declare const __PILOT_VERSION__: string | null
 
 interface Window {

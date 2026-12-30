@@ -12,3 +12,6 @@ dist/
 
 # Project manifests live in .pilot directories, including the import test fixture.
 !.pilot/
+
+# Local Pilot Old exports contain provider credentials.
+/old_pilot_conf/

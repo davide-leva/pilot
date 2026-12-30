@@ -331,3 +331,40 @@ func TestCloudflareZoneCache(t *testing.T) {
 		t.Fatal(target)
 	}
 }
+
+func TestLegacyServiceImport(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := context.Background()
+	if err := Bootstrap(ctx, db, "test-password-3"); err != nil {
+		t.Fatal(err)
+	}
+	vault, err := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Router(db, fstest.MapFS{"pilot-old-import": {}}, nil, nil, vault)
+	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
+	const data = `{"name":"old","domain":"Old.example.","upstream":"https://host:81","tls":true,"websocket":true}`
+	const path = "services/import"
+	call(t, h, "POST", path, data, "", 401)
+	if _, err := db.Exec("UPDATE pilot_setup SET step=2"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, h, "POST", path, data, token, 409)
+	if _, err := db.Exec("UPDATE pilot_setup SET step=7"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, h, "POST", path, strings.Replace(data, "{", `{"docker_env_id":1,"docker_container_id":"missing",`, 1), token, 409)
+	call(t, h, "POST", path, data, token, 200)
+	call(t, h, "POST", path, data, token, 409)
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM services WHERE domain='old.example' AND tls AND websocket AND upstream='https://host:81'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("imported %d, %v", count, err)
+	}
+	disabled := Router(db, fstest.MapFS{}, nil, nil, vault)
+	rec := httptest.NewRecorder()
+	disabled.ServeHTTP(rec, httptest.NewRequest("POST", "/api/"+path, strings.NewReader(data)))
+	if rec.Code != 405 && rec.Code != 404 {
+		t.Fatalf("import route still present: %d", rec.Code)
+	}
+}

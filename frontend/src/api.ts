@@ -210,6 +210,8 @@ export async function containers(host, { includeOffline = false } = {}) {
   if (!includeOffline && host.stats?.reachable === false) return []
   return request('docker-envs/' + host.id + '/containers')
 }
+export const importOldService = (values: object) =>
+  request('services/import', 'POST', values)
 export async function createService(values) {
   return request('services', 'POST', values)
 }

@@ -319,29 +319,9 @@ function ServicePublication({ id, close, refresh }) {
   )
 }
 
-export function ServiceEditor({
-  item,
-  close,
-  refresh,
-  proxyIP,
-  managedProxy,
-}: {
-  item: Partial<import('./inventory').Service>
-  close: () => void
-  refresh: () => void
-  proxyIP: string
-  managedProxy?: boolean
-}) {
-  const publishing = !item.id
-  const [saved, setSaved] = useState(null)
+export function useContainerTargets() {
   const [targets, set] = useState([]),
     [error, fail] = useState('')
-  const [target, select] = useState(
-    item.docker_env_id
-      ? item.docker_env_id + ':' + item.docker_container_id
-      : '',
-  )
-  const [upstream, change] = useState(item.upstream || '')
   useEffect(() => {
     let live = true
     list('docker')
@@ -375,6 +355,31 @@ export function ServiceEditor({
       live = false
     }
   }, [])
+  return { targets, error }
+}
+
+export function ServiceEditor({
+  item,
+  close,
+  refresh,
+  proxyIP,
+  managedProxy,
+}: {
+  item: Partial<import('./inventory').Service>
+  close: () => void
+  refresh: () => void
+  proxyIP: string
+  managedProxy?: boolean
+}) {
+  const publishing = !item.id
+  const [saved, setSaved] = useState(null)
+  const { targets, error } = useContainerTargets()
+  const [target, select] = useState(
+    item.docker_env_id
+      ? item.docker_env_id + ':' + item.docker_container_id
+      : '',
+  )
+  const [upstream, change] = useState(item.upstream || '')
   const selected = targets.find((t) => t.key === target)
   async function save(form: FormData, options?: object) {
     const [env, id] = target.split(':')

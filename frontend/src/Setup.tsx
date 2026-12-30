@@ -30,6 +30,8 @@ import { Confirm } from './Overview'
 import { ServiceEditor } from './Catalog'
 import { AgentPanel, HostList } from './AgentPanel'
 import { Backup } from './Backup'
+import type { Credentials } from './pilotOld'
+import { LegacyFile, LegacyServices } from './LegacyImport'
 import './setup.css'
 
 const steps = [
@@ -380,6 +382,8 @@ function PVEForm({ connection, run, editing }) {
 }
 
 function Providers(props) {
+  const [draft, setDraft] = useState<Credentials>({})
+  const [importId, setImportId] = useState(0)
   const pve = usePVE()
   const stale = pve.error || pve.sources?.some((source) => source.stale)
   const [active, pick] = useState(() => {
@@ -393,6 +397,35 @@ function Providers(props) {
           'Open only the providers you want to connect. You can add the others later by Settings.',
         )}
       </p>
+      {__PILOT_OLD_IMPORT__ && !props.editing && (
+        <LegacyFile
+          name="config.yml"
+          reset={() => {
+            setDraft({})
+            pick(null)
+          }}
+          run={props.run}
+          load={async (text) => {
+            const { readProviders } = await import('./pilotOld')
+            const data = readProviders(text)
+            for (const item of props.items) {
+              if (item.secret_id) delete data[item.kind]
+            }
+            setDraft(data)
+            setImportId((id) => id + 1)
+            pick(Object.keys(data)[0] || null)
+          }}
+        >
+          <small>
+            {tr(
+              'Review each imported provider and connect it to save its credentials. Linked providers are skipped.',
+            )}
+          </small>
+          {Object.keys(draft).map((kind) => (
+            <strong key={kind}>{providers[kind]}</strong>
+          ))}
+        </LegacyFile>
+      )}
       {Object.entries(providers).map(([kind, title]) => {
         const item = props.items.find((p) => p.kind === kind)
         const connected =
@@ -454,9 +487,18 @@ function Providers(props) {
             {expanded && kind !== 'router' && kind !== 'pve' && (
               <ProviderForm
                 {...props}
+                key={draft[kind] ? importId : 'manual'}
+                draft={item?.secret_id ? undefined : draft[kind]}
                 kind={kind}
                 item={item}
-                close={() => pick(null)}
+                close={() => {
+                  setDraft((old) => {
+                    const next = { ...old }
+                    delete next[kind]
+                    return next
+                  })
+                  pick(null)
+                }}
               />
             )}
           </section>
@@ -485,6 +527,7 @@ function ProxyIP({ value }) {
   )
 }
 function ProviderForm({
+  draft,
   kind,
   item,
   run,
@@ -496,7 +539,7 @@ function ProviderForm({
   close,
 }) {
   const [disconnect, confirmDisconnect] = useState(false)
-  const [npmURL, setNpmURL] = useState(item?.endpoint || '')
+  const [npmURL, setNpmURL] = useState(draft?.url || item?.endpoint || '')
   function submit(e) {
     e.preventDefault()
     const data = values(e)
@@ -584,7 +627,7 @@ function ProviderForm({
               label={tr('Cloudflare DNS zone')}
               name="zone"
               placeholder="example.com"
-              defaultValue={item?.zone || ''}
+              defaultValue={item?.zone || draft?.zone || ''}
               readOnly={!!item?.zone}
               autoCapitalize="none"
               spellCheck={false}
@@ -592,6 +635,7 @@ function ProviderForm({
             <Field
               label={tr('Cloudflare API token')}
               name="token"
+              defaultValue={draft?.token}
               type="password"
               autoComplete="off"
             />
@@ -612,15 +656,19 @@ function ProviderForm({
               readOnly={!!item?.secret_id}
               onValueChange={setNpmURL}
             />
-            {!connectedNpm && <ProxyIP value={config.PILOT_PROXY_IP} />}
+            {!connectedNpm && (
+              <ProxyIP value={draft?.proxyIP || config.PILOT_PROXY_IP} />
+            )}
             <Field
               label={tr('Nginx Proxy Manager email')}
+              defaultValue={draft?.email}
               name="email"
               type="email"
               autoComplete="username"
             />
             <Field
               label={tr('Nginx Proxy Manager password')}
+              defaultValue={draft?.password}
               name="password"
               type="password"
               autoComplete="current-password"
@@ -860,6 +908,13 @@ function Monitoring({
         {editing && <Button type="submit">{tr('Save instance')}</Button>}
       </form>
       <h2>{tr('Services')}</h2>
+      {__PILOT_OLD_IMPORT__ && editing && (
+        <LegacyServices
+          run={run}
+          reload={reload}
+          services={snapshot.services || []}
+        />
+      )}
       <ServiceList snapshot={snapshot} />
       <div className="setup-actions">
         {config.PILOT_PROXY_IP ? (

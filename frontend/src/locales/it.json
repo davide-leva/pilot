@@ -1,4 +1,12 @@
 {
+  "Review each imported provider and connect it to save its credentials. Linked providers are skipped.": "Controlla e collega ciascun provider importato per salvare le credenziali. I provider già collegati vengono ignorati.",
+  "Check the Pilot Old file format and size (maximum 1 MB).": "Verifica formato e dimensioni del file di Pilot Old (massimo 1 MB).",
+  "Only the catalog changes. DNS, proxy and certificates stay unchanged.": "Viene aggiornato solo il catalogo. DNS, proxy e certificati restano invariati.",
+  "Check the service catalog.": "Verifica il catalogo dei servizi.",
+  "No container": "Nessun container",
+  "Imported": "Importato",
+  "Domain already present": "Dominio già presente",
+  "Invalid service": "Servizio non valido",
   "(optional)": "(facoltativo)",
   ") without sending commands.": ") senza inviare comandi.",
   ". Check PILOT_STATIC_WRITES and the allowed provider origin.": ". Verifica PILOT_STATIC_WRITES e l’origine autorizzata del provider.",

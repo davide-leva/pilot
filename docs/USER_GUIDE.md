@@ -50,6 +50,14 @@ After the creation of `admin` you can exit and resume from the saved step. The i
 
 `make up` rebuilds the frontend and server and updates containers. `docker compose down` stops the project while maintaining the PostgreSQL volume. The server is only published on loopback. This HTTP configuration is intended for local development.
 
+### Migrating from Pilot Old (0.1.x only)
+
+During **Provider** setup, choose a trusted `config.yml`. Pilot reads the file in your browser. Review the Cloudflare zone and token and the Nginx Proxy Manager credentials, panel URL and proxy IP. If the panel uses localhost, Pilot suggests the old proxy host instead. Check the destination before pressing **Verify and connect** for each provider. Existing connections are skipped. Propagation delays and certificate entries are ignored.
+
+After setup, open **Settings → Monitoring → Services** and choose `services.yml`. Review the selected services and optionally link each one to an available Docker container. **Import** adds catalog entries, preserving the original upstream, TLS and WebSocket flags. It leaves external DNS, proxies and certificates untouched. Existing domains are skipped. Successful imports remain saved if another entry fails.
+
+Both files have a 1 MB limit. A services file can contain up to 1,000 entries. The migration tools require a 0.1.x release tag in the build history and are unavailable from 0.2.0 onward.
+
 ## Backup and restore
 
 [Guide to encrypted backup and restore](BACKUP.md). Before overwriting data, Pilot creates and verifies an automatic copy of the current state.

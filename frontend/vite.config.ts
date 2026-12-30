@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 
 const target = process.env.PILOT_API || 'http://127.0.0.1:8090'
-function releaseTag() {
+function releaseTag(merged = false) {
   const valid = /^v\d+\.\d+\.\d+$/
   if (
     process.env.GITHUB_REF_TYPE === 'tag' &&
@@ -12,7 +12,12 @@ function releaseTag() {
   try {
     const tags = execFileSync(
       'git',
-      ['tag', '--points-at', 'HEAD', '--sort=-version:refname'],
+      [
+        'tag',
+        merged ? '--merged' : '--points-at',
+        'HEAD',
+        '--sort=-version:refname',
+      ],
       {
         cwd: import.meta.dirname,
         encoding: 'utf8',
@@ -26,8 +31,26 @@ function releaseTag() {
   }
 }
 
+// The embedded web build also controls registration of the temporary Go route.
+const legacy = /^v0\.[01]\./.test(releaseTag(true) ?? '')
+
 export default defineConfig(({ command, mode }) => ({
+  plugins: legacy
+    ? [
+        {
+          name: 'pilot-old-import',
+          generateBundle() {
+            this.emitFile({
+              type: 'asset',
+              fileName: 'pilot-old-import',
+              source: '1',
+            })
+          },
+        },
+      ]
+    : [],
   define: {
+    __PILOT_OLD_IMPORT__: legacy,
     __PILOT_VERSION__: JSON.stringify(
       command === 'build' && mode !== 'development' ? releaseTag() : null,
     ),

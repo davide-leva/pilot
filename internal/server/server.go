@@ -112,6 +112,11 @@ func Router(db *sql.DB, web fs.FS, hub *agents.Hub, engine *operations.Engine, v
 			a.secretRoutes(r, vault)
 			a.pveRoutes(r, vault)
 			a.catalogRoutes(r, vault, engine)
+			if web != nil {
+				if _, err := fs.Stat(web, "pilot-old-import"); err == nil {
+					r.Post("/services/import", a.admin(a.importLegacyService))
+				}
+			}
 		}
 		if engine != nil {
 			a.operations(r, engine)
