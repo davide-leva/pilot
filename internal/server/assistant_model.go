@@ -88,6 +88,7 @@ In Full Access Pilot esegue automaticamente le operazioni richieste senza ulteri
 
 type object = map[string]any
 type modelClient struct {
+	codeMode                  bool
 	lang                      chatLanguage
 	provider, endpoint, model string
 	key                       []byte
@@ -212,6 +213,9 @@ func (m *modelClient) request(ctx context.Context, path string, in object, out a
 	}
 	var usage struct {
 		Usage struct {
+			Details struct {
+				Cached int64 `json:"cached_tokens"`
+			} `json:"input_tokens_details"`
 			Input  int64 `json:"input_tokens"`
 			Output int64 `json:"output_tokens"`
 		} `json:"usage"`
@@ -219,6 +223,14 @@ func (m *modelClient) request(ctx context.Context, path string, in object, out a
 		Generated int64 `json:"eval_count"`
 	}
 	_ = json.Unmarshal(raw, &usage)
+	if task != nil && path != "/api/show" {
+		task.Lock()
+		task.status.ModelRounds++
+		task.status.InputTokens += usage.Usage.Input + usage.Prompt
+		task.status.OutputTokens += usage.Usage.Output + usage.Generated
+		task.status.CachedTokens += usage.Usage.Details.Cached
+		task.Unlock()
+	}
 	actual := reserved
 	if m.budget != nil && usage.Usage.Input > 0 && usage.Usage.Output >= 0 {
 		actual = usage.Usage.Input*m.budget.inputRate + usage.Usage.Output*m.budget.outputRate
@@ -265,7 +277,7 @@ func modelHTTPError(res *http.Response) error {
 }
 
 func (o observer) modelReply(ctx context.Context, p principal, q string, history []chatTurn, provider string) (chatReply, error) {
-	m := modelClient{lang: p.lang, provider: provider, model: instance.Get("PILOT_AI_MODEL"), remaining: numberEnv("PILOT_AI_INPUT_BYTES", 20000000, 64000000), client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	m := modelClient{codeMode: instance.Get("PILOT_AI_CODE_MODE") != "0", lang: p.lang, provider: provider, model: instance.Get("PILOT_AI_MODEL"), remaining: numberEnv("PILOT_AI_INPUT_BYTES", 20000000, 64000000), client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	if m.model == "" {
 		return chatReply{}, modelFailed
 	}
@@ -378,7 +390,7 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 			input = append(input, object{"role": "user", "content": "Spiega soltanto questi dati di Pilot. " + string(data)})
 		}
 	}
-	tools := []object{}
+	catalog := []object{}
 	available := p.tools()
 	if len(levels) > 0 {
 		available = append(available, readTool{name: "request_permission", description: "Richiedi un permesso nella chat. Spiega perché serve."})
@@ -392,7 +404,15 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 			schema["properties"].(object)["action"] = object{"type": "string", "enum": []string{"docker.start", "docker.stop", "docker.restart", "docker.update"}}
 			t.description += " Per aggiornare una singola immagine usa docker.update con container_id completo e stack vuoto. Richiede una scansione verificata."
 		}
-		f := object{"name": t.name, "description": t.description, "parameters": schema}
+		catalog = append(catalog, object{"name": t.name, "description": t.description, "parameters": schema})
+	}
+	exposed := catalog
+	if m.codeMode && hasTools {
+		instructions += codeInstructions(catalog)
+		exposed = codeTools()
+	}
+	tools := []object{}
+	for _, f := range exposed {
 		if open {
 			f["type"] = "function"
 			f["strict"] = true
@@ -485,7 +505,7 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 				if json.Unmarshal(raw, &original) != nil {
 					return r, modelFailed
 				}
-				if item.Type == "function_call" && sensitiveConsoleCall(item.Name, json.RawMessage(item.Arguments)) {
+				if item.Type == "function_call" && (item.Name == "execute" || sensitiveConsoleCall(item.Name, json.RawMessage(item.Arguments))) {
 					original["arguments"] = `{"command":"[omesso]"}`
 				}
 				input = append(input, original)
@@ -538,7 +558,7 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 			answer = msg.Content
 			for i, c := range msg.Calls {
 				calls = append(calls, modelCall{c.Function.Name, "", c.Function.Arguments})
-				if sensitiveConsoleCall(c.Function.Name, c.Function.Arguments) {
+				if c.Function.Name == "execute" || sensitiveConsoleCall(c.Function.Name, c.Function.Arguments) {
 					rawCalls, _ := original["tool_calls"].([]any)
 					if i >= len(rawCalls) {
 						return r, modelFailed
@@ -586,13 +606,15 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 			continue
 		}
 		limit -= len(calls)
-		for _, call := range calls {
+		var verified *observation
+		dispatch := func(call modelCall) (observation, bool, error) {
 			if call.name == "request_permission" {
 				var a map[string]string
 				if json.Unmarshal(call.args, &a) != nil || len(a) != 2 || !slices.Contains(levels, a["level"]) || strings.TrimSpace(a["reason"]) == "" || len(a["reason"]) > 800 || sensitiveInput.MatchString(a["reason"]) {
-					return r, deniedRead
+					return observation{}, true, deniedRead
 				}
-				return p.lang.askPermission(r, a["level"], a["reason"]), nil
+				r = p.lang.askPermission(r, a["level"], a["reason"])
+				return observation{}, true, nil
 			}
 			var obs observation
 			var err error
@@ -623,7 +645,7 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 					err = nil
 				}
 				if err != nil {
-					return r, err
+					return observation{}, true, err
 				}
 			}
 			if recovery.feedback(call, &obs) {
@@ -653,15 +675,50 @@ func (o observer) complete(ctx context.Context, p principal, q string, history [
 					// Only a single, verified creation may advance the publication.
 					// Never run sibling calls planned before seeing its outcome.
 					if receipt == "" || len(calls) != 1 || !p.terminal.matches(p) {
-						return r, nil
+						return obs, true, nil
 					}
 					obs.Items = []object{{"resource": id, "state": "verified", "result": receipt}}
+					if m.codeMode {
+						// Resume publication in a fresh model round, never in the same script.
+						verified = &obs
+						return obs, true, nil
+					}
 				}
 			}
 			if obs.Recovery == nil {
 				toolFinished(ctx, obs)
 			}
-			data, _ := json.Marshal(obs)
+			return obs, false, nil
+		}
+		for _, call := range calls {
+			var data json.RawMessage
+			var stop bool
+			var err error
+			if m.codeMode {
+				first := true
+				data, stop, err = runCode(ctx, call, catalog, func(inner modelCall) (observation, bool, error) {
+					if !first {
+						if limit <= 0 || final {
+							return observation{}, true, toolLimit
+						}
+						limit--
+					}
+					first = false
+					return dispatch(inner)
+				})
+				if verified != nil {
+					data, _ = json.Marshal(verified)
+					stop = false
+				}
+			} else {
+				var obs observation
+				obs, stop, err = dispatch(call)
+				data, _ = json.Marshal(obs)
+			}
+			if err != nil || stop {
+				return r, err
+			}
+
 			if open {
 				input = append(input, object{"type": "function_call_output", "call_id": call.id, "output": string(data)})
 			} else {

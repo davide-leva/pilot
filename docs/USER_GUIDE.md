@@ -554,15 +554,21 @@ The client uses `https://pilot.example.org/mcp` with Streamable HTTP, POST JSON-
 | `dns:plan`, `proxy:plan` | Domain with the respective read permission |
 | `deploy:plan` | Project name with `projects:read`. If you manage a domain, you also need `dns:plan`, `proxy:plan` and `certs:read` on the domain |
 
+Pilot exposes two tools to the model and to MCP clients. Refresh the MCP tool list after upgrading. Direct MCP tool names are no longer accepted. Use `search` to discover the authorized catalog and `execute` to call its methods. Both accept a JavaScript function as `code`.
+
+```json
+{"name":"search","arguments":{"code":"() => tools.filter(t => t.name === 'stack_plan')"}}
+```
+
 MCP clients start in read-only mode. Add the planning permissions to both the proxy and token to expose the relevant tools. Call example to prepare a plan without performing it.
 
 ```json
-{"name":"stack_plan","arguments":{"resource":"1","action":"docker.restart","container":"","stack":"studio"}}
+{"name":"execute","arguments":{"code":"async () => pilot.stack_plan({resource:'1', action:'docker.restart', container:'', stack:'studio'})"}}
 ```
 
 For a single container use `container_id` value of `docker_status` and leave `stack` empty. For `proxy_plan`, `dns_plan` and `deploy_plan` pass only `resource`. The confirmation and delegation of the console are excluded from the MCP tools.
 
-Each list contains strings. Use `"*"` only to delegate all the resources of the scope. With `tools/list`, the client sees the intersection between delegation and token. For `tools/call` use for example `{"name":"host_status","arguments":{"resource":"1"}}`. An empty string lists the authorized resources, with a maximum of 30 results and 16 kB data. `logs_search` requires a host ID, `minutes` from 1 to 1440 and `limit` from 1 to 30. Use the VictoriaLogs archive and return times, severity and event categories, without raw messages.
+Each list contains strings. Use `"*"` only to delegate all the resources of the scope. The catalog in `search` is the intersection of delegation and token scopes. For `tools/call` use for example `{"name":"execute","arguments":{"code":"async () => (await pilot.host_status({resource:'1'})).items"}}`. An empty string lists the authorized resources, with a maximum of 30 results and 16 kB data. `logs_search` requires a host ID, `minutes` from 1 to 1440 and `limit` from 1 to 30. Use the VictoriaLogs archive and return times, severity and event categories, without raw messages.
 
 ### Write access to configured providers
 

@@ -104,8 +104,9 @@ func (o observer) mcpRoutes(r chi.Router, c *mcpConfig) {
 			result = object{}
 		case "tools/list":
 			list := []object{}
-			for _, t := range p.tools() {
-				list = append(list, object{"name": t.name, "description": t.description, "inputSchema": t.schema(), "annotations": object{"readOnlyHint": !strings.HasSuffix(t.name, "_plan"), "destructiveHint": false, "openWorldHint": false}})
+			plans := slices.ContainsFunc(p.tools(), func(t readTool) bool { return strings.HasSuffix(t.name, "_plan") })
+			for _, t := range codeTools() {
+				list = append(list, object{"name": t["name"], "description": t["description"], "inputSchema": t["parameters"], "annotations": object{"readOnlyHint": !plans || t["name"] == "search", "destructiveHint": false, "openWorldHint": false}})
 			}
 			result = object{"tools": list}
 		case "tools/call":
@@ -117,7 +118,27 @@ func (o observer) mcpRoutes(r chi.Router, c *mcpConfig) {
 				rpcError(-32602, "Strumento mancante")
 				return
 			}
-			obs, err := o.read(r.Context(), p, params.Name, params.Arguments)
+			var catalog []object
+			for _, t := range p.tools() {
+				catalog = append(catalog, object{"name": t.name, "description": t.description, "parameters": t.schema()})
+			}
+			left := numberEnv("PILOT_AI_MAX_CALLS", 100, 500)
+			var receipt observation
+			raw, stopped, err := runCode(r.Context(), modelCall{name: params.Name, args: params.Arguments}, catalog, func(call modelCall) (observation, bool, error) {
+				if left == 0 {
+					return observation{}, true, toolLimit
+				}
+				left--
+				obs, e := o.read(r.Context(), p, call.name, call.args)
+				if strings.HasSuffix(call.name, "_plan") {
+					receipt = obs
+					return obs, true, e
+				}
+				return obs, false, e
+			})
+			if stopped && err == nil {
+				raw, _ = json.Marshal(receipt)
+			}
 			if errors.Is(err, badRead) || errors.Is(err, deniedRead) {
 				rpcError(-32602, err.Error())
 				return
@@ -125,8 +146,13 @@ func (o observer) mcpRoutes(r chi.Router, c *mcpConfig) {
 			if err != nil {
 				result = object{"isError": true, "content": []object{{"type": "text", "text": missingRead.Error()}}}
 			} else {
-				data, _ := json.Marshal(obs)
-				result = object{"isError": false, "content": []object{{"type": "text", "text": string(data)}}, "structuredContent": obs}
+				// Keep large numeric IDs intact and wrap non-object JS results for MCP.
+				if len(raw) > 0 && raw[0] != '{' {
+					raw, _ = json.Marshal(object{"result": raw})
+				}
+				var status struct{ Error string }
+				_ = json.Unmarshal(raw, &status)
+				result = object{"isError": status.Error != "", "content": []object{{"type": "text", "text": string(raw)}}, "structuredContent": raw}
 			}
 		default:
 			rpcError(-32601, "Metodo non disponibile")

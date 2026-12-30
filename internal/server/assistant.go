@@ -240,7 +240,7 @@ func (o observer) message(ctx context.Context, p principal, in chatInput) (chatR
 		task.finishAction("done")
 		task.Unlock()
 		s := task.snapshot()
-		usage, _ = json.Marshal(object{"started_at": s.Started, "actions": s.Actions, "calls": s.Calls, "retries": s.Retries, "tokens": s.Tokens, "microcents": s.Microcents})
+		usage, _ = json.Marshal(object{"started_at": s.Started, "actions": s.Actions, "calls": s.Calls, "retries": s.Retries, "tokens": s.Tokens, "input_tokens": s.InputTokens, "output_tokens": s.OutputTokens, "cached_tokens": s.CachedTokens, "model_rounds": s.ModelRounds, "microcents": s.Microcents})
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO assistant_turns(conversation_id,question,answer,model,sources,usage) VALUES($1,$2,$3,$4,$5,$6)", p.conversation, in.Message, reply.Answer, reply.Model, refs, usage)
 	if err == nil {

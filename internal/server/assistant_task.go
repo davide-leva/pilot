@@ -31,19 +31,23 @@ type taskAction struct {
 	State string `json:"state"`
 }
 type taskStatus struct {
-	Title      string       `json:"title,omitempty"`
-	Started    int64        `json:"started_at"`
-	Actions    []taskAction `json:"actions,omitempty"`
-	Partial    string       `json:"partial,omitempty"`
-	ID         string       `json:"task_id"`
-	Step       string       `json:"step"`
-	Calls      int          `json:"calls"`
-	Retries    int          `json:"retries"`
-	Tokens     int64        `json:"tokens"`
-	Microcents int64        `json:"microcents"`
-	Done       bool         `json:"done"`
-	Error      string       `json:"error,omitempty"`
-	Reply      *chatReply   `json:"reply,omitempty"`
+	Title        string       `json:"title,omitempty"`
+	Started      int64        `json:"started_at"`
+	Actions      []taskAction `json:"actions,omitempty"`
+	Partial      string       `json:"partial,omitempty"`
+	ID           string       `json:"task_id"`
+	Step         string       `json:"step"`
+	Calls        int          `json:"calls"`
+	Retries      int          `json:"retries"`
+	InputTokens  int64        `json:"input_tokens,omitempty"`
+	OutputTokens int64        `json:"output_tokens,omitempty"`
+	CachedTokens int64        `json:"cached_tokens,omitempty"`
+	ModelRounds  int          `json:"model_rounds,omitempty"`
+	Tokens       int64        `json:"tokens"`
+	Microcents   int64        `json:"microcents"`
+	Done         bool         `json:"done"`
+	Error        string       `json:"error,omitempty"`
+	Reply        *chatReply   `json:"reply,omitempty"`
 }
 type chatTask struct {
 	lang chatLanguage

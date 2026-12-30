@@ -95,6 +95,11 @@ func TestMCP(t *testing.T) {
 	}
 	invoke(token, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, origin, 202)
 	list := invoke(token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, origin, 200)
+	if !strings.Contains(list, `"name":"search"`) || !strings.Contains(list, `"name":"execute"`) || strings.Contains(list, `"name":"host_status"`) {
+		t.Fatal(list)
+	}
+	search := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"search","arguments":{"code":"() => tools.map(t=>t.name)"}}}`
+	list = invoke(token, search, origin, 200)
 	if !strings.Contains(list, "host_status") || strings.Contains(list, "docker_status") || strings.Contains(list, "service_diagnose") {
 		t.Fatal(list)
 	}
@@ -103,15 +108,15 @@ func TestMCP(t *testing.T) {
 	}
 	planner := issue(object{"scope": "docker:read docker:plan"})
 	tools := invoke(planner, `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`, origin, 200)
-	if !strings.Contains(tools, "stack_plan") || !strings.Contains(tools, `"readOnlyHint":false`) || strings.Contains(tools, "confirm") || strings.Contains(tools, "host_console") {
+	if !strings.Contains(invoke(planner, search, origin, 200), "stack_plan") || !strings.Contains(tools, `"readOnlyHint":false`) || strings.Contains(tools, "confirm") || strings.Contains(tools, "host_console") {
 		t.Fatal(tools)
 	}
-	blocked := invoke(planner, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"stack_plan","arguments":{"resource":"2","action":"docker.restart","container":"","stack":"app"}}}`, origin, 200)
+	blocked := invoke(planner, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"execute","arguments":{"code":"() => pilot.stack_plan({resource:'2',action:'docker.restart',container:'',stack:'app'})"}}}`, origin, 200)
 	if !strings.Contains(blocked, "-32602") {
 		t.Fatal(blocked)
 	}
 	run := func(name, id string) string {
-		return invoke(token, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":%q,"arguments":{"resource":%q}}}`, name, id), origin, 200)
+		return invoke(token, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"execute","arguments":{"code":"async () => await pilot.%s({resource:'%s'})"}}}`, name, id), origin, 200)
 	}
 	for _, v := range []string{run("host_status", "2"), run("docker_status", "1"), run("console", "1")} {
 		if !strings.Contains(v, "-32602") {
