@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"pilot/internal/agents"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,8 +37,8 @@ func main() {
 		}
 		*path = "/var/lib/pilot-agent/identity.json"
 		if *register {
-			if err := systemctl("cat", "pilot-agent.service"); err != nil {
-				log.Fatalf("Verifica systemd e l’installazione del pacchetto pilot-agent prima di registrare: %v", err)
+			if err := checkService(); err != nil {
+				log.Fatalf("Registrazione non avviata, invito non utilizzato: %v", err)
 			}
 		}
 	}
@@ -87,7 +88,13 @@ func main() {
 			if err := activateService(systemctl); err != nil {
 				log.Fatalf("Identità salvata. Avvio fallito (%v). Riprova con sudo systemctl enable pilot-agent && sudo systemctl restart pilot-agent", err)
 			}
-			log.Print("Agent registrato e servizio pilot-agent avviato. Verifica la connessione in Pilot.")
+			// Type=exec only confirms that systemd executed the binary. Catch
+			// immediate exits (invalid flags, unreadable identity) before reporting success.
+			time.Sleep(time.Second)
+			if err := systemctl("is-active", "--quiet", "pilot-agent.service"); err != nil {
+				log.Fatal("Identità salvata, servizio non attivo. Controlla sudo journalctl -u pilot-agent -n 30. Non è necessario registrare di nuovo l’agent.")
+			}
+			log.Print("Agent registrato. Servizio attivo, connessione a Pilot da verificare al primo heartbeat.")
 			return
 		}
 		*address, *console = pair.Service.Server, pair.Service.Console
@@ -150,6 +157,24 @@ func registerIdentity(path string, enroll func() (agents.KeyPair, error)) (agent
 	}
 	log.Printf("Identità precedente conservata in %s", backup)
 	return pair, nil
+}
+
+// Check the effective command, including local overrides and drop-ins.
+// Never log ExecStart: an older service may include credentials.
+func checkService() error {
+	out, err := exec.Command("/usr/bin/systemctl", "show", "--property=ExecStart", "--value", "pilot-agent.service").Output()
+	if err != nil {
+		return fmt.Errorf("verifica systemd e il pacchetto pilot-agent: %w", err)
+	}
+	return validateServiceCommand(string(out))
+}
+
+func validateServiceCommand(value string) error {
+	const expected = "/usr/bin/pilot-agent --systemd"
+	if strings.Count(value, "argv[]=") == 1 && strings.Contains(value, "argv[]="+expected+" ;") {
+		return nil
+	}
+	return errors.New("unità pilot-agent.service mancante o incompatibile. Verifica sudo systemctl cat pilot-agent.service e gli override in /etc/systemd/system. Il pacchetto richiede ExecStart=" + expected)
 }
 
 func systemctl(args ...string) error {

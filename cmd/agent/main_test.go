@@ -81,3 +81,20 @@ func TestServiceRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestValidateServiceCommand(t *testing.T) {
+	const service = "{ path=/usr/bin/pilot-agent ; argv[]=/usr/bin/pilot-agent --systemd ; ignore_errors=no ; }"
+	if err := validateServiceCommand(service); err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range []string{
+		"",
+		strings.Replace(service, "--systemd", "--token-file /var/lib/pilot-agent/token", 1),
+		strings.Replace(service, "--systemd", "--systemd --register", 1),
+		service + " ; " + service,
+	} {
+		if err := validateServiceCommand(unit); err == nil || strings.Contains(err.Error(), "token") {
+			t.Fatalf("expected a safe error for incompatible unit, got %v", err)
+		}
+	}
+}

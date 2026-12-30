@@ -154,11 +154,14 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 	}
 	if shell != "" {
 		if _, err := shellAccount(shell); err != nil {
-			return err
-		}
-		caps = append(caps, "console.shell.v1")
-		if _, err := exec.LookPath("/bin/bash"); err == nil {
-			caps = append(caps, "console.shell.pty.v1")
+			// A missing optional account must never prevent the first heartbeat.
+			log.Printf("Shell AI disabilitata per l’account %q: %v", shell, err)
+			shell = ""
+		} else {
+			caps = append(caps, "console.shell.v1")
+			if _, err := exec.LookPath("/bin/bash"); err == nil {
+				caps = append(caps, "console.shell.pty.v1")
+			}
 		}
 	}
 	if console || assistant || shell != "" {

@@ -208,3 +208,60 @@ func TestEnrollmentAndHeartbeat(t *testing.T) {
 		t.Fatal("host history, invitation cleanup or audit missing")
 	}
 }
+
+func TestHeartbeatWithoutAssistantAccount(t *testing.T) {
+	db := testdb.Open(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	hub, rpc, err := New(db, t.TempDir()+"/ca.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rpc.Stop()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go rpc.Serve(listener)
+	address := listener.Addr().String()
+	invite, err := hub.Invite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := Enroll(ctx, address, invite.Code, "test-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := Dial(address, pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	done := make(chan error, 1)
+	go func() {
+		done <- Stream(ctx, conn, true, false, "missing/pilot-account", "/docker", &Updater{version: "0.1.2"})
+	}()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("stream stopped before first heartbeat: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-tick.C:
+			var reported bool
+			err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM agents WHERE last_seen IS NOT NULL AND peer_ip IS NOT NULL AND version='0.1.2'
+				AND 'console.v1'=ANY(capabilities)
+				AND NOT capabilities && ARRAY['console.shell.v1','console.shell.pty.v1'])`).Scan(&reported)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reported {
+				cancel()
+				<-done
+				return
+			}
+		}
+	}
+}

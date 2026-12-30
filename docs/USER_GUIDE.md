@@ -99,6 +99,19 @@ The [agent protocol](../api/proto/agent.proto) also carries B03 snapshots. B02 a
 protoc --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. api/proto/agent.proto
 ```
 
+### Registered agent with no IP or version
+
+**Registered** means Pilot issued an identity. The IP, version and capabilities arrive with the first heartbeat. If the host stays in this state, check the service on the agent host before generating another invitation.
+
+```sh
+systemctl show pilot-agent -p FragmentPath -p DropInPaths -p ActiveState -p NRestarts
+sudo journalctl -u pilot-agent -n 30 --no-pager
+```
+
+The Debian package starts `/usr/bin/pilot-agent --systemd`. A local unit in `/etc/systemd/system` takes precedence over the packaged unit in `/usr/lib/systemd/system`. An error about an unknown `--token-file` flag indicates a legacy command. Back up the conflicting unit, switch to the packaged service, run `sudo systemctl daemon-reload` and enable and start the service. Keep `/var/lib/pilot-agent/identity.json` in place. If the service is running, verify that the host can reach the configured gRPC address and port.
+
+An `unknown user` error means the account configured for `--assistant-shell` does not exist on the host. Version 0.1.2 stops sending heartbeats in this case. Back up the identity file, correct the authorized account or clear `service.AssistantShell` to disable the AI shell, then restart the agent. With the fix, the agent logs a warning and continues reporting inventory without granting shell access.
+
 ## Search and notifications
 
 Open the **Ctrl+K** (**⌘K** on Mac) lens to find pages, services, hosts, topology, containers and provider resources. Select a result with arrows and press Enter. The bell collects the last 100 monitoring events, with warning filters and resets. Reading is personal. The **Activity** card shows the last 25 operations recorded.
