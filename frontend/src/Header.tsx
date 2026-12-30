@@ -1,3 +1,4 @@
+import { useInvaders } from './useInvaders'
 import { tr } from './i18n.ts'
 import { QuickTools } from './QuickTools'
 import React, { useEffect, useRef, useState } from 'react'
@@ -64,6 +65,8 @@ const groups: [string, MenuLink[]][] = [
   ],
 ]
 export function Header({ auth, page, category, dark, toggleTheme, logout }) {
+  // Easter egg: only the authenticated dashboard can unlock the lazy-loaded game.
+  const brand = useInvaders(!!auth && page === 'dashboard')
   const [open, setOpen] = useState(null)
   const root = useRef(null)
   const active =
@@ -118,6 +121,7 @@ export function Header({ auth, page, category, dark, toggleTheme, logout }) {
     <header className="pilot-header">
       <div className="wrap">
         <a
+          ref={brand}
           className="brand"
           href="#/dashboard"
           onClick={close}
