@@ -43,7 +43,7 @@ func TestDeploymentOrderingAndQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: labRepo, RepoID: 21}
+	cfg := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: testRepo, RepoID: 21}
 	cfg.Secrets = nil
 	config, _ := json.Marshal([]projects.Configuration{cfg})
 	t.Setenv("PILOT_PROJECTS", string(config))
@@ -52,7 +52,7 @@ func TestDeploymentOrderingAndQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent');
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('test-agent');
  INSERT INTO agents(id,host_id,certificate_hash,last_seen,capabilities) VALUES('agent',1,'hash',now(),ARRAY['compose.deploy.v1']);
  INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]')`)
 	if err != nil {
@@ -129,7 +129,7 @@ func TestAutomaticComposeChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := executor{api: api{db: db}}
-	cfg := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: labRepo, RepoID: 21}
+	cfg := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: testRepo, RepoID: 21}
 	cfg.Imported = true
 	cfg.Environment = "prod"
 	cfg.Secrets = nil
@@ -142,7 +142,7 @@ func TestAutomaticComposeChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent');
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('test-agent');
  INSERT INTO agents(id,host_id,certificate_hash,last_seen,capabilities) VALUES('agent',1,'hash',now(),ARRAY['compose.deploy.v3']);
  INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]')`)
 	if err != nil {

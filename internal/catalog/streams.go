@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,8 +114,8 @@ func (a Adapter) streamPlan(ctx context.Context, c *Change, doc map[string]any) 
 	ap, _ := netip.ParseAddrPort(w.Listen)
 	host, p, _ := net.SplitHostPort(w.Upstream)
 	target, _ := strconv.Atoi(p)
-	if StreamTarget(w.Upstream) == "" || host == proxyHost() || Lab && (w.Protocol == "tcp" && host != "gitea" || w.Protocol == "udp" && host != "studio") {
-		return errors.New("nel lab sono verificabili Git SSH su gitea e UDP su studio")
+	if StreamTarget(w.Upstream) == "" || host == proxyHost() {
+		return errors.New("destinazione dello stream non valida")
 	}
 	c.fields = map[string]any{"forwarding_host": host, "forwarding_port": float64(target), "incoming_port": float64(ap.Port())}
 	return nil
@@ -124,38 +123,16 @@ func (a Adapter) streamPlan(ctx context.Context, c *Change, doc map[string]any) 
 func (c Change) probeStream(ctx context.Context) error {
 	w := c.Comparison.Desired
 	ap, _ := netip.ParseAddrPort(w.Listen)
-	addr := net.JoinHostPort(proxyHost(), strconv.Itoa(int(ap.Port())))
 	for i := 0; i < 5; i++ {
 		select {
 		case <-ctx.Done():
 			return ErrProvider
 		case <-time.After(300 * time.Millisecond):
 		}
-		if !Lab || streamResponds(ctx, w, addr) {
-			n, e := liveNetwork(ctx)
-			if e == nil && n.Identity == c.network.Identity && reflect.DeepEqual(n.admin(), c.network.admin()) && n.check(w, ap.Port()) == nil {
-				return nil
-			}
+		n, e := liveNetwork(ctx)
+		if e == nil && n.Identity == c.network.Identity && reflect.DeepEqual(n.admin(), c.network.admin()) && n.check(w, ap.Port()) == nil {
+			return nil
 		}
 	}
 	return ErrProvider
-}
-func streamResponds(ctx context.Context, w Resource, addr string) bool {
-	conn, e := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, w.Protocol, addr)
-	if e != nil {
-		return false
-	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(time.Second))
-	if w.Protocol == "tcp" {
-		line, e := bufio.NewReaderSize(conn, 256).ReadSlice('\n')
-		return e == nil && strings.HasPrefix(string(line), "SSH-2.0-")
-	}
-	if _, e = conn.Write([]byte("pilot-check")); e != nil {
-		return false
-	}
-	var b [64]byte
-	n, e := conn.Read(b[:])
-	_, p, _ := net.SplitHostPort(w.Upstream)
-	return e == nil && string(b[:n]) == "studio-"+p
 }

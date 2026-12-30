@@ -41,7 +41,7 @@ type dnsOrder struct {
 }
 
 func (a Adapter) IssueDNS01(ctx context.Context, account *ecdsa.PrivateKey, zone, domain string) (Bundle, error) {
-	if Lab || a.Endpoint != Cloudflare || !ZoneID.MatchString(zone) || account == nil {
+	if a.Endpoint != Cloudflare || !ZoneID.MatchString(zone) || account == nil {
 		return Bundle{}, ErrUnsupported
 	}
 	order := dnsOrder{client: &acme.Client{Key: account, DirectoryURL: acme.LetsEncryptURL}, dns: a, zone: zone, lookup: net.DefaultResolver.LookupTXT}

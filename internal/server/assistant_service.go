@@ -9,7 +9,7 @@ import (
 )
 
 func canPublishService(p principal) bool {
-	if !p.terminal.matches(p) || p.conversation == "" || !copilotEnabled() || catalog.Lab {
+	if !p.terminal.matches(p) || p.conversation == "" || !copilotEnabled() {
 		return false
 	}
 	for _, scope := range []string{"console:session", "services:read", "dns:read", "dns:plan", "proxy:read", "proxy:plan", "certs:read", "network:read", "docker:read"} {

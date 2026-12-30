@@ -13,7 +13,7 @@ func TestPublication(t *testing.T) {
 	p := Publication{Endpoint: "http://10.0.0.9:81", Target: "10.0.0.2", Domain: "app.example.com", Upstream: "https://10.1.0.5", TLS: true, Websocket: true}
 	t.Setenv("PILOT_PROVIDER_WRITES", "0")
 	t.Setenv("PILOT_SERVICE_PUBLISH_ORIGIN", p.Endpoint)
-	if !PublicationEnabled(p.Endpoint) || PublicationEnabled("http://10.0.0.3:81") || Writable(p.Endpoint) || Writable(Cloudflare) != Lab {
+	if !PublicationEnabled(p.Endpoint) || PublicationEnabled("http://10.0.0.3:81") || Writable(p.Endpoint) || Writable(Cloudflare) {
 		t.Fatal("unexpected permissions")
 	}
 	proxy := Snapshot{"certs": {{Domain: "*.example.com", Key: "42/*.example.com", Expires: time.Now().Add(time.Hour).Format(time.RFC3339)}}}

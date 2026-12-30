@@ -33,7 +33,7 @@ Inventory, topology and metrics require only read access. VM and LXC management 
 - **Network Topology** — Pilot detects networks and hosts. The topology integrates the PVE inventory and also supports manual equipment and links.
 - **Docker** — Pilot shows updates, shared networks, container dependencies, published ports, volumes and bind mount. Dependencies can be consulted before intervention on containers.
 - **Log and Monitoring** — Live log of host, container and Compose services, optional historical with VictoriaLogs, availability controls and maintenance windows.
-- **Provider and publication** — Inventory and reconciliation for Cloudflare and Nginx Proxy Manager, DNS management, proxy and certificates. The lab includes the [verification cases for routes, redirects and streams](./ARCHITECTURE.md#shared-networks-proxies-and-streams).
+- **Provider and publication** — Inventory and reconciliation for Cloudflare and Nginx Proxy Manager, DNS management, proxy and certificates. See the [verification cases for routes, redirects and streams](./ARCHITECTURE.md#shared-networks-proxies-and-streams).
 
 ### Deployment and assistant
 

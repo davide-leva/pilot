@@ -127,7 +127,7 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 			return result, errors.New("Inventario " + s.provider + " non leggibile. Verifica la connessione e le credenziali.")
 		}
 	}
-	if err = p.Inspect(sources[1].snapshot, sources[0].snapshot); errors.Is(err, catalog.ErrCertificateMissing) && !catalog.Lab {
+	if err = p.Inspect(sources[1].snapshot, sources[0].snapshot); errors.Is(err, catalog.ErrCertificateMissing) {
 		if _, _, err = dnsSource(ctx, tx, p.Domain); err != nil {
 			return result, err
 		}

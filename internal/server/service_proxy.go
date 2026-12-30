@@ -42,7 +42,7 @@ func syncServiceProxy(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Va
 	request, cancel := context.WithTimeout(ctx, certificateTimeout)
 	defer cancel()
 	snapshot, item, err := adapter.UpdateServiceRoute(request, rule)
-	if errors.Is(err, catalog.ErrCertificateMissing) && rule.TLS && !catalog.Lab {
+	if errors.Is(err, catalog.ErrCertificateMissing) && rule.TLS {
 		if _, _, err = issueCertificate(request, db, tx, v, user, adapter, domain, 0); err != nil {
 			return false, err
 		}

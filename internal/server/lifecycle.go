@@ -64,7 +64,7 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 	}
 	endpoint := providerURL(provider)
 	var zone, domain string
-	dns01 := !catalog.Lab && in.Kind == "certs" && (in.Action == "create" || in.Action == "renew" || in.Action == "migrate")
+	dns01 := in.Kind == "certs" && (in.Action == "create" || in.Action == "renew" || in.Action == "migrate")
 	if !catalog.StaticWritable(endpoint) && !(dns01 && catalog.PublicationEnabled(endpoint)) {
 		return nil, 409, "Scritture non abilitate per questo provider"
 	}

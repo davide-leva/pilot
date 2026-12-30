@@ -38,7 +38,7 @@ func TestChatDNSCreate(t *testing.T) {
 	must(err)
 	h := Router(db, fstest.MapFS{}, nil, engine, vault)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
-	ref, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://lab/test", Value: "TEST_ONLY"})
+	ref, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://dc1/test", Value: "TEST_ONLY"})
 	must(err)
 	zone := strings.Repeat("a", 32)
 	_, err = db.Exec(`INSERT INTO providers(kind,endpoint,zone,zone_id,revision,secret_id,healthy,checked_at) VALUES('cloudflare',$1,'avel.space',$2,'one',$3,true,now())`, catalog.Cloudflare, zone, ref)

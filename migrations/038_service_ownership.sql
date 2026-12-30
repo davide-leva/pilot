@@ -1,6 +1,6 @@
 -- +goose Up
 -- Only resources actually created for a service are deleted with it.
--- Static entries, imported bindings and laboratory fixtures remain external.
+-- Static entries and imported bindings remain external.
 ALTER TABLE resource_bindings ADD COLUMN created_by_service boolean NOT NULL DEFAULT false,
  ADD CONSTRAINT service_resource_kind CHECK (NOT created_by_service OR
  (service_id IS NOT NULL AND ((provider='npm' AND kind='routes') OR

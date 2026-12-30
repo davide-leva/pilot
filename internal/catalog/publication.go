@@ -24,7 +24,7 @@ func PublicationEnabled(endpoint string) bool {
 	}
 	_, err := ProxyIP(settings.Get("PILOT_PROXY_IP"))
 	return Writable(endpoint) && Writable(Cloudflare) ||
-		!Lab && err == nil && endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/")
+		err == nil && endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/")
 }
 
 // ProxyIP is the client-facing address, independent of the management URL.
@@ -311,7 +311,7 @@ func (a Adapter) UpdateServiceRoute(ctx context.Context, rule Binding) (Snapshot
 	if !ok {
 		return nil, empty, ErrUnsupported
 	}
-	if !Lab && rule.TLS && live.TLS && !validAssignment(state, previous.Domain, live.CertificateID) {
+	if rule.TLS && live.TLS && !validAssignment(state, previous.Domain, live.CertificateID) {
 		return nil, empty, errors.New("Il certificato assegnato al proxy non è valido per il dominio.")
 	}
 	if Compare(state, []Binding{rule}, true)[0].Status == "aligned" {
@@ -336,7 +336,7 @@ func (a Adapter) UpdateServiceRoute(ctx context.Context, rule Binding) (Snapshot
 			return false
 		}
 		live, ok = find(state)
-		return ok && (Lab || !rule.TLS || validAssignment(state, previous.Domain, live.CertificateID)) && Compare(state, []Binding{rule}, true)[0].Status == "aligned"
+		return ok && (!rule.TLS || validAssignment(state, previous.Domain, live.CertificateID)) && Compare(state, []Binding{rule}, true)[0].Status == "aligned"
 	})
 	if err != nil {
 		return nil, empty, err

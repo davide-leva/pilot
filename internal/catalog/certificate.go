@@ -77,7 +77,7 @@ func (a Adapter) uploadBundle(ctx context.Context, id int, b Bundle) error {
 }
 
 func (a Adapter) InstallDNS01(ctx context.Context, domain string, b Bundle, id int, previous string) (int, error) {
-	if Lab || a.Endpoint == Cloudflare || (!PublicationEnabled(a.Endpoint) && !StaticWritable(a.Endpoint)) || a.Token == "" || b.Leaf == nil || len(b.Leaf.DNSNames) != 1 || b.Leaf.DNSNames[0] != domain || !b.Leaf.NotAfter.After(time.Now()) {
+	if a.Endpoint == Cloudflare || (!PublicationEnabled(a.Endpoint) && !StaticWritable(a.Endpoint)) || a.Token == "" || b.Leaf == nil || len(b.Leaf.DNSNames) != 1 || b.Leaf.DNSNames[0] != domain || !b.Leaf.NotAfter.After(time.Now()) {
 		return 0, ErrUnsupported
 	}
 	creating := id == 0
@@ -200,7 +200,7 @@ func planCertificateMigration(s Snapshot, source Resource) *CertificateMigration
 }
 
 func (a Adapter) MigrateCertificate(ctx context.Context, p Prepared, state Snapshot, replacement int) error {
-	if Lab || p.Kind != "certs" || p.Action != "migrate" || p.Migration == nil || replacement <= 0 {
+	if p.Kind != "certs" || p.Action != "migrate" || p.Migration == nil || replacement <= 0 {
 		return ErrUnsupported
 	}
 	id, _, _ := strings.Cut(p.Item.Key, "/")

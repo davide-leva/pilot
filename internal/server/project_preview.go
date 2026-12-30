@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"pilot/internal/catalog"
 	"time"
 
 	"pilot/internal/projects"
@@ -113,7 +112,7 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 		}
 		if !releaseProvidersWritable() {
 			blockers = append(blockers, "Enable writes and configure HTTPS providers before deploying a domain.")
-		} else if !healthy && !c.InsecureLab {
+		} else if !healthy {
 			blockers = append(blockers, "Refresh the proxy inventory before deployment.")
 		}
 		if occupied {
@@ -140,32 +139,6 @@ func (a api) projectList(v *secrets.Vault) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
 		views := make([]map[string]any, 0, len(configs))
-		if catalog.Lab {
-			c, e := a.studio(ctx)
-			if e == nil {
-				view, e := a.projectView(ctx, c)
-				if e != nil {
-					unavailable(w)
-					return
-				}
-				var sha string
-				var received time.Time
-				if a.db.QueryRowContext(ctx, "SELECT sha,received_at FROM lab_pushes WHERE repo_id=$1 ORDER BY received_at DESC LIMIT 1", c.Repository.ID).Scan(&sha, &received) == nil {
-					view["sha"] = sha
-					view["received_at"] = received
-					if c.Commit(ctx, sha) {
-						view["issue"] = c.Inspect(ctx, sha)
-					} else {
-						view["issue"] = "Gitea non conferma il commit."
-					}
-				}
-				view["origin"] = "http://127.0.0.1:8191"
-				views = append(views, view)
-			} else if e != sql.ErrNoRows {
-				unavailable(w)
-				return
-			}
-		}
 		for _, p := range configs {
 			c, authErr := a.configuredProject(ctx, v, p)
 			view, err := a.projectView(ctx, c)

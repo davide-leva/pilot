@@ -6,37 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"pilot/internal/catalog"
 	"pilot/internal/projects"
 	"pilot/internal/secrets"
 )
-
-func studioPolicy() projects.Policy {
-	return projects.Policy{Name: "studio", Host: "pilot-lab-agent", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "registry:5000/pilotlab/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
-}
-
-func (a api) studio(ctx context.Context) (projects.Connector, error) {
-	var id int64
-	err := a.db.QueryRowContext(ctx, "SELECT repo_id FROM lab_pushes ORDER BY received_at,repo_id LIMIT 1").Scan(&id)
-	policy := studioPolicy()
-	policy.Domain, policy.Provider = "release.pilot.test", "npm"
-	policy.Port, policy.Publish = 9000, 9000
-	policy.Healthcheck, policy.Rollback, policy.Monitor = true, true, true
-	return projects.Connector{Policy: policy, Repository: projects.Repository{ID: id, Name: labRepo}, Origin: "http://gitea:3000", Token: os.Getenv("LAB_READER"), InsecureLab: true}, err
-}
-
-func (a api) labWorkflow(w http.ResponseWriter, r *http.Request) {
-	c, err := a.studio(r.Context())
-	if err != nil || chi.URLParam(r, "project") != c.Name {
-		fail(w, 404, "Progetto non disponibile")
-		return
-	}
-	a.workflow(w, r, c, []byte(os.Getenv("LAB_HOOK")))
-}
 
 func (a api) workflow(w http.ResponseWriter, r *http.Request, c projects.Connector, key []byte) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -50,7 +25,7 @@ func (a api) workflow(w http.ResponseWriter, r *http.Request, c projects.Connect
 			return
 		}
 	}
-	if r.Header.Get("X-Gitea-Event") == "push" && !c.InsecureLab {
+	if r.Header.Get("X-Gitea-Event") == "push" {
 		var push struct {
 			Ref, After string
 			Repository projects.Repository
@@ -216,10 +191,6 @@ func (a api) configuredProject(ctx context.Context, v *secrets.Vault, p projects
 
 func (a api) projectHook(v *secrets.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if catalog.Lab && chi.URLParam(r, "project") == "studio" {
-			a.labWorkflow(w, r)
-			return
-		}
 		configs, err := a.configurations(r.Context())
 		if err != nil {
 			unavailable(w)

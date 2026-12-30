@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"pilot/internal/catalog"
 	"pilot/internal/logs"
 	"pilot/internal/operations"
 	"pilot/internal/secrets"
@@ -315,9 +314,6 @@ func (o observer) projectFacts(ctx context.Context, p principal, key string, r *
 		return missingRead
 	}
 	var names []string
-	if catalog.Lab {
-		names = append(names, "studio")
-	}
 	for _, cfg := range configs {
 		names = append(names, cfg.Name)
 	}

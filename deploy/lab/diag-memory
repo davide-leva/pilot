@@ -1,2 +1,0 @@
-#!/bin/sh
-awk '/^MemTotal:/ {print "total_kib=" $2} /^MemAvailable:/ {print "available_kib=" $2}' /proc/meminfo

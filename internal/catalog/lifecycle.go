@@ -28,7 +28,7 @@ type Prepared struct {
 
 func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared, error) {
 	var zero Prepared
-	migrating := !Lab && m.Kind == "certs" && m.Action == "migrate"
+	migrating := m.Kind == "certs" && m.Action == "migrate"
 	if !StaticWritable(a.Endpoint) && !(m.Kind == "certs" && (m.Action == "create" || m.Action == "renew" || migrating) && PublicationEnabled(a.Endpoint)) {
 		return zero, ErrUnsupported
 	}
@@ -167,12 +167,8 @@ func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared
 			p.body = b
 			switch k {
 			case "certs":
-				if Lab {
-					p.body = map[string]any{"provider": "other", "nice_name": w.Domain}
-				} else {
-					// Production DNS-01 runs in Pilot, only after confirmation.
-					p.body = nil
-				}
+				// Production DNS-01 runs in Pilot, only after confirmation.
+				p.body = nil
 			case "routes", "locations":
 				origin := ProxyOrigin(w.Upstream)
 				if origin == "" {
@@ -212,7 +208,7 @@ func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared
 					return zero, ErrUnsupported
 				}
 				h, port, _ := net.SplitHostPort(w.Upstream)
-				if h == proxyHost() || Lab && (w.Protocol == "tcp" && h != "gitea" || w.Protocol == "udp" && h != "studio") {
+				if h == proxyHost() {
 					return zero, ErrUnsupported
 				}
 				var info struct {
@@ -299,15 +295,11 @@ func (p Prepared) matches(r Resource) bool {
 }
 func (a Adapter) Execute(ctx context.Context, zone string, p Prepared) (Snapshot, Resource, error) {
 	var empty Resource
-	if !StaticWritable(a.Endpoint) || p.path == "" || !Lab && p.Kind == "certs" && p.Action != "delete" {
+	if !StaticWritable(a.Endpoint) || p.path == "" || p.Kind == "certs" && p.Action != "delete" {
 		return nil, empty, ErrUnsupported
 	}
 	var reply any
-	if Lab && p.Kind == "certs" && p.Action != "delete" {
-		if e := a.labCertificate(ctx, p); e != nil {
-			return nil, empty, e
-		}
-	} else if p.body == nil {
+	if p.body == nil {
 		if a.request(ctx, p.method, p.path, nil, &reply) != nil {
 			return nil, empty, ErrProvider
 		}

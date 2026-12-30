@@ -37,7 +37,7 @@ func certificateDomain(raw string) string {
 func dnsSource(ctx context.Context, tx *sql.Tx, domain string) (zone, revision string, err error) {
 	var name string
 	base := strings.TrimPrefix(domain, "*.")
-	if catalog.Lab || domain == "" || certificateDomain(domain) != domain || tx.QueryRowContext(ctx, "SELECT zone_id,zone,revision FROM providers WHERE kind='cloudflare' AND endpoint=$1 FOR SHARE", catalog.Cloudflare).Scan(&zone, &name, &revision) != nil || !catalog.ZoneID.MatchString(zone) || name == "" || base != name && !strings.HasSuffix(base, "."+name) {
+	if domain == "" || certificateDomain(domain) != domain || tx.QueryRowContext(ctx, "SELECT zone_id,zone,revision FROM providers WHERE kind='cloudflare' AND endpoint=$1 FOR SHARE", catalog.Cloudflare).Scan(&zone, &name, &revision) != nil || !catalog.ZoneID.MatchString(zone) || name == "" || base != name && !strings.HasSuffix(base, "."+name) {
 		return "", "", errZone
 	}
 	return zone, revision, nil
@@ -137,7 +137,7 @@ func issueCertificate(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Va
 
 func renewDue(parent context.Context, db *sql.DB, v *secrets.Vault) {
 	endpoint := providerURL("npm")
-	if catalog.Lab || !catalog.PublicationEnabled(endpoint) && !catalog.StaticWritable(endpoint) {
+	if !catalog.PublicationEnabled(endpoint) && !catalog.StaticWritable(endpoint) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(parent, certificateTimeout)

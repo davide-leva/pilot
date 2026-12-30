@@ -27,11 +27,11 @@ def listeners(pid):
 
 
 def inventory():
-    name = os.environ.get("PILOT_NPM_CONTAINER", "pilot-lab-npm-1")
-    template = "{{json .State.Pid}} {{.HostConfig.NetworkMode}} {{.Id}} {{json .NetworkSettings.Ports}}"
-    pid, network, identity, ports = docker("inspect", "-f", template, name).split(" ", 3)
-    if int(pid) <= 0 or network in ("host", "none") or network.startswith("container:") or (name == "pilot-lab-npm-1" and (network != "pilot-lab_default" or any(json.loads(ports).values()))):
-        raise ValueError("unexpected NPM namespace or host publication")
+    name = os.environ["PILOT_NPM_CONTAINER"]
+    template = "{{json .State.Pid}} {{.HostConfig.NetworkMode}} {{.Id}}"
+    pid, network, identity = docker("inspect", "-f", template, name).split(" ", 2)
+    if int(pid) <= 0 or network in ("host", "none") or network.startswith("container:"):
+        raise ValueError("unexpected NPM namespace")
     published = []
     ids = docker("ps", "-q").split()
     for line in docker("inspect", "-f", "{{json .NetworkSettings.Ports}}", *ids).splitlines():
@@ -48,8 +48,12 @@ def inventory():
     )
 
 
-sock = Path(os.environ.get("PILOT_INVENTORY_SOCKET", ".inventory/feed/live"))
-if sock.exists():
+if not os.environ.get("PILOT_NPM_CONTAINER"):
+    sys.exit("Set PILOT_NPM_CONTAINER to the NPM container name")
+sock = Path(os.environ["PILOT_INVENTORY_SOCKET"])
+if sock.name != "live" or not sock.is_absolute() or sock.parent.stat().st_mode & 0o077:
+    sys.exit("Use an absolute socket path ending in /live in a private directory")
+if sock.is_socket() and not sock.is_symlink():
     sock.unlink()
 with socket.socket(socket.AF_UNIX) as server:
     server.bind(str(sock))

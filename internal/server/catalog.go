@@ -70,7 +70,7 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 		r.Get(path, admin(func(w http.ResponseWriter, r *http.Request) {
 			var args []any
 			if path == "/providers" {
-				args = []any{providerURL("npm"), catalog.Cloudflare, catalog.StaticWritable(providerURL("npm")), catalog.StaticWritable(catalog.Cloudflare), catalog.Writable(providerURL("npm")), catalog.Writable(catalog.Cloudflare), !catalog.Lab && (catalog.PublicationEnabled(providerURL("npm")) || catalog.StaticWritable(providerURL("npm")))}
+				args = []any{providerURL("npm"), catalog.Cloudflare, catalog.StaticWritable(providerURL("npm")), catalog.StaticWritable(catalog.Cloudflare), catalog.Writable(providerURL("npm")), catalog.Writable(catalog.Cloudflare), (catalog.PublicationEnabled(providerURL("npm")) || catalog.StaticWritable(providerURL("npm")))}
 			}
 			var data []byte
 			if a.db.QueryRowContext(r.Context(), "SELECT coalesce(json_agg(items),'[]') FROM ("+query+")items", args...).Scan(&data) != nil {
@@ -101,11 +101,6 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 	r.Post("/projects/{project}/webhook", admin(a.registerHook(v)))
 	r.Post("/projects/{project}/check-build", admin(a.checkBuild(v)))
 	r.Post("/projects/{project}/gitea", a.projectHook(v))
-	if catalog.Lab {
-		r.Post("/lab/gitea/push", a.labPush)
-		r.Get("/lab/projects", admin(a.labProjects))
-		r.Get("/lab/gitea", admin(func(w http.ResponseWriter, r *http.Request) { a.labGitStatus(w, r, v) }))
-	}
 	r.Post("/reconcile/resources/plan", admin(a.lifecycle(v, false)))
 	r.Post("/reconcile/resources/confirm", admin(a.lifecycle(v, true)))
 	if catalog.StaticWritable(catalog.Cloudflare) {
@@ -126,9 +121,6 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 	r.Post("/providers/{kind}/sync", admin(func(w http.ResponseWriter, r *http.Request) { a.syncProvider(w, r, v) }))
 	r.Get("/resources/{kind}", admin(a.resources))
 	r.Post("/resources/{kind}/adopt", admin(a.adoptResource(v)))
-	if catalog.Lab {
-		r.Put("/lab/fixtures/{kind}", admin(a.resources))
-	}
 }
 
 func finishCatalog(w http.ResponseWriter, r *http.Request, tx *sql.Tx, message string, id any) {
@@ -214,7 +206,7 @@ func (a api) service(w http.ResponseWriter, r *http.Request, v *secrets.Vault) {
 		return
 	}
 	if len(input.Paths) > 0 {
-		if r.Method != "POST" || catalog.Lab || instance.Get("PILOT_PROXY_IP") == "" || len(input.Paths) > 32 {
+		if r.Method != "POST" || instance.Get("PILOT_PROXY_IP") == "" || len(input.Paths) > 32 {
 			fail(w, 400, "Puoi aggiungere fino a 32 percorsi alla creazione di un servizio con proxy configurato.")
 			return
 		}
@@ -232,17 +224,15 @@ func (a api) service(w http.ResponseWriter, r *http.Request, v *secrets.Vault) {
 		}
 	}
 	user := ctx.Value(userKey{}).(int64)
-	if r.Method != "POST" || catalog.Lab {
+	if r.Method != "POST" {
 		message := "Service saved · " + input.Name
-		if !catalog.Lab {
-			synced, e := syncServiceProxy(ctx, a.db, tx, v, user, id)
-			if e != nil {
-				fail(w, 409, "Servizio non salvato. Verifica del proxy NPM fallita. "+e.Error())
-				return
-			}
-			if synced {
-				message = "Service saved and NPM proxy verified · " + input.Name
-			}
+		synced, e := syncServiceProxy(ctx, a.db, tx, v, user, id)
+		if e != nil {
+			fail(w, 409, "Servizio non salvato. Verifica del proxy NPM fallita. "+e.Error())
+			return
+		}
+		if synced {
+			message = "Service saved and NPM proxy verified · " + input.Name
 		}
 		finishCatalog(w, r, tx, message, id)
 		return
@@ -415,15 +405,14 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if r.Method == http.MethodGet {
-		// Read status, snapshot and bindings in one statement. Readers can
-		// still see the last commit while a publication holds the row lock.
-		gate := currentProvider
-		if r.URL.Query().Get("cached") == "true" {
-			gate = savedInventory
-		}
-		var data []byte
-		err := a.db.QueryRowContext(ctx, `SELECT coalesce((
+	// Read status, snapshot and bindings in one statement. Readers can
+	// still see the last commit while a publication holds the row lock.
+	gate := currentProvider
+	if r.URL.Query().Get("cached") == "true" {
+		gate = savedInventory
+	}
+	var data []byte
+	err := a.db.QueryRowContext(ctx, `SELECT coalesce((
             SELECT json_agg(item||jsonb_build_object(
                 'type',CASE WHEN b.resource IS NULL THEN 'external' WHEN b.service_id IS NULL THEN 'static' ELSE 'managed' END,
                 'service_id',b.service_id,
@@ -432,61 +421,15 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
             FROM jsonb_array_elements(p.snapshot->$2::text) item
             LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind=$2 AND b.resource=item->>'key'
         ),'[]') FROM providers p WHERE p.kind=$1 AND p.endpoint=$3 AND `+gate, provider, kind, providerURL(provider)).Scan(&data)
-		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, 409, "Inventario non disponibile. Pilot riprova automaticamente.")
-			return
-		}
-		if err != nil {
-			unavailable(w)
-			return
-		}
-		w.Write(data)
-		return
-	}
-	tx, err := a.db.BeginTx(ctx, nil)
-	if err != nil {
-		unavailable(w)
-		return
-	}
-	defer tx.Rollback()
-	var rev string
-	err = tx.QueryRowContext(ctx, `SELECT revision FROM providers p WHERE kind=$1 AND endpoint=$2 AND `+currentProvider+` FOR SHARE`, provider, providerURL(provider)).Scan(&rev)
 	if errors.Is(err, sql.ErrNoRows) {
-		fail(w, 409, "Inventario sconosciuto. Verifica il provider e aggiorna i dati.")
+		fail(w, 409, "Inventario non disponibile. Pilot riprova automaticamente.")
 		return
 	}
 	if err != nil {
 		unavailable(w)
 		return
 	}
-	// The isolated laboratory seeds known fixtures before the first exercise.
-	if !catalog.Lab {
-		fail(w, 403, "La provenienza è assegnata da Pilot")
-		return
-	}
-	var input struct {
-		Key, Revision string
-		Service       int64 `json:"service_id"`
-	}
-	if !bodyJSON(w, r, &input) || input.Revision != rev || input.Key == "" || input.Service < 0 {
-		fail(w, 409, "Fixture non valida")
-		return
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO resource_bindings(provider,kind,resource,service_id,desired)
- SELECT p.kind,$2,$3,nullif($4::bigint,0),item FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->$2::text) item
- WHERE p.kind=$1 AND item->>'key'=$3 AND (
- ($4=0 AND (($2='locations' AND item->>'domain'='studio.pilot.test') OR ($2='redirects' AND item->>'domain'='www.pilot.test') OR ($2='streams' AND item->>'upstream' LIKE 'studio:%')))
- OR EXISTS(SELECT FROM services s WHERE s.id=$4 AND ((s.domain=coalesce(item->>'domain',item->>'name') AND s.domain LIKE '%.pilot.test') OR ($2='streams' AND item->>'upstream'='gitea:2222' AND s.domain='gitea.pilot.test'))))
- ON CONFLICT DO NOTHING`, provider, kind, input.Key, input.Service)
-	if err != nil {
-		unavailable(w)
-		return
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		fail(w, 409, "Fixture non disponibile")
-		return
-	}
-	finishCatalog(w, r, tx, "Lab resource · "+kind, kind)
+	w.Write(data)
 }
 
 const healthError = "Controlla percorso, codici HTTP, intervalli (multipli di 5 tra 5 e 300 s), timeout (1–10 s) e soglia (1–10)."

@@ -3,9 +3,6 @@ package catalog
 import "testing"
 
 func TestProviderGate(t *testing.T) {
-	if Lab {
-		t.Skip("gate di produzione")
-	}
 	t.Setenv("PILOT_NPM_URL", "https://proxy.example:81/")
 	t.Setenv("PILOT_PROVIDER_WRITES", "0")
 	if Writable(Cloudflare) || Writable("https://proxy.example:81") {
@@ -22,9 +19,6 @@ func TestProviderGate(t *testing.T) {
 }
 
 func TestStaticGate(t *testing.T) {
-	if Lab {
-		t.Skip("production only")
-	}
 	const panel = "http://npm.example:81"
 	t.Setenv("PILOT_NPM_URL", panel)
 	t.Setenv("PILOT_PROVIDER_WRITES", "0")

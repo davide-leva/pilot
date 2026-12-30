@@ -1,2 +1,0 @@
-#!/bin/sh
-df -Pk / | awk 'NR==2 {print "free_kib=" $4;print "used_kib=" $3}'

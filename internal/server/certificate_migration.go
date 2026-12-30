@@ -83,7 +83,7 @@ func panelAdapter(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, endpoint, token string) catalog.Adapter {
 	a := catalog.Adapter{Endpoint: endpoint, Token: token}
-	if catalog.Lab || endpoint == catalog.Cloudflare {
+	if endpoint == catalog.Cloudflare {
 		return a
 	}
 	rows, err := q.QueryContext(ctx, `SELECT m.source_key,d.domain,d.certificate_id,d.fingerprint

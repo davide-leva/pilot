@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"pilot/internal/catalog"
 	"pilot/internal/projects"
 	"pilot/internal/secrets"
 )
@@ -36,9 +35,6 @@ func scopeOf(c projects.Connector) string {
 }
 func (a api) configurations(ctx context.Context) ([]projects.Configuration, error) {
 	raw := os.Getenv("PILOT_PROJECTS")
-	if catalog.Lab {
-		raw = ""
-	}
 	configs, err := projects.Configurations(raw)
 	if err != nil {
 		return nil, err
@@ -65,9 +61,6 @@ func (a api) configurations(ctx context.Context) ([]projects.Configuration, erro
 	return configs, nil
 }
 func (a api) project(ctx context.Context, name string) (projects.Connector, error) {
-	if catalog.Lab && name == "studio" {
-		return a.studio(ctx)
-	}
 	configs, err := a.configurations(ctx)
 	if err != nil {
 		return projects.Connector{}, err
@@ -88,7 +81,7 @@ func (a api) saveImport(w http.ResponseWriter, r *http.Request, p projects.Confi
 	ctx := r.Context()
 	previous, err := a.project(ctx, p.Name)
 	refresh := err == nil && previous.Imported && previous.Origin == p.Origin && previous.Repository.ID == p.RepoID && previous.Repository.Name == p.Repo && previous.Branch == p.Branch && previous.Environment == p.Environment
-	if !refresh && err != sql.ErrNoRows || catalog.Lab && p.Name == "studio" {
+	if !refresh && err != sql.ErrNoRows {
 		fail(w, 409, "Nome già usato. Ogni ambiente deve avere un nome univoco.")
 		return
 	}

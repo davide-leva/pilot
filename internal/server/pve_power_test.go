@@ -119,7 +119,7 @@ func TestPVEPower(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	send("admin", "POST", "pve", pve.Config{Name: "Lab", Endpoint: remote.URL, TokenID: "pilot@pve!read", Token: "read-secret", CA: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: remote.Certificate().Raw}))}, 200)
+	send("admin", "POST", "pve", pve.Config{Name: "Datacenter", Endpoint: remote.URL, TokenID: "pilot@pve!read", Token: "read-secret", CA: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: remote.Certificate().Raw}))}, 200)
 	var in = powerConfirmation{VMID: 101, Name: "Studio", Node: "alpha", Action: "reboot", Confirm: true}
 	source := func() string {
 		var rows []struct {

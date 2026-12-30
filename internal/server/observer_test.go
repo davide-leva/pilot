@@ -52,7 +52,7 @@ func TestObserverServicePermissions(t *testing.T) {
 	ctx := context.Background()
 	if _, err := db.Exec(`INSERT INTO users(username,password_hash) VALUES('admin','unused');
  INSERT INTO services(name,domain,upstream,tls,websocket) VALUES('Studio','studio.example','http://target:9000',true,false);
- INSERT INTO secrets(id,ref,ciphertext,version) VALUES('key','secret://lab/npm','PRIVATE',1);
+ INSERT INTO secrets(id,ref,ciphertext,version) VALUES('key','secret://dc1/npm','PRIVATE',1);
  INSERT INTO providers(kind,endpoint,zone,secret_id,revision,healthy,checked_at,snapshot)
  VALUES('npm','http://npm:81','','key','v',true,now(),'{"routes":[{"domain":"studio.example","enabled":false,"upstream":"PRIVATE"}]}')`); err != nil {
 		t.Fatal(err)

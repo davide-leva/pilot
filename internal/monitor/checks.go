@@ -241,7 +241,7 @@ func (t Service) periods() map[string]int {
 func (s *Service) configure(proxyIP string, bound bool, current bool, route catalog.Resource) {
 	s.IP = proxyIP
 	ip, err := netip.ParseAddr(proxyIP)
-	s.Published = !catalog.Lab && bound && err == nil && allowedAddress(ip) && s.Config.Valid()
+	s.Published = bound && err == nil && allowedAddress(ip) && s.Config.Valid()
 	if !s.Published {
 		return
 	}

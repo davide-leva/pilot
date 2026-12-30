@@ -1,5 +1,3 @@
-//go:build !pilotlab
-
 package pilot
 
 import "embed"

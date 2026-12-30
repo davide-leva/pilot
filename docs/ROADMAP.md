@@ -73,7 +73,7 @@ For B10 try a single HTTPS rule first. Then change a Studio path by keeping othe
 ## First development cycle
 
 - [x] **B01.1** Create servers, migrations, Compose configuration and availability controls. Try a clean start and a second start on the same volume.
-- [x] **B01.2** Describe in OpenAPI login, session, errors and readings of the first inventory. Compare answers with the expected formats from `frontend/src/api.js`, including Docker inspection.
+- [x] **B01.2** Describe in OpenAPI login, session, errors and readings of the first inventory. Compare answers with the expected formats from `frontend/src/api.ts`, including Docker inspection.
 - [x] **B01.3** Serve the real build and connect the login. Make explicit features still unavailable. The dashboard integrates provider and service data from B09.
 - [x] **B02.1** Define in Protobuf registration, identity, capacity, heartbeat and snapshot. Try two agents with equal host names and distinct certificates.
 - [x] **B02.2** Connect a test agent, stop the stream and verify reconnection and expiration of the online state.
@@ -161,7 +161,7 @@ The test uses PostgreSQL and simulated responses from providers, without product
 ## B10 · Reconciliation and exposure
 
 - [x] **B10.1** Compare inventories with local associations. Show differences, conflicts, missing objects and unknown data. Locally edit static values A, AAAA, CNAME and proxy destinations.
-- [x] **B10.2** In the lab, plan and confirm the first HTTPS rule with TLS, check the state again before writing and test the convergence without repeated scripts. Integrate DNS changes and outcome checks.
+- [x] **B10.2** Plan and confirm the first HTTPS rule with TLS, check the state again before writing and test the convergence without repeated scripts. Integrate DNS changes and outcome checks.
 - [x] **B10.3** Manage Studio paths and redirects by preserving the other rules, custom guidelines and query.
 - [x] **B10.4** Check binding capabilities, actual ratings and Docker publications. Manage TCP/UDP streams and test Gitea without altering administrative SSH.
 
@@ -174,16 +174,16 @@ The test uses PostgreSQL and simulated responses from providers, without product
 
 ## B12 · Projects and releases
 
-- [x] **B12.1** In the lab show Studio in Deployment → Projects. Verify identity, signature, deduplication and reading of the two files to the received SHA. Compare statements with Pilot permissions and report missing references.
+- [x] **B12.1** Show the imported repository in Deployment → Projects. Verify identity, signature, deduplication and reading of the two files to the received SHA. Compare statements with Pilot permissions and report missing references.
 - [x] **B12.2** Check the full `workflow_run` availability on the connector, manage success and failure and verify the origin of the digest for the commit. Deduplicate the releases and test a branch advance during the build.
-- [x] **B12.3** Extend repository configuration and permissions outside the lab, validate resources and the Compose solved and present the preview of the verified release.
+- [x] **B12.3** Extend repository configuration and permissions, validate resources and the Compose solved and present the preview of the verified release.
 
 
 ## B13 · Deploy
 
 - [x] **B13.1** Plan with expiry confirmation, dependency control and release bound to SHA and digest.
 - [x] **B13.2** Compose performed by the agent on the dedicated Docker, with verified secret and delivered via mTLS.
-- [x] **B13.3** Verification of managed resources in the lab, HTTPS control and periodic monitoring.
+- [x] **B13.3** Verification of managed resources, HTTPS control and periodic monitoring.
 - [x] Historical **B13.4**, notification on the panel and verified restoration. Tested HTTP 503 and block for irreversible migration.
 - [x] **B13.5** Starting from verified workflows, excluding competing operations on the node and scrap of the outdated automatic builds.
 
@@ -192,7 +192,7 @@ The test uses PostgreSQL and simulated responses from providers, without product
 - [x] **B14.1** Common catalog with permissions for scope and resource, origin, sample date, stale data indication and audit.
 - [x] **B14.2** Persistent conversations per owner, context rebuilt by the server, expiration and protection of competitors.
 - [x] **B14.3** OpenAI Responses and Ollama with tools, consumption limits and capacity verification. Tested adapters with test servers.
-- [x] **B14.4** AvelStudio panel, sources, resumption of conversations and guided responses in the lab.
+- [x] **B14.4** AvelStudio panel, sources, resumption of conversations and guided responses.
 - [x] **B14.5** MCP Observer on Streamable HTTP with OAuth delegates tokens. Check parity of readings with chat, expiration, signature, audience, client identity and resource isolation.
 
 ## B15 · Copilot
@@ -201,7 +201,7 @@ The test uses PostgreSQL and simulated responses from providers, without product
 - [x] Delegate console with distinct privileges, revocation, controlled execution and rereading of the outcome.
 - [x] Diagnosis for service, targeted restoration of the still container and persistent account.
 
-The [test report](AUDIT_FRONTEND.md) distinguishes navigation checks from operational tests and validations still needed outside the lab.
+The [test report](AUDIT_FRONTEND.md) distinguishes navigation checks from operational tests and validations still needed on production infrastructure.
 
 ## B16 · Scoped automatic recovery
 

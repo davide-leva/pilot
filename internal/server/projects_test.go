@@ -19,38 +19,43 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"pilot/internal/catalog"
 	"pilot/internal/projects"
 	"pilot/internal/secrets"
 	"pilot/internal/testdb"
 )
+
+const testRepo = "team/studio"
+
+func studioPolicy() projects.Policy {
+	return projects.Policy{Name: "studio", Host: "test-agent", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "registry:5000/team/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
+}
 
 func TestVerifiedBuild(t *testing.T) {
 	db := testdb.Open(t)
 	a := api{db: db}
 	sha := strings.Repeat("a", 40)
 	key := bytes.Repeat([]byte("k"), 32)
-	repo := projects.Repository{ID: 1, Name: "pilotlab/studio"}
+	repo := projects.Repository{ID: 1, Name: "team/studio"}
 	run := projects.Run{ID: 7, SHA: sha, Branch: "main", Repository: repo, Path: "build.yml@refs/heads/main", Event: "push", Status: "completed", Conclusion: "success"}
 	event := projects.Event{Repository: repo, Action: "completed", Run: run}
 	event.Workflow.Path = ".gitea/workflows/build.yml"
-	c := projects.Connector{Policy: studioPolicy(), Repository: repo, Token: "read-only", InsecureLab: true}
+	c := projects.Connector{Policy: studioPolicy(), Repository: repo, Token: "read-only"}
 	hash := func(s string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(s))) }
 	config := `{"config":{"Labels":{"org.opencontainers.image.revision":"` + sha + `"}}}`
 	manifest := `{"schemaVersion":2,"config":{"digest":"` + hash(config) + `"},"layers":[{"digest":"` + hash("layer") + `"}]}`
 	digest := hash(manifest)
 	bad := false
-	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fixture := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v2/") {
 			if r.Header.Get("Authorization") != "" {
 				t.Error("Git token in registry")
 			}
 			switch r.URL.Path {
-			case "/v2/pilotlab/studio/manifests/" + digest:
+			case "/v2/team/studio/manifests/" + digest:
 				if !bad {
 					fmt.Fprint(w, manifest)
 				}
-			case "/v2/pilotlab/studio/blobs/" + hash(config):
+			case "/v2/team/studio/blobs/" + hash(config):
 				fmt.Fprint(w, config)
 			default:
 				t.Error(r.URL.Path)
@@ -73,7 +78,7 @@ func TestVerifiedBuild(t *testing.T) {
 			if r.URL.Query().Get("ref") != sha {
 				t.Error("read mutable branch")
 			}
-			body := "version: 1\nname: studio\ndeploy: {host: pilot-lab-agent, stack: studio, compose: compose.yml, triggers: [{event: build.success, workflow: build, branch: main}]}\nsecrets: {API_KEY: secret://studio/api-key}"
+			body := "version: 1\nname: studio\ndeploy: {host: test-agent, stack: studio, compose: compose.yml, triggers: [{event: build.success, workflow: build, branch: main}]}\nsecrets: {API_KEY: secret://studio/api-key}"
 			if strings.HasSuffix(path, "compose.yml") {
 				body = "services:\n  studio:\n    image: " + c.Image + "\n    environment:\n      API_KEY: ${API_KEY}"
 			}
@@ -90,8 +95,11 @@ func TestVerifiedBuild(t *testing.T) {
 		}
 	}))
 	defer fixture.Close()
+	previous := http.DefaultTransport
+	http.DefaultTransport = fixture.Client().Transport
+	defer func() { http.DefaultTransport = previous }()
 	c.Origin = fixture.URL
-	c.Image = strings.TrimPrefix(c.Origin, "http://") + "/pilotlab/studio"
+	c.Image = strings.TrimPrefix(c.Origin, "https://") + "/team/studio"
 	send := func(kind string, code int, status string) {
 		t.Helper()
 		body, _ := json.Marshal(event)
@@ -128,7 +136,7 @@ func TestReleasePreview(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.Open(t)
 	a := api{db: db}
-	c := projects.Connector{Policy: studioPolicy(), Origin: "https://git.test", Repository: projects.Repository{ID: 1, Name: labRepo}}
+	c := projects.Connector{Policy: studioPolicy(), Origin: "https://git.test", Repository: projects.Repository{ID: 1, Name: testRepo}}
 	c.Port = 9000
 	c.Publish = 19000
 	policy, _ := json.Marshal(c.Policy)
@@ -142,7 +150,7 @@ func TestReleasePreview(t *testing.T) {
 	if err != nil || len(view["blockers"].([]string)) != 2 {
 		t.Fatal(view, err)
 	}
-	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent');
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('test-agent');
  INSERT INTO agents(id,host_id,certificate_hash,last_seen) VALUES('agent',1,'hash',now());
  INSERT INTO host_samples(host_id,collected_at,address,metrics) VALUES(1,now(),'192.0.2.1','{"network":{"listeners_available":true,"listeners":[{"port":19000,"protocol":"tcp"}]}}');
  INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]');
@@ -170,9 +178,6 @@ func TestReleasePreview(t *testing.T) {
 }
 
 func TestConfiguredRepository(t *testing.T) {
-	if catalog.Lab {
-		t.Skip("standard server routes")
-	}
 	ctx := context.Background()
 	db := testdb.Open(t)
 	if err := Bootstrap(ctx, db, "test-password-3"); err != nil {
@@ -182,7 +187,7 @@ func TestConfiguredRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PILOT_PROJECTS", `[{"name":"web","origin":"https://git.example.test","repo":"team/web","repo_id":13,"workflow":"build","branch":"main","stack":"web","host":"lab","service":"web","image":"registry.test/team/web","secrets":{"DB":"secret://web/db"}}]`)
+	t.Setenv("PILOT_PROJECTS", `[{"name":"web","origin":"https://git.example.test","repo":"team/web","repo_id":13,"workflow":"build","branch":"main","stack":"web","host":"dc1","service":"web","image":"registry.test/team/web","secrets":{"DB":"secret://web/db"}}]`)
 	router := Router(db, fstest.MapFS{}, nil, nil, v)
 	call(t, router, "GET", "projects", "", "", 401)
 	token := call(t, router, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
@@ -229,7 +234,7 @@ func TestProjectInjection(t *testing.T) {
 	t.Setenv("PILOT_PROJECTS", "[]")
 	router := Router(db, fstest.MapFS{}, nil, nil, v)
 	token := call(t, router, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
-	config := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: labRepo, RepoID: 13}
+	config := projects.Configuration{Policy: studioPolicy(), Origin: "https://git.example.test", Repo: testRepo, RepoID: 13}
 	config.Name = "sample"
 	config.Secrets["API_KEY"] = "secret://sample/api-key"
 	config.Image = "registry.example.test/team/studio"
@@ -293,7 +298,7 @@ func TestProjectInjection(t *testing.T) {
 	raw, _ = json.Marshal(plan)
 	call(t, router, "POST", "projects/sample/injection", string(raw), token, 409)
 	call(t, router, "PUT", "projects/sample", `{"revision":1,"variable":"API_KEY","secret_id":"other"}`, token, 403)
-	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('pilot-lab-agent'),('pilot-lab-agent');
+	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('test-agent'),('test-agent');
  INSERT INTO agents(id,host_id,certificate_hash) VALUES('current',1,'hash');
  INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]')`)
 	if err != nil {

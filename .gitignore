@@ -7,10 +7,6 @@ dist/
 /.pilot-agent/
 /deploy/pilot-agent
 
-/deploy/lab/pilot-server
-/frontend/dist-lab/
-/deploy/lab/.inventory/
-
 /backups/
 *.pilot
 

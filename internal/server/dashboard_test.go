@@ -47,7 +47,7 @@ func TestDashboardCards(t *testing.T) {
 	check("admin", "PUT", "[]", 200, "[]")
 	path = "/api/dashboard/layout"
 	check("reader", "GET", "", 200, `{"cards":`+cards+`,"settings":{},"widths":{},"columns":{}}`)
-	const pveLayout = `{"cards":["pveNodes","pveGuests","pveStorage"],"settings":{"pveNodes":["lab:pve1"]},"widths":{"pveGuests":3},"columns":{"pveNodes":4,"pveGuests":1,"pveStorage":2}}`
+	const pveLayout = `{"cards":["pveNodes","pveGuests","pveStorage"],"settings":{"pveNodes":["dc1:pve1"]},"widths":{"pveGuests":3},"columns":{"pveNodes":4,"pveGuests":1,"pveStorage":2}}`
 	check("reader", "PUT", pveLayout, 200, pveLayout)
 	check("reader", "GET", "", 200, pveLayout)
 	const layout = `{"cards":["uptime"],"settings":{"uptime":[2,5]},"widths":{"uptime":2,"hostStatus":2},"columns":{"activity":4}}`

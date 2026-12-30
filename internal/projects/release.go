@@ -42,7 +42,6 @@ type Connector struct {
 	Policy
 	Repository                   Repository
 	Origin, Token, RegistryToken string
-	InsecureLab                  bool
 }
 
 var commitPattern = regexp.MustCompile("^[a-f0-9]{40}$")
@@ -204,11 +203,7 @@ func (c Connector) verifyImage(ctx context.Context, sha, digest string) bool {
 	if !ok {
 		return false
 	}
-	scheme := "https://"
-	if c.InsecureLab {
-		scheme = "http://"
-	}
-	registry := scheme + host + "/v2/" + path
+	registry := "https://" + host + "/v2/" + path
 	auth := ""
 	if c.RegistryToken != "" {
 		auth = "Bearer " + c.RegistryToken

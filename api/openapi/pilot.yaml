@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Pilot
   version: 0.11.0
-  description: "Pilot v2 inventory, operations, secrets, logs, reconciliation and monitoring. The /lab endpoints require a pilotlab build."
+  description: "Pilot v2 inventory, operations, secrets, logs, reconciliation and monitoring."
 servers:
 - url: /api
 security:
@@ -881,7 +881,7 @@ paths:
           description: "Changed or expired resource"
   /reconcile/plan:
     post:
-      summary: "Lab preview on an existing rule"
+      summary: "Preview changes to an existing rule"
       requestBody:
         required: true
         content:
@@ -900,7 +900,7 @@ paths:
           description: "Conflict or unverified capability"
   /reconcile/confirm:
     post:
-      summary: "Read, apply and verify a change in the lab"
+      summary: "Apply and verify a confirmed change"
       requestBody:
         required: true
         content:
@@ -917,26 +917,6 @@ paths:
           description: "Plan expired, changed or already used"
         '502':
           description: "Failed verification, result of recovery in the message"
-  /lab/gitea:
-    get:
-      summary: "Last verified push and lab HTTPS and SSH checks"
-      responses:
-        '200':
-          description: "Distinct results and, if present, push SHA"
-  /lab/gitea/push:
-    post:
-      summary: "Test a pilotlab/studio notification on main without deploying"
-      security: []
-      parameters:
-      - {name: X-Gitea-Signature, in: header, required: true, schema: {type: string}, description: "HMAC SHA-256 hexadecimal of the original body"}
-      - {name: X-Gitea-Event, in: header, required: true, schema: {type: string, enum: [push]}}
-      responses:
-        '200':
-          description: "Commit Verified via API"
-        '403':
-          description: "Signature not valid"
-        '409':
-          description: "Repository or commit not verified"
   /health:
     get:
       security: []

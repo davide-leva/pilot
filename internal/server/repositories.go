@@ -2,12 +2,10 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
-	"pilot/internal/catalog"
 	"pilot/internal/projects"
 	"strconv"
 	"strings"
@@ -72,15 +70,6 @@ func (a api) repositories(v *secrets.Vault) http.HandlerFunc {
 				row.Scope = scopeOf(projects.Connector{Policy: p.Policy, Origin: p.Origin, Repository: projects.Repository{ID: p.RepoID, Name: p.Repo}})
 			}
 			index.Projects = append(index.Projects, row)
-		}
-		if catalog.Lab {
-			c, e := a.studio(ctx)
-			if e == nil {
-				index.Projects = append(index.Projects, repositoryProject{ID: c.Name, Repo: "http://127.0.0.1:8191/" + c.Repository.Name, RepoID: c.Repository.ID, Branch: c.Branch})
-			} else if e != sql.ErrNoRows {
-				unavailable(w)
-				return
-			}
 		}
 		if origin != "" && index.Warning == "" {
 			if err := index.fetch(ctx, string(token)); err != nil {

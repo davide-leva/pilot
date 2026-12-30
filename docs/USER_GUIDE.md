@@ -319,49 +319,11 @@ From **Infrastructure → Services** register a domain, an upstream HTTP or HTTP
 
 Pilot supports a Cloudflare zone and an Nginx Proxy Manager instance. To change the zone or target, disconnect the provider and configure it again. The disconnection also eliminates the local associations of that provider. The rotation of secret keeps them.
 
-### Local provider lab
-
-On Linux, with local Docker, Compose, OpenSSL, Python 3, iproute2 and installed development dependencies, run `make lab`. The Compose `pilot-lab` project uses a database, vault and separate volumes. Passwords are generated in `deploy/lab/.env` at the first start. Keep the file together with the volumes and use only test data.
-
-| Interface | Access |
-| --- | --- |
-| [Pilot · Settings](http://127.0.0.1:8190/#/settings) | `admin` and `LAB_ADMIN` password |
-| [Nginx Proxy Manager](http://127.0.0.1:8181) | `admin@pilot.test` and `LAB_NPM` password |
-| [Gitea · pilotlab/studio](http://127.0.0.1:8191/pilotlab/studio) | `pilotlab` and `LAB_GITEA` password |
-| [Lookalyke](http://127.0.0.1:4100) | At first login create a local account. Use the `main` sandbox. |
-
-The server compiled with the `pilotlab` tag uses the Cloudflare API simulated by [Lookalyke](https://lookalyke.dev/docs/services/cloudflare/). Nginx Proxy Manager turns into the official container. The services are on an internal Docker network. Only the gateway publishes the four interfaces on loopback. Proxy ports 80 and 443 are not published. The laboratory does not change public DNS and cannot issue Let's Encrypt certificates.
-
-`make lab` makes Pilot accessible only after checking both providers and synchronizing inventories. The boot script configures secret, `pilot.test`, four DNS records, Studio Proxy, Studio Release and Gitea, two paths, one redirect and two streams. After a change in the local panels, press **Verify** in Pilot to update the inventory. Repeat `make lab` to renew the expired NPM token and restore missing examples. `make lab-stop` stops the lab and preserves volumes.
-
 ### Comparing inventories
 
-In **Resources → Reconciliation** press **Verification of inventories** to reread providers. Comparison includes only static resources or associated with a service. For a test create a static record in the lab, open **Edit** and save a new expected value. In **Reconciliation**, it checks the difference and confirms the application on the provider.
+In **Resources → Reconciliation**, refresh the provider inventories. Pilot compares static resources and resources linked to a service. Review the differences and confirm the changes you want to apply.
 
-The managed proxy inherits from the target service, TLS and WebSocket. The presence of the association in the inventory is verified for certificates. Managed DNS records keep the data of the first association as reference. For static resources, saving only updates the expected value in Pilot. To apply the differences in the standard version, enable the [scripts on providers](#write-access-to-configured-providers).
-
-### Apply a change in the lab
-
-With `make lab`, the setup generates a self-signed certificate for `studio.pilot.test` and uploads it to NPM if it is missing or expired. The certificate remains in the lab. To try HTTPS, set the Studio Proxy like **Member States**, open **Resources → Reconciliation**, press **Edit**, select **TLS with local certificate** and save. For DNS you can use the previous example.
-
-Press **Preview** to reread the provider. Check the differences and press **Confirm and apply** within five minutes. Each plan covers only one existing resource and can only be confirmed once. Another inventory verification invalidates the plan. Changes to the root of proxies with multiple advanced domains or directives and DNS changes other than A, AAAA or CNAME are excluded from this stream.
-
-Pilot rereads inventory after writing. For proxies also check Nginx and send an internal HEAD request to the root of the domain, without following redirect. For HTTPS, check the name and certificate. A 4xx response indicates that the proxy responds, without attesting the health of the application. In case of error of the Pilot proxy control attempts to restore modified fields if they retain the newly written values. If the outcome remains uncertain, check the provider's panel before retrying.
-
-### Studio and Git in the lab
-
-In **Resources → Paths**, **Redirect** and **Stream TCP/UDP** you can consult the NPM rules. In **Reconciliation**, static values are changed and differences are confirmed. The lab is preparing these cases.
-
-- **Studio** has two paths with custom header. Changing `/api/` from `http://studio:9000` to `http://studio:9001` leaves the root unchanged and `/assets/`. Pilot rereads the entire list and controls the port that he answered.
-- **www.pilot.test** responds with a redirect 302 to Studio. You can change destination, code, and path conservation and query. NPM handles the latter with one option. Pilot checks the answer without following the destination.
-- **UDP** forwards from `npm:19000` to `studio:9000`. The 9001 port offers a second test destination. The control sends a datagram and identifies the port from the answer.
-- **Gitea** is in the catalog with DNS, HTTPS proxy, certified and stream Git SSH internal `npm:2222 → gitea:2222`. The **Gitea** service detail separately shows the HTTPS outcome, the SSH banner and the verified commit. Access from the browser uses the local HTTP gateway on port 8191. Doors 22 and 2222 are not published on the host.
-
-The `node --env-file=deploy/lab/.env deploy/lab/check.mjs` command tests the initial rules after `make lab`. Use a lab without any competition changes. The test temporarily changes the fixtures, reports them to the initial values and causes a checked error to verify the restoration.
-
-In [Deployment → Projects](http://127.0.0.1:8190/#/deployment/projects), the lab shows the last distinct push of Studio, the verified SHA, the permissions and the outcome of the control on the files. On a new project, the setup adds the four files to `.pilot/` on `main`. The `secret://studio/api-key` reference can be missing. The setup lets those who manage the lab choose the value.
-
-Gitea retains the test repository in the lab volumes. The first start creates a commit on `main`. The signed webhook uses the `LAB_HOOK` key. Internal APIs travel to HTTP on the isolated Docker network. Use only test data. The Studio runner publishes an image in the internal registry and an artifact Gitea Actions. A push alone does not allow a deployment.
+The managed proxy inherits from the target service, TLS and WebSocket. The presence of the association in the inventory is verified for certificates. Managed DNS records keep the data of the first association as reference. For static resources, saving only updates the expected value in Pilot. To apply the differences, enable [provider writes](#write-access-to-configured-providers).
 
 ## Deployment → Projects
 
@@ -436,7 +398,7 @@ The recovery only records verified releases, without booting automatic deploymen
 
 1. In **Settings → Provider → Gitea** uses a token with access to the repository and Actions, `write:repository` and webhook management permissions. Gitea also enables `read:user` and `read:package` for private packages. The server keeps the token of the provider in the vault, without duplicating it by project.
 2. **Settings → Instance** checks the **Public URL**. Pilot records an [webhook Gitea](https://docs.gitea.com/usage/webhooks/) for `push` and `workflow_run` at `<public URL>/api/projects/<name>/gitea`. The HMAC key is generated internally and saved encrypted. Use an HTTPS URL that can be reached from Gitea. On a remote server `localhost` points to the Gitea server itself. Changing URLs or saving the provider initiates synchronization of imported projects. In the summary, the date of the last signed event is checked. If the registration fails, correct the settings and press **Register webhook** without repeating the import. For already imported projects you can also run `docker compose exec -T server /pilot-server register-hook PROJECT_NAME`. The external import legacy projects maintain the dedicated credentials.
-3. In the repository add the following two files. The `.gitea/workflows/build.yml` workflow must publish the image with the OCI `org.opencontainers.image.revision` label equal to the complete SHA. Publish the artifact v4 `pilot-release` with the `release.json` file only according to the [Contract B12.2](ARCHITECTURE.md#b122--release-identity). A functioning example for the lab is in [publish.mjs](../deploy/lab/runner/publish.mjs).
+3. In the repository add the following two files. The `.gitea/workflows/build.yml` workflow must publish the image with the OCI `org.opencontainers.image.revision` label equal to the complete SHA. Publish the artifact v4 `pilot-release` with the `release.json` file only according to the [Contract B12.2](ARCHITECTURE.md#b122--release-identity).
 4. In **Summary**, choose the release to be examined or open **Chronology** to check out the last 30 executions. A repository policy change requires a new build.
 5. In **Secrets** create or rotate the project value. To reuse a secret already associated with the stack or target service, select it next to the variable. In **Permissions** enable the destination and, if necessary, the project resources. Permissions are persistent. Save them doesn't start the deployment.
 6. **Injection Verification** rechecks the release, permissions and versions in the vault. The server prepares the `NAME=value` variables in memory, without interpolating or returning the values. The verification does not change container or file. During the Pilot deployment, recheck permissions and send the variables to the agent on mTLS.
@@ -484,22 +446,17 @@ Open **Operations → Monitoring**. Pilot samples services in the background and
 - **Host and traffic** opens the last two hours history. The traffic selector allows you to switch from total physical interfaces to a single interface, including virtual ones.
 - **Rules** supports services, hosts, containers and certificates. The preview shows the notice text. Pilot replaces `{service}`, `{host}`, `{container}` or `{domain}` with the resource concerned when taking the rule. For example, choose a host, disk greater than 90%, duration 300 seconds and channel Panel. An episode generates only one alarm and one return. Missing samples interrupt the duration and do not produce a return. Certificates require an NPM inventory checked for less than 15 minutes.
 
-The lab launches a console-free agent, with the dedicated Docker daemon socket only, and controls `http://gitea:3000` from the internal network. The agent observes its own containerized environment. After two samples you can select `eth0` in the host tab.
-
 ### Optional channels
 
 For Telegram create the `secret://monitor/telegram` secret with the bot token in the vault and set `PILOT_TELEGRAM_CHAT_ID` in `.env`. After `make up` explicitly choose Telegram in the rule. Invitations include the name of the rule, resource, severity and type of event. If the response is lost, delivery remains unconfirmed and Pilot does not retry automatically.
 
 To extend the storage of `PILOT_VICTORIAMETRICS_URL` metrics with the HTTP or HTTPS base of the instance and relaunch `make up`. The server exports the available numerical metrics and the availability of services via `/api/v1/import/prometheus`. The Pilot interface consults PostgreSQL. The extended history is consulted in VictoriaMetrics.
 
+### Deploy a verified build
 
-### Deploy Studio
-
-With `make lab` the `runtime` service starts Docker in an **privileged** container dedicated to the lab. He doesn't mount the host's Docker socket. Only the agent shares the volume of the socket. The runner remains on the CI network. Use only trusted code and test data. The setup updates the original B12 manifest if it still corresponds exactly to the fixture. In the presence of changes, compare the four files with the Manifest tab.
-
-1. In [Projects → Studio](http://127.0.0.1:8190/#/deployment/projects/studio/overview) configure the `secret://studio/api-key` test secret. Enable destination and resources in **Permissions**.
+1. Open the imported project in **Deployment → Projects**. Configure its secret references and authorize the target host and required provider resources.
 2. Choose a verified build, press **Verify and deploy** and check the digest, secret versions, and provider differences in the dialog. Confirmation is valid once and expires after five minutes.
-3. Follow the outcome in the history. Pilot checks `release.pilot.test/api/health` HTTPS response via NPM on the internal network and repeats verification every minute. The lab DNS is simulated by Lookalyke. The original `studio.pilot.test` test service remains independent.
+3. Follow the deployment in the project history. Check the release status and the configured health checks before proceeding.
 4. To deploy the next builds activate the automatic deployment. A new push alone leaves the release unchanged. Waiting builds are compared by execution number and attempt.
 
 For an external agent, docker CLI, the Compose v2 plugin with support for `--wait` and access to the local socket. For private registers prepare the authentication of reading on the node. The token of the connector remains on the server. The container environment is accessible to Docker administrators. Domain deploy requires enabled providers and managed resources already associated with the service, including a valid certificate. Without domain, the Compose deploy is independent of the providers.
@@ -508,7 +465,7 @@ For an irreversible migration set `deploy.irreversible: true` in the release man
 
 ## Assistant and MCP
 
-In the [local lab](http://127.0.0.1:8190/#/dashboard), open **AI** in the header. The default assistant uses live Pilot data without calling external models. Try “What is the latest healthy release of Studio?” or “Which hosts are online?” Use the selector to reopen a saved conversation. Each source shows a timestamp and flags missing, partial or outdated results.
+On the dashboard, open **AI** in the header. The default assistant uses live Pilot data without calling external models. Try “What is the latest healthy release of my project?” or “Which hosts are online?” Use the selector to reopen a saved conversation. Each source shows a timestamp and flags missing, partial or outdated results.
 
 Chat and MCP are independent and disabled by default. Configure the server service and recreate it to apply changes. Only the Pilot administrator can use chat. The default mode (`PILOT_AI_MODE=copilot`) supports planning. Set `PILOT_AI_MODE=observer` and recreate the server to restrict chat to diagnostics. Monitoring rules run independently of chat.
 
@@ -522,7 +479,7 @@ Ask «Prepare a plan to restart the Studio stack» to a model with tools. Altern
 
 The chat can create A, AAAA and CNAME records in the configured Cloudflare zone, with the same write permissions of the catalog. In read-only mode, Pilot asks to switch to Operations. In Operations shows name, type, destination, TTL and proxy before confirmation. In Full Access, the provider is explicitly requested and rereads. Private IPs only use DNS. The record is still visible in the public DNS. The default TTL is automatic.
 
-Copilot can also propose the alignment of a single DNS record or a route already managed by the lab providers. For deploys, select the last verified build, apply project controls and binds the secret versions. The secret values remain in the vault. The proposals appear in the chat room, with a five-minute deadline. For Docker, the plan expires after ten minutes.
+Copilot can also propose the alignment of a single DNS record or a route already managed by the configured providers. For deploys, select the last verified build, apply project controls and binds the secret versions. The secret values remain in the vault. The proposals appear in the chat room, with a five-minute deadline. For Docker, the plan expires after ten minutes.
 
 ### Host Console
 
@@ -544,7 +501,7 @@ During an answer, open the indicator above the message box to see the steps in o
 
 **Warning** — In Full Access, Pilot immediately executes new Docker, restore, deployment, DNS and proxy requests in the conversation. Earlier proposals keep their original status. The model can also run shell commands without further confirmation on **all enabled hosts**, including hosts that connect during the conversation. Commands can delete data. The model receives command output, which may contain confidential information. Automatic filtering can miss credentials.
 
-To enable a host, install the updated Agent and start it with `--assistant-shell pilot-ai`, indicating an existing Linux account with the necessary privileges. The account name is configured locally. The old `--assistant-console` flag alone does not enable the shell. Human interactive access remains separate. To check the configuration in the lab, use `/console 2 id -un` if 2 is the pilot-console-lab ID. The ID indicates where to run that command. Confirmation applies to all enabled hosts. In the lab, the account is `pilot-ai`.
+To enable a host, install the updated Agent and start it with `--assistant-shell pilot-ai`, indicating an existing Linux account with the necessary privileges. The account name is configured locally. The old `--assistant-console` flag alone does not enable the shell. Human interactive access remains separate. To check the account on host 2, run `/console 2 id -un`. Replace 2 with your host ID. Full Access applies to all enabled hosts.
 
 **Agent console** shows in real time the same Bash session used by AI. It opens at the first command on each host with Bash and an agent that exposes `console.shell.pty.v1`. Commands share directory and variables. The keyboard acts on the AI account. During a Pilot command, you can stop it with Ctrl+C. Hiding the panel keeps the shell active and occupies the host console channel. Use `exit` to get rid of it. Previous agents still run single commands without shared consoles. With **Revoke**, you return to read-only mode and delete the Full Access stored for that chat. By closing the panel, the ongoing intervention continues until the page is connected. When the chat is closed, Pilot releases the console. Also passing to another chat you release the console. Reopening the conversation in Full Access, Pilot requires a new proxy to the server automatically. The proxy expires at the end of the login or after 90 seconds without contact. The changes already applied remain. With `/outcome` you can recover the last account of the conversation interventions.
 
@@ -554,7 +511,7 @@ New and saved answers support Markdown, tables and code blocks. OpenAI and Ollam
 
 The client checks type, fields, tones and sizes. Unknown or invalid blocks remain readable code. The cards represent the model's response and can contain errors. To verify the data use the links to the sources added by the server. The model cannot create actions, upload images or insert active links.
 
-To try OpenAI in the lab set `PILOT_AI_ENABLED=1`, `PILOT_AI_PROVIDER=openai` and `PILOT_AI_MODEL` in `deploy/lab/.env`, then run `make lab`. Only with this provider the server uses an additional private network and a limited CONNECT relay to `api.openai.com:443`. TLS verification remains on the server. Create the test key in the lab vault under **Deployment → Secrets**, `pilot` scope, `openai` name. You do not need to restart the server after saving the key. To return to local responses set `PILOT_AI_PROVIDER=guided` and rerun `make lab`. Use an OpenAI test and laboratory data project without confidential information.
+To use OpenAI, set `PILOT_AI_ENABLED=1`, `PILOT_AI_PROVIDER=openai` and `PILOT_AI_MODEL` in the server environment. Recreate the server and store the API key under **Deployment → Secrets** with scope `pilot` and name `openai`. Saving the key takes effect without a restart. To return to local responses, set `PILOT_AI_PROVIDER=guided` and recreate the server.
 
 Set `PILOT_AI_ENABLED=1` and choose `PILOT_AI_PROVIDER`.
 
@@ -611,9 +568,9 @@ Each list contains strings. Use `"*"` only to delegate all the resources of the 
 
 The standard configuration starts in read-only mode. To enable only manual operations on static resources set `PILOT_STATIC_WRITES=1` to `.env` and restart with `make up`. For NPM, use HTTPS. On a trusted private network, an HTTP panel also requires `PILOT_STATIC_NPM_ORIGIN` equal to the exact origin configured. The token of the provider must have the necessary permissions. This switch does not enable general scripts.
 
-To allow plans with confirmation set `PILOT_PROVIDER_WRITES=1` and use a token limited to the Cloudflare zone or configure `PILOT_NPM_URL` with the HTTPS origin of the NPM API. Pilot verifies the TLS chain of management. Route controls use the same hostname on ports 80 and 443 with the domain name in the Host field and SNI. The lab uses its own isolated endpoints.
+To allow plans with confirmation set `PILOT_PROVIDER_WRITES=1` and use a token limited to the Cloudflare zone or configure `PILOT_NPM_URL` with the HTTPS origin of the NPM API. Pilot verifies the TLS chain of management. Route controls use the same hostname on ports 80 and 443 with the domain name in the Host field and SNI.
 
-For streams on NPM 2.17.1, run the feed on the Linux node hosting Docker and NPM, in a private directory. Set `PILOT_NPM_CONTAINER` on the container name, `PILOT_INVENTORY_SOCKET` on a path ending in `/live` in that directory and start `python3 deploy/lab/listeners.py`. Launch the server with `PILOT_INVENTORY_DIR` set to the directory and `docker compose -f compose.yaml -f deploy/compose.streams.yaml up -d --build`. The feed only exposes the inventory, without transferring the Docker socket. NPM listens in its namespace and does not manage binding on a specific host IP. Docker publications remain on the board of directors.
+For NPM 2.17.1 streams, run [the inventory feed](../deploy/listeners.py) on the Linux host running Docker and NPM. It needs Python 3, iproute2 and access to Docker. Set `PILOT_NPM_CONTAINER` to the NPM container name. Create a private directory (mode `0700`), set `PILOT_INVENTORY_SOCKET` to the absolute path of `live` inside it and run `python3 deploy/listeners.py`. In another shell, set `PILOT_INVENTORY_DIR` to that directory and run `docker compose -f compose.yaml -f deploy/compose.streams.yaml up -d --build`. The server receives a read-only inventory without access to the Docker socket. Manage host port bindings separately in Docker.
 
 With the updated inventory, the creation button indicates the selected resource type. Check the preview and confirm within five minutes. To remove a static resource open it and choose **Delete on the provider**. From **Certificates** you can request an exact name or a wildcard like `*.example.org` in the configured area. For Pilot DNS-01 certificates you can anticipate renewal with **Renew certificate**. Issue and renewal are also available with the only publication of the services enabled. In Reconciliation, when there are at least two applicable differences, **Group Preview** shows the writes in order. The first error interrupts the group and leaves the changes already verified active.
 

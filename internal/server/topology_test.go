@@ -73,13 +73,13 @@ func TestPVETopology(t *testing.T) {
  INSERT INTO agents(id,host_id,certificate_hash) VALUES ('a',91,'hash-a'),('b',92,'hash-b');
  INSERT INTO secrets(id,ref,ciphertext) VALUES('private','secret://pilot/pve','private');
  INSERT INTO pve_sources(id,name,revision,endpoint,token_id,ca_pem,secret_id,resources) VALUES
- ('lab','Lab','rev','https://pve.example','private','private','private',
+ ('dc1','Datacenter','rev','https://pve.example','private','private','private',
  '[{"type":"node","node":"a"},{"type":"node","node":"b"},{"type":"qemu","name":"studio","node":"a","vmid":101},{"type":"lxc","node":"b","vmid":102},{"type":"qemu","node":"a","template":1,"vmid":103},{"type":"storage","node":"a"}]')`); err != nil {
 		t.Fatal(err)
 	}
 	const path = "network/topology"
-	const body = `{"revision":0,"pve_bindings":{"91":"pve-lab-guest-101"},"devices":[],"positions":{"pve-lab-guest-101":{"x":200,"y":0}},"links":[{"source":"pve-lab-node-a","target":"92","label":"LAN"}]}`
-	for _, bad := range []string{strings.Replace(body, "101", "999", 1), strings.Replace(body, `"91":`, `"92":"pve-lab-guest-101","91":`, 1), strings.Replace(body, `"91":`, `"pve-lab-node-b":`, 1)} {
+	const body = `{"revision":0,"pve_bindings":{"91":"pve-dc1-guest-101"},"devices":[],"positions":{"pve-dc1-guest-101":{"x":200,"y":0}},"links":[{"source":"pve-dc1-node-a","target":"92","label":"LAN"}]}`
+	for _, bad := range []string{strings.Replace(body, "101", "999", 1), strings.Replace(body, `"91":`, `"92":"pve-dc1-guest-101","91":`, 1), strings.Replace(body, `"91":`, `"pve-dc1-node-b":`, 1)} {
 		call(t, h, "PUT", path, bad, "admin", 400)
 	}
 	data := call(t, h, "PUT", path, body, "admin", 200)
@@ -92,7 +92,7 @@ func TestPVETopology(t *testing.T) {
 	}
 	data = call(t, h, "GET", path, "", "admin", 200)
 	guest := data["pve"].([]any)[2].(map[string]any)
-	if guest["id"] != "pve-lab-guest-101" || guest["parent"] != "pve-lab-node-b" || guest["stale"] != true || len(data["links"].([]any)) != 1 || data["pve_bindings"].(map[string]any)["91"] != guest["id"] {
+	if guest["id"] != "pve-dc1-guest-101" || guest["parent"] != "pve-dc1-node-b" || guest["stale"] != true || len(data["links"].([]any)) != 1 || data["pve_bindings"].(map[string]any)["91"] != guest["id"] {
 		t.Fatal(data)
 	}
 	data = call(t, h, "GET", path, "", "reader", 200)

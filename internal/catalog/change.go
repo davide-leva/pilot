@@ -323,10 +323,6 @@ func (c Change) probe(ctx context.Context) error {
 				continue
 			}
 			if c.Comparison.Kind == "locations" {
-				u, _ := url.Parse(w.Upstream)
-				if Lab && u.Hostname() == "studio" && res.Header.Get("X-Studio-Port") != u.Port() {
-					continue
-				}
 				if res.StatusCode < 200 || res.StatusCode >= 300 {
 					continue
 				}
@@ -393,30 +389,28 @@ func (a Adapter) certificate(ctx context.Context, c *Change, domain string, curr
 	if a.get(ctx, "/api/nginx/certificates", &certs) != nil {
 		return ErrProvider
 	}
-	if !Lab {
-		state := Snapshot{}
-		for _, cert := range certs {
-			if current != 0 && current != float64(cert.ID) {
-				continue
-			}
-			for _, name := range cert.Domains {
-				state["certs"] = append(state["certs"], certificateResource(cert.ID, name, cert.Expires))
-			}
-		}
-		if current == 0 {
-			a.markReplacements(ctx, state)
-		}
-		id, err := publicationCertificate(state, domain)
-		if err != nil {
-			return err
-		}
-		current = float64(id)
-	}
+	state := Snapshot{}
 	for _, cert := range certs {
-		if cert.ID <= 0 || (current != 0 && current != float64(cert.ID)) || Lab && (len(cert.Domains) != 1 || cert.Domains[0] != domain) {
+		if current != 0 && current != float64(cert.ID) {
 			continue
 		}
-		if !Lab && cert.Provider == "letsencrypt" {
+		for _, name := range cert.Domains {
+			state["certs"] = append(state["certs"], certificateResource(cert.ID, name, cert.Expires))
+		}
+	}
+	if current == 0 {
+		a.markReplacements(ctx, state)
+	}
+	id, err := publicationCertificate(state, domain)
+	if err != nil {
+		return err
+	}
+	current = float64(id)
+	for _, cert := range certs {
+		if cert.ID <= 0 || (current != 0 && current != float64(cert.ID)) {
+			continue
+		}
+		if cert.Provider == "letsencrypt" {
 			if c.Certificate != 0 {
 				return ErrUnsupported
 			}
@@ -456,7 +450,7 @@ func (a Adapter) certificate(ctx context.Context, c *Change, domain string, curr
 	return nil
 }
 
-// ReleaseHealth pins the lab certificate and always connects to the configured
+// ReleaseHealth checks the certificate and always connects to the configured
 // proxy. Neither the repository nor the service chooses the network address.
 func (a Adapter) ReleaseHealth(ctx context.Context, domain, path string) bool {
 	if !Writable(a.Endpoint) || a.Endpoint == Cloudflare {
@@ -484,7 +478,7 @@ func (a Adapter) ValidCertificate(ctx context.Context, domain, key string) bool 
 	var c Change
 	prefix, name, _ := strings.Cut(key, "/")
 	id, err := strconv.Atoi(prefix)
-	if err != nil || id < 1 || Lab && name != domain {
+	if err != nil || id < 1 {
 		return false
 	}
 	if !coversDomain(name, domain) {

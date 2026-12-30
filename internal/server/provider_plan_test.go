@@ -30,14 +30,12 @@ func TestProviderPlans(t *testing.T) {
 	t.Setenv("PILOT_PROVIDER_WRITES", "0")
 	h := Router(db, fstest.MapFS{}, nil, nil, vault)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
-	if !catalog.Lab {
-		for _, route := range []string{"plan", "confirm"} {
-			call(t, h, "POST", "reconcile/"+route, "{}", token, 404)
-		}
-		t.Setenv("PILOT_PROVIDER_WRITES", "1")
-		h = Router(db, fstest.MapFS{}, nil, nil, vault)
+	for _, route := range []string{"plan", "confirm"} {
+		call(t, h, "POST", "reconcile/"+route, "{}", token, 404)
 	}
-	ref, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://lab/test", Value: "TEST_ONLY"})
+	t.Setenv("PILOT_PROVIDER_WRITES", "1")
+	h = Router(db, fstest.MapFS{}, nil, nil, vault)
+	ref, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://dc1/test", Value: "TEST_ONLY"})
 	must(err)
 	zone, key := strings.Repeat("a", 32), strings.Repeat("b", 32)
 	_, err = db.Exec(`INSERT INTO providers(kind,endpoint,zone,zone_id,revision,secret_id,healthy,checked_at) VALUES('cloudflare',$1,'pilot.test',$2,'one',$3,true,now())`, catalog.Cloudflare, zone, ref)

@@ -53,9 +53,6 @@ func (x executor) resources(ctx context.Context, c projects.Connector) (releaseR
 		return r, resourceConflict
 	}
 	host := c.Host
-	if c.InsecureLab {
-		host = "runtime"
-	}
 	r.upstream = fmt.Sprintf("http://%s:%d", host, c.Publish)
 	if c.Publish == 0 || x.db.QueryRowContext(ctx, "SELECT id FROM services WHERE domain=$1 AND upstream=$2 AND tls AND NOT websocket", c.Domain, r.upstream).Scan(&r.service) != nil {
 		return r, resourceConflict
@@ -73,7 +70,7 @@ func (x executor) resources(ctx context.Context, c projects.Connector) (releaseR
 		var rule catalog.Binding
 		err = x.db.QueryRowContext(ctx, `SELECT jsonb_agg(desired) FROM resource_bindings WHERE provider=$1 AND kind=$2 AND service_id=$3`, provider, kind, r.service).Scan(&raw)
 		var desired []catalog.Resource
-		linked := !catalog.Lab && kind == "certs" && err == nil && len(raw) == 0
+		linked := kind == "certs" && err == nil && len(raw) == 0
 		if linked {
 			var route catalog.Resource
 			if x.db.QueryRowContext(ctx, "SELECT desired FROM resource_bindings WHERE provider='npm' AND kind='routes' AND service_id=$1 AND desired->>'domain'=$2", r.service, c.Domain).Scan(&raw) != nil || json.Unmarshal(raw, &route) != nil {

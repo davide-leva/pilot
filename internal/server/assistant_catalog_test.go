@@ -30,7 +30,7 @@ func TestChatCatalog(t *testing.T) {
 	t.Setenv("PILOT_STATIC_WRITES", "1")
 	t.Setenv("PILOT_AI_ENABLED", "1")
 	t.Setenv("PILOT_AI_MODE", "copilot")
-	ref, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://lab/test", Value: "TEST_ONLY"})
+	ref, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://dc1/test", Value: "TEST_ONLY"})
 	must(err)
 	_, err = db.Exec(`INSERT INTO providers(kind,endpoint,zone,revision,secret_id,healthy,checked_at) VALUES('npm',$1,'','one',$2,true,now())`, endpoint, ref)
 	must(err)

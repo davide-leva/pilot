@@ -6,11 +6,11 @@ import (
 )
 
 func TestPreviewPolicy(t *testing.T) {
-	p := Policy{Name: "studio", Host: "lab", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "registry/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
+	p := Policy{Name: "studio", Host: "dc1", Stack: "studio", Branch: "main", Workflow: "build", Service: "studio", Image: "registry/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
 	const config = `version: 1
 name: studio
 deploy:
-  host: lab
+  host: dc1
   stack: studio
   compose: compose.yml
   triggers: [{event: build.success, workflow: build, branch: main}]
@@ -26,12 +26,12 @@ secrets: {API_KEY: secret://studio/api-key}
 		t.Fatal(issue)
 	}
 	for _, tc := range []struct{ from, to string }{
-		{"host: lab", "host: prod"}, {"stack: studio", "stack: prod"}, {"compose.yml", "../compose.yml"},
+		{"host: dc1", "host: prod"}, {"stack: studio", "stack: prod"}, {"compose.yml", "../compose.yml"},
 		{"main", "other"}, {"build.success", "push"}, {"workflow: build", "workflow: publish"},
 		{"secret://studio/api-key", "secret://other/key"}, {"${API_KEY}", "SENSITIVE"},
 		{"registry/studio", "registry/other"}, {"    image:", "    volumes: [/:/data]\n    image:"},
 		{"    image:", "    privileged: true\n    image:"}, {"    image:", "    build: .\n    image:"},
-		{"    image:", "    image: registry/other\n    image:"}, {"host: lab", "host: &anchor lab"},
+		{"    image:", "    image: registry/other\n    image:"}, {"host: dc1", "host: &anchor dc1"},
 		{"name: studio", "name: studio\n---\nname: studio"},
 	} {
 		issue := p.Check([]byte(strings.ReplaceAll(config, tc.from, tc.to)), []byte(strings.ReplaceAll(stack, tc.from, tc.to)))
@@ -42,7 +42,7 @@ secrets: {API_KEY: secret://studio/api-key}
 }
 
 func TestConfigurationAndResources(t *testing.T) {
-	const raw = `[{"name":"studio","origin":"https://git.example.test","repo":"team/studio","repo_id":13,"workflow":"build","branch":"main","stack":"studio","host":"lab","service":"web","image":"registry.test/team/studio","domain":"studio.test","provider":"npm","monitor":true,"port":8080,"publish":18080,"secrets":{"DB":"secret://studio/db"}}]`
+	const raw = `[{"name":"studio","origin":"https://git.example.test","repo":"team/studio","repo_id":13,"workflow":"build","branch":"main","stack":"studio","host":"dc1","service":"web","image":"registry.test/team/studio","domain":"studio.test","provider":"npm","monitor":true,"port":8080,"publish":18080,"secrets":{"DB":"secret://studio/db"}}]`
 	configs, err := Configurations(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ interval: 60s`
 }
 
 func TestCanonicalProjectFiles(t *testing.T) {
-	p := Policy{Name: "studio", Stack: "studio", Host: "lab", Service: "web", Domain: "studio.test", Provider: "npm", Healthcheck: true, Rollback: true, Monitor: true, Port: 8080, Publish: 18080, Branch: "main", Workflow: "build", Image: "registry.test/team/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
+	p := Policy{Name: "studio", Stack: "studio", Host: "dc1", Service: "web", Domain: "studio.test", Provider: "npm", Healthcheck: true, Rollback: true, Monitor: true, Port: 8080, Publish: 18080, Branch: "main", Workflow: "build", Image: "registry.test/team/studio", Secrets: map[string]string{"API_KEY": "secret://studio/api-key"}}
 	files := p.Files()
 	if issue := p.Check([]byte(files["pilot.yml"]), []byte(files["compose.yml"])); issue != "" {
 		t.Fatal(issue)
@@ -91,7 +91,7 @@ func TestCanonicalProjectFiles(t *testing.T) {
 }
 
 func TestTargetDirectory(t *testing.T) {
-	raw := `[{"name":"studio-stage","environment":"stage","origin":"https://git.example.test","repo":"team/studio","repo_id":13,"workflow":"build","branch":"main","stack":"studio","host":"lab","service":"web","image":"registry.test/team/studio"}]`
+	raw := `[{"name":"studio-stage","environment":"stage","origin":"https://git.example.test","repo":"team/studio","repo_id":13,"workflow":"build","branch":"main","stack":"studio","host":"dc1","service":"web","image":"registry.test/team/studio"}]`
 	cfg, e := Configurations(raw)
 	if e != nil || cfg[0].Directory() != ".pilot/targets/stage/" || (Policy{}).Directory() != ".pilot/" {
 		t.Fatal(e)

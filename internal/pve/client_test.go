@@ -3,7 +3,7 @@ package pve
 import "testing"
 
 func TestConfig(t *testing.T) {
-	c := Config{Name: "Lab", Endpoint: "https://PVE.example.org:8006/", TokenID: "pilot@pve!read", Token: "secret"}
+	c := Config{Name: "Datacenter", Endpoint: "https://PVE.example.org:8006/", TokenID: "pilot@pve!read", Token: "secret"}
 	if err := c.Validate(); err != nil || c.Endpoint != "https://pve.example.org:8006" {
 		t.Fatal("valid source rejected")
 	}

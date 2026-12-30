@@ -77,7 +77,7 @@ func TestPVEInventory(t *testing.T) {
 	}
 	call("reader", "GET", "", "", nil, 403)
 	call("reader", "POST", "", "", nil, 403)
-	config := pve.Config{Name: "Lab", Endpoint: remote.URL, TokenID: "pilot@pve!read", Token: "test-token"}
+	config := pve.Config{Name: "Datacenter", Endpoint: remote.URL, TokenID: "pilot@pve!read", Token: "test-token"}
 	call("admin", "POST", "", "", config, 422)
 	config.CA = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: remote.Certificate().Raw}))
 	call("admin", "POST", "", "", config, 200)

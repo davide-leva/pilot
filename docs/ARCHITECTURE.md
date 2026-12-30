@@ -442,19 +442,13 @@ The session ends at the closing of the link, the revocation of the web session, 
 
 ### Reconciliation plans
 
-The `pilotlab` build binds the plans to the two internal endpoints. The standard version allows writes on HTTPS sources configured only with `PILOT_PROVIDER_WRITES=1`. Provider plans are synchronized and separated from host jobs. PostgreSQL retains the actor, resource, revision, five-minute deadline, SHA-256 configuration and remote document. The complete document remains in memory for comparison.
+Pilot allows writes on HTTPS sources configured only with `PILOT_PROVIDER_WRITES=1`. Provider plans are synchronized and separated from host jobs. PostgreSQL retains the actor, resource, revision, five-minute deadline, SHA-256 configuration and remote document. The complete document remains in memory for comparison.
 
 Confirmation blocks the plan and the configuration concerned, reads the resource and compares the fingerprint. A new revision, a remote modification or expiration prevent writing. An aligned resource does not require a persistent plan. The update only sends the selected fields and records the outcome in the catalog. The PostgreSQL block serializes Pilot requests. Another client of the provider can intervene between the latest snapshot and writing. The protocol does not offer a distributed transaction and requires a new reading after a break.
 
-### B10.3 and B10.4 in the lab
+### B10.3 and B10.4 · Proxy rules and streams
 
 Locations have a proxy identity, domain and path. For simple prefixes only the destination is changed. NPM receives the full array because its API replaces it in block. Pilot retains order, header, rewriting and opaque directives in memory, compares the document before writing and rechecks the array later. Overlapping prefixes, non-interpretable expressions, shared domains and redirect cycles block the plans concerned. NPM redirects manage path and query together. Control compares location code and exact value with an encoded query.
-
-The lab uses NPM 2.17.1 with IPv6 disabled in the proxy. The stream listens to all IPv4 interfaces of the isolated container. A specific IP request is blocked. No plan changes Docker publications. The local `deploy/lab/listeners.py` process reads on request the Linux tables of the host and NPM namespace, the Docker addresses and publications. Provides only data via an Unix socket mounted on the lab server. It does not accept commands and ends with `make lab-stop`. The server does not receive the Docker socket. If the process is missing, the namespace has changed or the data is incomplete, the plan is blocked. For ordinary installations, the inventories of the agent are available and the comparison in read-only.
-
-Confirmation repeats the controls. After the Pilot application, it also compares TCP administrative listening to port 22. The active tests cover the Git SSH banner and the UDP response of Studio. The combined rules TCP+UDP and TLS ending rules on the stream can be consulted but excluded from the scripts. Gitean HTTPS control checks the certificate and identity of the repository through NPM.
-
-The lab build only accepts push notifications signed for `pilotlab/studio` on `main`. Check HMAC SHA-256, repository ID and SHA vian API, deduplicate for repository and commit and register reception. The connection is used to test the transport. Decision P3 remains valid. Testing, build and publishing is for Gitea Actions. Pilot does not clone the repository via SSH and the test webhook does not create releases or jobs.
 
 ### B11 · Server-side monitoring
 
@@ -466,17 +460,9 @@ PostgreSQL retains service samples for about an hour and counts for half an hour
 
 The notification on the panel coincides with the recording of the transition. For Telegram the same line acts as a persistent tail. The worker books a delivery with a line block and opens the token from the vault only at the time of sending. An unbroken or unconfirmed delivery remains visible as uncertain to avoid duplication.
 
-### B12.1 · Studio preview in the lab
-
-The `GET /api/lab/projects` administrative endpoint uses the first `pilotlab/studio` repository ID. If the name is reused by another repository, the verification stops. Pilot selects the last distinct push received on `main`, rechecks repository and commits, and reads `.pilot/pilot.yml` and `.pilot/compose.yml` through Contents API with the same `ref=<sha>` parameter. The configuration cannot choose URLs or reading paths.
-
-The lab policy is defined on the server. It only provides the Studio, host and stack service, one image and a reference to the secret. The reduced scheme rejects additional fields, mounts, privileges, alias, multiple documents and literal values in variables. The answer exposes the policy, outcome and presence of the reference. The YAML content and the errors of the parser remain excluded.
-
-The initial version of the [Tour 1.24.6](https://github.com/go-gitea/gitea/blob/v1.24.6/modules/webhook/type.go) lab exhibited the `workflow_job` job event. There was no conclusion of the entire workflow required by P3. Push verification is useful for preview. B12.2 updates the lab to check the releases.
-
 ### B12.2 · Release identity
 
-The lab uses Gitea 1.25.5 with [workflow_run](https://github.com/go-gitea/gitea/blob/v1.25.5/modules/webhook/type.go), a private studio runner and an internal OCI registry. The CI reads the sources at the SHA of the build, tests, compiles the service and publishes the image. The runner turns as an unprivileged user on the CI network, without Docker socket. The laboratory is intended only for trusted test code.
+Use Gitea’s [workflow_run](https://github.com/go-gitea/gitea/blob/v1.25.5/modules/webhook/type.go) webhook to notify Pilot of completed builds. The workflow must publish the image and release metadata for the exact commit being deployed.
 
 Pilot checks HMAC on the original body, ID and repository name, workflow path, push event, branch, status and conclusion. Compare this data again with the Gitean APIs. For a successful build reads the files to the verified SHA and searches for the only v4 `pilot-release` artifact associated with that execution. The ZIP contains the only `release.json` file with `run_id` numerical, `sha`, `image` tag-free and `digest` SHA-256. Pilot requires the manifest per digest, calculates the manifest bytes and configuration, and checks the OCI `org.opencontainers.image.revision` label. The registry must serve these documents directly. For BuildKit’s OCI indices, Pilot checks the index digest and that of the only executable Linux manifest, accepting statements related to that manifest. Indexes with multiple executable platforms remain excluded.
 
@@ -512,7 +498,7 @@ For a project created in the panel direct references are limited to its scope. A
 
 Transactional lock per host is shared with Docker operations. A unique index prevents two active deployments on the node. The agent announces `compose.deploy.v1`, receives a typified command at maturity and reconstructs a Compose document for only one service. The values pass into the standard input of the Docker client. The job, the events and the history only preserve metadata. An uncertain outcome requires manual verification.
 
-Providers follow the B10 limits. In the lab and HTTPS providers enabled with `PILOT_PROVIDER_WRITES=1`, Pilot rereads DNS, certificate and proxy before applying approved differences, verifys HTTPS with the domain certificate and records monitoring. In case of error, the return to the healthy release requires the same destination, valid and secret permissions still available. Restoration of provider fields proceeds in reverse order and checks that they still retain the values written by the deploy. The `deploy.irreversible: true` declaration excludes automatic restoration.
+Providers follow the B10 limits. For HTTPS providers enabled with `PILOT_PROVIDER_WRITES=1`, Pilot rereads DNS, certificate and proxy before applying approved differences, verifies HTTPS with the domain certificate and records monitoring. In case of error, the return to the healthy release requires the same destination, valid and secret permissions still available. Restoration of provider fields proceeds in reverse order and checks that they still retain the values written by the deploy. The `deploy.irreversible: true` declaration excludes automatic restoration.
 
 ### Console in Full Access
 
@@ -520,7 +506,7 @@ The local `--assistant-shell ACCOUNT` option enables `host_console`. The server 
 
 ### B10 · Resource cycle
 
-`POST /api/reconcile/resources/plan` and `POST /api/reconcile/resources/confirm` administrative APIs use five-minute personal plans. The preview verification dependencies and conflicts, the confirmation reads the inventory and compares the fingerprint. A new rule becomes static. A managed resource remains bound to the service. For an external resource, `POST /api/resources/{kind}/adopt` compares the current inventory with a direct reading and inserts a static reference without remote scripts. The optional migration of certificates uses a separate plan, retains the original and authorizes the exchange of certificates only on the listed proxy. An uncertain outcome requires a new synchronization. Requests to external providers are not distributed transactions. Group reconciliation recalculates every difference before applying it and stops at the first error. Lab certificates are self-signed. For public certificates Pilot uses ACME DNS-01 with Let’s Encrypt and Cloudflare token in the vault. The server deletes the TXT for ID, checks the chain and installs PEM on NPM. It saves separately the identity of the certificate installed, so a subsequent error of publication does not cancel the renewal. Before replacing PEM compares panel, domain, ID and certificate fingerprint.
+`POST /api/reconcile/resources/plan` and `POST /api/reconcile/resources/confirm` administrative APIs use five-minute personal plans. The preview verification dependencies and conflicts, the confirmation reads the inventory and compares the fingerprint. A new rule becomes static. A managed resource remains bound to the service. For an external resource, `POST /api/resources/{kind}/adopt` compares the current inventory with a direct reading and inserts a static reference without remote scripts. The optional migration of certificates uses a separate plan, retains the original and authorizes the exchange of certificates only on the listed proxy. An uncertain outcome requires a new synchronization. Requests to external providers are not distributed transactions. Group reconciliation recalculates every difference before applying it and stops at the first error. For public certificates Pilot uses ACME DNS-01 with Let’s Encrypt and Cloudflare token in the vault. The server deletes the TXT for ID, checks the chain and installs PEM on NPM. It saves separately the identity of the certificate installed, so a subsequent error of publication does not cancel the renewal. Before replacing PEM compares panel, domain, ID and certificate fingerprint.
 
 ### B15 · Chat action results
 

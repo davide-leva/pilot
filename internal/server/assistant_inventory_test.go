@@ -21,7 +21,7 @@ func TestChatInventory(t *testing.T) {
  INSERT INTO hosts(hostname) VALUES('host');
  INSERT INTO agents(id,host_id,certificate_hash,version,last_seen) VALUES('agent',1,'hash','1',now());
  INSERT INTO services(name,domain,upstream,tls,websocket) VALUES('site','site.test','https://backend',true,false);
- INSERT INTO secrets(id,ref,ciphertext) VALUES('test','secret://lab/test','never-output');
+ INSERT INTO secrets(id,ref,ciphertext) VALUES('test','secret://dc1/test','never-output');
  INSERT INTO providers(kind,endpoint,zone,secret_id,revision,healthy,checked_at,snapshot) VALUES('cloudflare','https://example.test','site.test','test','one',true,now(),'{"records":[{"record_type":"TXT","name":"site.test","value":"never-output"},{"record_type":"A","name":"site.test","value":"10.0.5.101"}]}')`)
 	if err != nil {
 		t.Fatal(err)

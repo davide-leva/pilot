@@ -15,7 +15,7 @@ func TestChatMentions(t *testing.T) {
 	_, err := db.Exec(`INSERT INTO hosts(hostname) VALUES('web');
  INSERT INTO agents(id,host_id,certificate_hash,version,last_seen) VALUES('agent',1,'hash','1',now());
  INSERT INTO services(name,domain,upstream,tls,websocket) VALUES('web','web.test','https://backend',true,false);
- INSERT INTO secrets(id,ref,ciphertext) VALUES('test','secret://lab/test','never-output');
+ INSERT INTO secrets(id,ref,ciphertext) VALUES('test','secret://dc1/test','never-output');
  INSERT INTO providers(kind,endpoint,zone,secret_id,revision,healthy,checked_at,snapshot) VALUES('cloudflare','https://example.test','site.test','test','one',true,now(),'{"records":[{"key":"a","record_type":"TXT","name":"web.test","value":"never-output"},{"key":"b","record_type":"A","name":"web.test","value":"10.0.5.101"}]}')`)
 	if err != nil {
 		t.Fatal(err)

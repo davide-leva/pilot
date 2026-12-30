@@ -21,9 +21,6 @@ import (
 )
 
 func TestCreateAndPublishService(t *testing.T) {
-	if catalog.Lab {
-		t.Skip("production providers")
-	}
 	db := testdb.Open(t)
 	ctx := context.Background()
 	defer instance.Publish(nil)
