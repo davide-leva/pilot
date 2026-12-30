@@ -121,8 +121,38 @@ async function check() {
       await command.innerText(),
       "sudo /usr/bin/pilot-agent --systemd --server pilot.example.org:8091 --register <<< 'pin.token1'",
     )
+    const expected = await command.textContent()
+    // Simulate an HTTP origin where navigator.clipboard is unavailable.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: undefined,
+      })
+      document.addEventListener('copy', () => {
+        window.copiedCommand = getSelection().toString()
+      })
+    })
+    await button('Copia comando').click()
+    await button('Copiato').waitFor()
+    assert.equal(await page.evaluate(() => window.copiedCommand), expected)
     await button('Avvio automatico (systemd)').click()
     assert.match(await command.innerText(), /^pilot-agent --server /)
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text) => {
+            window.modernCopy = text
+          },
+        },
+      })
+    })
+    await button('Copia comando').click()
+    await button('Copiato').waitFor()
+    assert.equal(
+      await page.evaluate(() => window.modernCopy),
+      await command.textContent(),
+    )
     await button('Avvio automatico (systemd)').click()
     await button('Console Linux').click()
     const root = page.getByLabel('Cartella di deploy')
@@ -143,13 +173,19 @@ async function check() {
     await page.getByPlaceholder('pilot-ai').fill('bad;command')
     assert.equal(await command.count(), 0)
     await page.getByPlaceholder('pilot-ai').fill('pilot-ai')
-    assert.match(await command.innerText(), / --console --assistant-shell pilot-ai /)
+    assert.match(
+      await command.innerText(),
+      / --console --assistant-shell pilot-ai /,
+    )
     assert.doesNotMatch(await command.innerText(), /--assistant-console/)
     await button('Console Linux').click()
     assert.ok(await aiConsole.isDisabled())
     assert.equal(await aiConsole.getAttribute('aria-pressed'), 'false')
     assert.equal(await page.getByPlaceholder('pilot-ai').count(), 0)
-    assert.doesNotMatch(await command.innerText(), /--console|--assistant-shell/)
+    assert.doesNotMatch(
+      await command.innerText(),
+      /--console|--assistant-shell/,
+    )
     await button('Console Linux').click()
     assert.doesNotMatch(await command.innerText(), /--assistant-shell/)
     await aiConsole.click()
@@ -163,8 +199,7 @@ async function check() {
       agent_id: 'a',
       host_id: 1,
       hostname: 'node-a',
-      version: '1.0.0',
-      capabilities: ['agent.manual-update.v1'],
+      version: null,
       agent_upstream: 'https://github.com/davide-leva/pilot',
     })
     await page
@@ -174,7 +209,13 @@ async function check() {
       .waitFor()
     assert.equal(await address.count(), 0)
     assert.equal(await command.count(), 0)
+    await page
+      .getByText('In attesa della prima connessione dell’agent')
+      .waitFor()
+    await page.getByText(/systemctl status pilot-agent/).waitFor()
     Object.assign(state.hosts[0], {
+      version: '1.0.0',
+      capabilities: ['agent.manual-update.v1'],
       online: true,
       ip: '10.0.0.12',
       docker: true,

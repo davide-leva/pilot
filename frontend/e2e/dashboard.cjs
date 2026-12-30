@@ -29,8 +29,8 @@ async function check() {
     const fixture = {
       pve: [
         {
-          id: 'lab',
-          name: 'Lab',
+          id: 'dc1',
+          name: 'Datacenter',
           stale: true,
           checked_at: new Date().toISOString(),
           resources: [
@@ -817,7 +817,7 @@ async function check() {
     await box('Tutti i nodi, anche quelli futuri').uncheck()
     await sidebar.getByRole('checkbox', { name: /alpha/ }).check()
     await save()
-    assert.deepEqual(settings.pveGuests, ['lab:alpha'])
+    assert.deepEqual(settings.pveGuests, ['dc1:alpha'])
     await page.reload()
     await metrics.getByText('Test VM', { exact: true }).waitFor()
     assert.equal(await metrics.getByText('Test LXC').count(), 0)

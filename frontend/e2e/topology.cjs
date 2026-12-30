@@ -260,7 +260,7 @@ async function check() {
       { id: 1, name: 'Studio', kind: 'host', online: true },
     ]
     inventory = [
-      { id: 'pve-a', origin: 'Lab', kind: 'pve', name: 'Alpha', node: 'Alpha' },
+      { id: 'pve-a', origin: 'Datacenter', kind: 'pve', name: 'Alpha', node: 'Alpha' },
       {
         id: 'pve-b',
         origin: 'Ufficio',
@@ -270,7 +270,7 @@ async function check() {
       },
       {
         id: 'vm-a',
-        origin: 'Lab',
+        origin: 'Datacenter',
         kind: 'vm',
         vmid: 101,
         name: 'Studio',
@@ -305,7 +305,7 @@ async function check() {
     assert.equal(saved.pve, undefined)
     assert.equal(saved.links.length, 0)
     await page.reload()
-    await page.getByText('Lab · Alpha', { exact: true }).waitFor()
+    await page.getByText('Datacenter · Alpha', { exact: true }).waitFor()
     assert.equal(
       await page
         .locator('.avel-graph-node .guest-id')
@@ -321,13 +321,13 @@ async function check() {
     }
     inventory.push({
       id: 'pve-c',
-      origin: 'Lab',
+      origin: 'Datacenter',
       kind: 'pve',
       name: 'Gamma',
       node: 'Gamma',
     })
     await page.reload()
-    await page.getByText('Lab · Gamma', { exact: true }).waitFor()
+    await page.getByText('Datacenter · Gamma', { exact: true }).waitFor()
     await page
       .locator('.host-info')
       .getByText(/Dati obsoleti/)
@@ -335,8 +335,8 @@ async function check() {
     await page.locator('.neighbor').filter({ hasText: 'Gamma' }).click()
     await page.getByLabel('Dettaglio Proxmox VE').waitFor()
     inventory.push({
-      id: 'lab-bridge',
-      origin: 'Lab',
+      id: 'dc1-bridge',
+      origin: 'Datacenter',
       kind: 'pvenet',
       name: 'vmbr0',
       node: 'Gamma',
@@ -345,7 +345,7 @@ async function check() {
     })
     inventory.push({
       ...inventory.at(-1),
-      id: 'lab-second',
+      id: 'dc1-second',
       name: 'vmbr1',
       interface: { kind: 'bridge' },
       links: { 'vm-b': 'net1' },

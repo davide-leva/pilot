@@ -114,7 +114,7 @@ async function check() {
       1,
     )
     assert.match((await chip.innerText()).trim(), /^(DEV|v\d+\.\d+\.\d+)$/)
-    for (const width of [1920, 1301, 1211, 1141, 1031, 768, 390, 320]) {
+    for (const width of [1920, 1301, 1211, 1141, 1031, 768, 411, 410, 390, 320]) {
       await page.setViewportSize({ width, height: 800 })
       assert.ok(
         await page.locator('.pilot-header .wrap').evaluate((header) => {
@@ -122,12 +122,13 @@ async function check() {
             .querySelector('.pilot-version')
             .getBoundingClientRect()
           const bounds = header.getBoundingClientRect()
-          return (
-            version.width > 0 &&
-            version.top >= bounds.top &&
-            version.bottom <= bounds.bottom &&
-            header.scrollWidth <= header.clientWidth + 1
-          )
+          const compact = header.closest('.pilot-header').clientWidth <= 410
+          const versionFits = compact
+            ? version.width === 0
+            : version.width > 0 &&
+              version.top >= bounds.top &&
+              version.bottom <= bounds.bottom
+          return versionFits && header.scrollWidth <= header.clientWidth + 1
         }),
         'Header at ' + width,
       )

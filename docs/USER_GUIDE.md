@@ -16,6 +16,8 @@ make up
 curl -fsS http://127.0.0.1:8090/api/health
 ```
 
+Use Node.js 24 as in CI to run the TypeScript tests with `npm test --prefix frontend`. Run `npm run typecheck --prefix frontend` to check the application and tests. The production build runs this check before Vite bundles the frontend.
+
 To update `@avel/ui`, run `npm install` in `frontend`. The `preinstall` script checks the registry configured in `.npmrc` for a newer stable release within the supported range (`^0.5.0`, or `0.5.x`). If the registry is unreachable, the script keeps the valid local copy. Use `npm install --offline` to skip this check. Commit the updated `.tgz` archive, `package.json` and `package-lock.json` together. Use `npm ci` to reproduce the locked versions.
 
 Open [Pilot](http://127.0.0.1:8090). For frontend development with hot reload, also run `npm run dev --prefix frontend` and open [Vite](http://127.0.0.1:5173). Vite proxies API requests to port 8090. Set `PILOT_API` to change the destination.
