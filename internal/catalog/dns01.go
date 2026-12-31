@@ -36,7 +36,7 @@ type dnsOrder struct {
 	client *acme.Client
 	dns    Adapter
 	zone   string
-	lookup func(context.Context, string) ([]string, error)
+	lookup func(context.Context, string, string) ([]string, error)
 	roots  *x509.CertPool
 }
 
@@ -44,7 +44,7 @@ func (a Adapter) IssueDNS01(ctx context.Context, account *ecdsa.PrivateKey, zone
 	if a.Endpoint != Cloudflare || !ZoneID.MatchString(zone) || account == nil {
 		return Bundle{}, ErrUnsupported
 	}
-	order := dnsOrder{client: &acme.Client{Key: account, DirectoryURL: acme.LetsEncryptURL}, dns: a, zone: zone, lookup: net.DefaultResolver.LookupTXT}
+	order := dnsOrder{client: &acme.Client{Key: account, DirectoryURL: acme.LetsEncryptURL}, dns: a, zone: zone, lookup: lookupTXT}
 	return order.issue(ctx, domain)
 }
 
@@ -121,6 +121,56 @@ func (o dnsOrder) issue(ctx context.Context, domain string) (Bundle, error) {
 	return Bundle{Leaf: leaf, Chain: chain, Key: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: raw})}, nil
 }
 
+// A recursive resolver can cache NXDOMAIN for longer than the entire
+// challenge. Ask the zone's assigned Cloudflare servers before using it.
+func (o dnsOrder) nameservers(ctx context.Context) []string {
+	var zone struct {
+		Success bool
+		Result  struct {
+			ID      string
+			Servers []string `json:"name_servers"`
+		}
+	}
+	if o.dns.get(ctx, "/zones/"+o.zone, &zone) != nil || !zone.Success || zone.Result.ID != o.zone {
+		return nil
+	}
+	var servers []string
+	for _, host := range zone.Result.Servers {
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		label, ok := strings.CutSuffix(host, ".ns.cloudflare.com")
+		if ok && label != "" && !strings.ContainsAny(label, "./: ") {
+			servers = append(servers, host+".")
+		}
+	}
+	return servers
+}
+
+func lookupTXT(ctx context.Context, server, name string) ([]string, error) {
+	if server == "" {
+		return net.DefaultResolver.LookupTXT(ctx, name)
+	}
+	resolver := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, net.JoinHostPort(server, "53"))
+	}}
+	return resolver.LookupTXT(ctx, name)
+}
+
+func (o dnsOrder) visible(ctx context.Context, servers []string, name, value string) bool {
+	for _, server := range servers {
+		if ctx.Err() != nil {
+			return false
+		}
+		query, cancel := context.WithTimeout(ctx, 3*time.Second)
+		values, err := o.lookup(query, server, name)
+		cancel()
+		if err == nil && slices.Contains(values, value) {
+			return true
+		}
+	}
+	return false
+}
+
 func (o dnsOrder) prove(ctx context.Context, domain, url string, ch *acme.Challenge) (err error) {
 	value, e := o.client.DNS01ChallengeRecord(ch.Token)
 	if e != nil {
@@ -150,11 +200,8 @@ func (o dnsOrder) prove(ctx context.Context, domain, url string, ch *acme.Challe
 	}
 	wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	for {
-		values, e := o.lookup(wait, name+".")
-		if e == nil && slices.Contains(values, value) {
-			break
-		}
+	servers := append(o.nameservers(wait), "") // system resolver last
+	for !o.visible(wait, servers, name+".", value) {
 		select {
 		case <-wait.Done():
 			return errors.New("Il TXT DNS-01 non è diventato visibile entro due minuti. Controlla la propagazione DNS.")

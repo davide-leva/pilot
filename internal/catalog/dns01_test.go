@@ -110,6 +110,8 @@ func TestDNS01Order(t *testing.T) {
 					body = `{"status":"valid","certificate":"https://ca.invalid/chain"}`
 				case "/chain":
 					body = chain
+				case "/zones/" + zone:
+					body = fmt.Sprintf(`{"success":true,"result":{"id":%q,"name_servers":["one.ns.cloudflare.com","two.ns.cloudflare.com"]}}`, zone)
 				case path:
 					if r.Method != "POST" || value != "" || r.Header.Get("Authorization") != "Bearer test" {
 						t.Fatal("unexpected DNS write")
@@ -132,11 +134,19 @@ func TestDNS01Order(t *testing.T) {
 				}
 				return &http.Response{Header: h, StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 			})}
-			order := dnsOrder{client: &acme.Client{Key: key, DirectoryURL: ca + "/directory", HTTPClient: client}, dns: Adapter{Endpoint: Cloudflare, Client: client, Token: "test"}, zone: zone, roots: roots, lookup: func(_ context.Context, name string) ([]string, error) {
+			order := dnsOrder{client: &acme.Client{Key: key, DirectoryURL: ca + "/directory", HTTPClient: client}, dns: Adapter{Endpoint: Cloudflare, Client: client, Token: "test"}, zone: zone, roots: roots, lookup: func(_ context.Context, server, name string) ([]string, error) {
 				if name != record+"." {
 					t.Fatal(name)
 				}
-				return []string{"unrelated", value}, nil
+				switch server {
+				case "one.ns.cloudflare.com.":
+					return []string{"old-challenge"}, nil
+				case "two.ns.cloudflare.com.":
+					return []string{"unrelated", value}, nil
+				default:
+					t.Fatalf("unexpected resolver %q", server)
+					return nil, nil
+				}
 			}}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -151,5 +161,18 @@ func TestDNS01Order(t *testing.T) {
 				t.Fatal(e)
 			}
 		})
+	}
+}
+
+func TestDNS01ResolverFallback(t *testing.T) {
+	o := dnsOrder{lookup: func(ctx context.Context, server, name string) ([]string, error) {
+		if server != "" {
+			return nil, context.DeadlineExceeded
+		}
+		return []string{"current"}, nil
+	}}
+	servers := []string{"one.ns.cloudflare.com.", ""}
+	if !o.visible(t.Context(), servers, "example.org.", "current") || o.visible(t.Context(), servers, "example.org.", "stale") {
+		t.Fatal("fallback must match the exact challenge")
 	}
 }
