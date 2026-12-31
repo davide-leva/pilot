@@ -2,10 +2,11 @@ import { tr, language, languages, changeLanguage } from './i18n.ts'
 import { routerChoices, routerName } from './router'
 import { PVEFields, usePVE } from './PVE'
 import { RouterForm, RouterIcon } from './RouterForm'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Input, FormField, OtpField } from '@avel/ui'
 import {
   Check,
+  Copy,
   ChevronRight,
   Clock,
   ShieldCheck,
@@ -32,6 +33,7 @@ import { AgentPanel, HostList } from './AgentPanel'
 import { Backup } from './Backup'
 import type { Credentials } from './pilotOld'
 import { LegacyFile, LegacyServices } from './LegacyImport'
+import { copyCommand } from './copyCommand'
 import './setup.css'
 
 const steps = [
@@ -74,6 +76,41 @@ function Choice({ label, choices, value, select }) {
     </FormField>
   )
 }
+function SetupCommand() {
+  const command = 'docker exec pilot /pilot-server setup-code'
+  const ref = useRef<HTMLElement>(null)
+  const [copied, setCopied] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(null), 2500)
+    return () => clearTimeout(timer)
+  }, [copied])
+  return (
+    <>
+      <div className="setup-actions setup-command">
+        <code ref={ref}>{command}</code>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={async () =>
+            setCopied(await copyCommand(command, ref.current))
+          }
+        >
+          {copied ? <Check /> : <Copy />}
+          <span aria-live="polite">
+            {copied ? tr('Copied') : tr('Copy command')}
+          </span>
+        </Button>
+      </div>
+      {copied === false && (
+        <Alert tone="warning">
+          {tr('Select and copy the command manually.')}
+        </Alert>
+      )}
+    </>
+  )
+}
+
 function FactorEnrollment({ data: key }) {
   return (
     <>
@@ -226,7 +263,7 @@ function Admin({ run, onLogin }) {
               'Run this command on the Docker host running Pilot. The code is valid for 10 minutes and can be used once.',
             )}
           </p>
-          <code>docker exec pilot /pilot-server setup-code</code>
+          <SetupCommand />
           <Field
             label={tr('Installation code')}
             name="code"

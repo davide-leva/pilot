@@ -196,6 +196,13 @@ async function check() {
     initial = true
     await page.evaluate(() => sessionStorage.clear())
     await page.reload()
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await button('Copia comando').click()
+    await button('Copiato').waitFor()
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      'docker exec pilot /pilot-server setup-code',
+    )
     await page.getByLabel('Codice di installazione').fill('install')
     await button('Verifica codice').click()
     await page.getByLabel('Richiedi un codice OTP').uncheck()

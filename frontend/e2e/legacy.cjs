@@ -38,13 +38,11 @@ async function check() {
     })
     await page.goto(server.resolvedUrls.local[0] + '#/settings')
     const upload = (name, text) =>
-      page
-        .locator('input[type=file]')
-        .setInputFiles({
-          name,
-          mimeType: 'text/yaml',
-          buffer: Buffer.from(text),
-        })
+      page.locator('input[type=file]').setInputFiles({
+        name,
+        mimeType: 'text/yaml',
+        buffer: Buffer.from(text),
+      })
     await upload(
       'config.yml',
       `dns: {type: cloudflare, zone: example.org, api_token: 00123}
@@ -69,7 +67,12 @@ proxy: {type: npm, host: 10.1.2.3, url: 'http://localhost:81', identity: a@examp
   demo: {domain: demo.example.org, upstream: {host: app, port: 80, scheme: http}, tls: true, websocket: true}
   docs: {domain: docs.example.org, upstream: {host: docs, port: 443, scheme: https}}`,
     )
-    await page.getByLabel('Container · demo').selectOption('9:abc')
+    const demo = page.getByLabel('Container · demo')
+    await page.getByLabel('demo', { exact: true }).click()
+    assert.equal(await demo.isDisabled(), true)
+    await page.getByLabel('demo', { exact: true }).click()
+    await demo.click()
+    await page.getByRole('option', { name: 'node · demo' }).click()
     await page.getByRole('button', { name: 'Import (2)' }).click()
     await page.getByText('Imported', { exact: true }).nth(1).waitFor()
     assert.equal(saved[1][0], '/api/services/import')

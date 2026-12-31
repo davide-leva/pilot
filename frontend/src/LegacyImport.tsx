@@ -1,42 +1,43 @@
 import React, { useState } from 'react'
-import { Alert, Button } from '@avel/ui'
+import { Alert, Button, FileDropzone, Picker, Toggle } from '@avel/ui'
 import { tr } from './i18n.ts'
 import { importOldService } from './api'
 import { useContainerTargets } from './Catalog'
 import type { readServices } from './pilotOld'
 
 export function LegacyFile({ name, run, load, reset, children }) {
+  const [files, setFiles] = useState<File[]>([])
   return (
     <div className="setup-note">
-      <label>
-        <strong>
-          {tr('Import')} · Pilot Old · {name}
-        </strong>
-        <input
-          type="file"
-          accept=".yml,.yaml"
-          onChange={(event) => {
-            const input = event.currentTarget
-            const file = input.files?.[0]
-            input.value = ''
+      <FileDropzone
+        label={tr('Import') + ' · Pilot Old · ' + name}
+        hint=".yml, .yaml · 1 MB"
+        accept=".yml,.yaml"
+        value={files}
+        onValueChange={(next) => {
+          run(async () => {
+            reset()
+            setFiles([])
+            const [file] = next
             if (!file) return
-            run(async () => {
-              reset()
-              try {
-                if (file.size > 1024 * 1024) throw Error()
-                await load(await file.text())
-              } catch {
-                throw Error(
-                  tr(
-                    'Check the Pilot Old file format and size (maximum 1 MB).',
-                  ),
-                )
-              }
-            })
-          }}
-        />
-      </label>
-      {children}
+            try {
+              if (file.size > 1024 * 1024) throw Error()
+              await load(await file.text())
+              setFiles(next)
+            } catch {
+              throw Error(
+                tr('Check the Pilot Old file format and size (maximum 1 MB).'),
+              )
+            }
+          })
+        }}
+      />
+      {typeof children === 'function'
+        ? children(() => {
+            setFiles([])
+            reset()
+          })
+        : children}
     </div>
   )
 }
@@ -66,13 +67,17 @@ export function LegacyServices({ run, reload, services }) {
         )
       }}
     >
-      <small>
-        {tr(
-          'Only the catalog changes. DNS, proxy and certificates stay unchanged.',
-        )}
-      </small>
-      {rows.length > 0 && (
-        <Preview {...{ rows, setRows, run, reload, services }} />
+      {(close: () => void) => (
+        <>
+          <small>
+            {tr(
+              'Only the catalog changes. DNS, proxy and certificates stay unchanged.',
+            )}
+          </small>
+          {rows.length > 0 && (
+            <Preview {...{ rows, setRows, close, run, reload, services }} />
+          )}
+        </>
       )}
     </LegacyFile>
   )
@@ -81,10 +86,12 @@ export function LegacyServices({ run, reload, services }) {
 function Preview({
   rows,
   setRows,
+  close,
   run,
   reload,
   services,
 }: {
+  close: () => void
   rows: Row[]
   setRows: React.Dispatch<React.SetStateAction<Row[]>>
   run: (fn: () => Promise<void>) => void
@@ -92,6 +99,10 @@ function Preview({
   services: { domain: string }[]
 }) {
   const { targets, error } = useContainerTargets()
+  const options = [
+    { value: '', label: tr('No container') },
+    ...targets.map(({ key, label }) => ({ value: key, label })),
+  ]
   const existing = new Set(services.map((s) => s.domain))
   const available = (row: Row) =>
     row.data && !row.saved && !existing.has(row.data.domain)
@@ -127,17 +138,12 @@ function Preview({
         {rows.map((row) => (
           <div key={row.name} className="setup-row">
             <div>
-              <label>
-                <input
-                  type="checkbox"
-                  disabled={!available(row)}
-                  checked={!!available(row) && row.selected}
-                  onChange={(e) =>
-                    change(row.name, { selected: e.target.checked })
-                  }
-                />
-                <strong>{row.name}</strong>
-              </label>
+              <Toggle
+                label={row.name}
+                disabled={!available(row)}
+                value={!!available(row) && row.selected}
+                onValueChange={(selected) => change(row.name, { selected })}
+              />
               {row.data && (
                 <small>
                   {row.data.domain} → {row.data.upstream}
@@ -148,19 +154,13 @@ function Preview({
               {row.error && <Alert tone="danger">{row.error}</Alert>}
             </div>
             {available(row) ? (
-              <select
-                aria-label={'Container · ' + row.name}
+              <Picker
+                label={'Container · ' + row.name}
                 value={row.target}
                 disabled={!row.selected}
-                onChange={(e) => change(row.name, { target: e.target.value })}
-              >
-                <option value="">{tr('No container')}</option>
-                {targets.map((t) => (
-                  <option value={t.key} key={t.key}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(target) => change(row.name, { target })}
+                options={options}
+              />
             ) : (
               <small>
                 {row.saved
@@ -181,7 +181,7 @@ function Preview({
         >
           {tr('Import')} ({selected.length})
         </Button>
-        <Button type="button" variant="secondary" onClick={() => setRows([])}>
+        <Button type="button" variant="secondary" onClick={close}>
           {tr('Close')}
         </Button>
       </div>

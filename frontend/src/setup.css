@@ -276,20 +276,15 @@
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-.setup-note input[type='file'] {
-  display: block;
-  max-width: 100%;
-  margin-top: 10px;
+.setup-command code {
+  flex: 1 1 320px;
+  min-width: 0;
+  user-select: all;
 }
 .legacy-list {
   max-height: 50vh;
   overflow-y: auto;
 }
-.legacy-list select {
-  max-width: 100%;
-  padding: 8px;
-  color: inherit;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+.legacy-list .setup-row > div:first-child {
+  flex: 1 1 240px;
 }
