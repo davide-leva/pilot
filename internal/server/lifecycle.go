@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"pilot/internal/catalog"
 	"pilot/internal/secrets"
@@ -185,13 +186,23 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 				}
 				_, _ = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", user, "DNS-01 migration incomplete · "+p.Item.Domain)
 			}
-			if _, e = tx.ExecContext(ctx, "UPDATE resource_plans SET status='uncertain' WHERE id=$1", in.ID); e == nil {
+			status := "uncertain"
+			if errors.Is(err, catalog.ErrTXTTimeout) {
+				status = "failed"
+			}
+			if _, e = tx.ExecContext(ctx, "UPDATE resource_plans SET status=$2 WHERE id=$1", in.ID, status); e == nil {
 				_ = tx.Commit()
 			}
 			return nil, 409, err.Error()
 		}
 	} else {
 		snapshot, item, err = adapter.Execute(ctx, zone, p)
+	}
+	if errors.Is(err, catalog.ErrProviderDenied) && !dns01 {
+		if _, e = tx.ExecContext(ctx, "UPDATE resource_plans SET status='failed' WHERE id=$1", in.ID); e != nil || tx.Commit() != nil {
+			return nil, 503, "Database non disponibile"
+		}
+		return nil, 403, "Il provider ha rifiutato la scrittura. Controlla il token e i permessi."
 	}
 	status := "verified"
 	if err != nil {

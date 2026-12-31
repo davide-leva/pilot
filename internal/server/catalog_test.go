@@ -57,8 +57,7 @@ func TestCatalog(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("PILOT_NPM_URL", srv.URL)
-	t.Setenv("PILOT_STATIC_WRITES", "1")
-	t.Setenv("PILOT_STATIC_NPM_ORIGIN", srv.URL)
+	t.Setenv("PILOT_PROVIDER_WRITES", "0")
 	h := Router(db, fstest.MapFS{}, nil, nil, vault)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-3"}`, "", 200)["token"].(string)
 	list := func(path string) []map[string]any {
@@ -77,6 +76,11 @@ func TestCatalog(t *testing.T) {
 	call(t, h, "GET", "services", "", "", 401)
 	if list("providers")[1]["status"] != "unconfigured" {
 		t.Fatal("missing initial state")
+	}
+	for _, provider := range list("providers") {
+		if provider["writable"] != true || provider["service_writable"] != false {
+			t.Fatal("static and service write permissions must be independent")
+		}
 	}
 	id := strings.Repeat("a", 64)
 	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('host'); INSERT INTO agents(id,host_id,certificate_hash,last_seen) VALUES('agent',1,'hash',now())`)
@@ -207,8 +211,6 @@ func TestCatalog(t *testing.T) {
 	if list("providers")[1]["status"] != "ready" || len(list("resources/routes")) != 2 {
 		t.Fatal("automatic recovery failed")
 	}
-	// Local adoption must work without enabling any provider writes.
-	t.Setenv("PILOT_STATIC_WRITES", "0")
 	cert := list("resources/certs")[0]
 	adopt := func(kind, key string, status int) {
 		call(t, h, "POST", "resources/"+kind+"/adopt", fmt.Sprintf(`{"key":%q,"revision":%q}`, key, cert["revision"]), token, status)

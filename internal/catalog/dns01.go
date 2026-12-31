@@ -20,9 +20,10 @@ import (
 )
 
 var (
-	errOrder   = errors.New("Let’s Encrypt non ha completato l’ordine DNS-01. Controlla il dominio, i record CAA e i limiti di emissione.")
-	errTXT     = errors.New("Cloudflare non ha confermato il TXT DNS-01. Controlla la zona e il permesso DNS Edit.")
-	errCleanup = errors.New("Pulizia TXT DNS-01 non confermata. Controlla _acme-challenge nella zona Cloudflare.")
+	ErrTXTTimeout = errors.New("Il TXT DNS-01 non è diventato visibile entro due minuti. Controlla la propagazione DNS.")
+	errOrder      = errors.New("Let’s Encrypt non ha completato l’ordine DNS-01. Controlla il dominio, i record CAA e i limiti di emissione.")
+	errTXT        = errors.New("Cloudflare non ha confermato il TXT DNS-01. Controlla la zona e il permesso DNS Edit.")
+	errCleanup    = errors.New("Pulizia TXT DNS-01 non confermata. Controlla _acme-challenge nella zona Cloudflare.")
 )
 
 type Bundle struct {
@@ -204,7 +205,7 @@ func (o dnsOrder) prove(ctx context.Context, domain, url string, ch *acme.Challe
 	for !o.visible(wait, servers, name+".", value) {
 		select {
 		case <-wait.Done():
-			return errors.New("Il TXT DNS-01 non è diventato visibile entro due minuti. Controlla la propagazione DNS.")
+			return ErrTXTTimeout
 		case <-time.After(3 * time.Second):
 		}
 	}

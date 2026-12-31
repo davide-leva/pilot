@@ -14,7 +14,6 @@ func TestServiceRemovalAlreadyAbsentAndLostResponse(t *testing.T) {
 	const key = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	t.Setenv("PILOT_SERVICE_PUBLISH_ORIGIN", panel)
 	t.Setenv("PILOT_PROVIDER_WRITES", "0")
-	t.Setenv("PILOT_STATIC_WRITES", "0")
 	exists := true
 	deletes := 0
 	ctx := context.Background()

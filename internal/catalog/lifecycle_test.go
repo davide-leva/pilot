@@ -13,10 +13,10 @@ type lifecycleTransport func(*http.Request) (*http.Response, error)
 
 func (f lifecycleTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestDNSLifecycle(t *testing.T) {
-	t.Setenv("PILOT_PROVIDER_WRITES", "1")
+	t.Setenv("PILOT_PROVIDER_WRITES", "0")
 	zone := strings.Repeat("a", 32)
 	row, previous := "", ""
-	stale := false
+	stale, lostRead := false, false
 	writes := 0
 	a := Adapter{Endpoint: Cloudflare, Token: "test", Client: &http.Client{Transport: lifecycleTransport(func(r *http.Request) (*http.Response, error) {
 		body := "{}"
@@ -33,7 +33,13 @@ func TestDNSLifecycle(t *testing.T) {
 				t.Error("wrong delete")
 			}
 			row = ""
+			lostRead = true
+			return nil, io.ErrUnexpectedEOF
 		case "GET":
+			if lostRead {
+				lostRead = false
+				return nil, io.ErrUnexpectedEOF
+			}
 			visible := row
 			if stale {
 				visible, stale = previous, false
@@ -63,5 +69,18 @@ func TestDNSLifecycle(t *testing.T) {
 	}
 	if _, _, e = a.Execute(ctx, zone, p); e != nil || writes != 2 || row != "" {
 		t.Fatal(e)
+	}
+}
+
+func TestResourceWriteDenied(t *testing.T) {
+	a := Adapter{Endpoint: Cloudflare, Token: "test", Client: &http.Client{Transport: lifecycleTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != "DELETE" {
+			t.Fatal("explicit denial must not be retried")
+		}
+		return &http.Response{StatusCode: 403, Body: http.NoBody, Request: r}, nil
+	})}}
+	p := Prepared{Mutation: Mutation{Kind: "records", Action: "delete"}, method: "DELETE", path: "/test"}
+	if _, _, err := a.Execute(t.Context(), "", p); err != ErrProviderDenied {
+		t.Fatal(err)
 	}
 }

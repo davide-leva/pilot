@@ -103,12 +103,10 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 	r.Post("/projects/{project}/gitea", a.projectHook(v))
 	r.Post("/reconcile/resources/plan", admin(a.lifecycle(v, false)))
 	r.Post("/reconcile/resources/confirm", admin(a.lifecycle(v, true)))
-	if catalog.StaticWritable(catalog.Cloudflare) {
-		r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
-		r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))
-		r.Post("/services/{id}/reconcile/plan", admin(a.providerPlan(v, false)))
-		r.Post("/services/{id}/reconcile/confirm", admin(a.providerPlan(v, true)))
-	}
+	r.Post("/reconcile/plan", admin(a.providerPlan(v, false)))
+	r.Post("/reconcile/confirm", admin(a.providerPlan(v, true)))
+	r.Post("/services/{id}/reconcile/plan", admin(a.providerPlan(v, false)))
+	r.Post("/services/{id}/reconcile/confirm", admin(a.providerPlan(v, true)))
 	r.Put("/reconcile/static", admin(a.editStatic))
 	service := admin(func(w http.ResponseWriter, r *http.Request) { a.service(w, r, v) })
 	r.Post("/services", service)

@@ -338,7 +338,7 @@ Pilot supports a Cloudflare zone and an Nginx Proxy Manager instance. To change 
 
 In **Resources → Reconciliation**, refresh the provider inventories. Pilot compares static resources and resources linked to a service. Review the differences and confirm the changes you want to apply.
 
-The managed proxy inherits from the target service, TLS and WebSocket. The presence of the association in the inventory is verified for certificates. Managed DNS records keep the data of the first association as reference. For static resources, saving only updates the expected value in Pilot. To apply the differences, enable [provider writes](#write-access-to-configured-providers).
+The managed proxy inherits from the target service, TLS and WebSocket. The presence of the association in the inventory is verified for certificates. Managed DNS records keep the data of the first association as reference. For static resources, saving only updates the expected value in Pilot. Review the differences in Reconciliation and confirm the changes to apply them to the provider.
 
 ## Deployment → Projects
 
@@ -587,9 +587,9 @@ Each list contains strings. Use `"*"` only to delegate all the resources of the 
 
 ### Write access to configured providers
 
-The standard configuration starts in read-only mode. To enable only manual operations on static resources set `PILOT_STATIC_WRITES=1` to `.env` and restart with `make up`. For NPM, use HTTPS. On a trusted private network, an HTTP panel also requires `PILOT_STATIC_NPM_ORIGIN` equal to the exact origin configured. The token of the provider must have the necessary permissions. This switch does not enable general scripts.
+Administrators can create, edit and delete static resources on configured providers without extra settings. The provider credentials must allow the requested operation. Pilot uses the configured NPM address. Prefer HTTPS because HTTP sends credentials in clear text.
 
-To allow plans with confirmation set `PILOT_PROVIDER_WRITES=1` and use a token limited to the Cloudflare zone or configure `PILOT_NPM_URL` with the HTTPS origin of the NPM API. Pilot verifies the TLS chain of management. Route controls use the same hostname on ports 80 and 443 with the domain name in the Host field and SNI.
+To enable reconciliation for service-managed resources, set `PILOT_PROVIDER_WRITES=1` and use a token limited to the Cloudflare zone or configure `PILOT_NPM_URL` with the HTTPS origin of the NPM API. Pilot verifies the TLS chain of management. Route controls use the same hostname on ports 80 and 443 with the domain name in the Host field and SNI.
 
 For NPM 2.17.1 streams, run [the inventory feed](../deploy/listeners.py) on the Linux host running Docker and NPM. It needs Python 3, iproute2 and access to Docker. Set `PILOT_NPM_CONTAINER` to the NPM container name. Create a private directory (mode `0700`), set `PILOT_INVENTORY_SOCKET` to the absolute path of `live` inside it and run `python3 deploy/listeners.py`. In another shell, set `PILOT_INVENTORY_DIR` to that directory and run `docker compose -f compose.yaml -f deploy/compose.streams.yaml up -d`. The server receives a read-only inventory without access to the Docker socket. Manage host port bindings separately in Docker.
 

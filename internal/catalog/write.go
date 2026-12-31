@@ -15,16 +15,10 @@ func Writable(endpoint string) bool {
 	return endpoint == Cloudflare || (endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/") && ValidEndpoint(endpoint) && strings.HasPrefix(endpoint, "https://"))
 }
 
-// StaticWritable grants only the administrator's resource workflow.
-// An HTTP management endpoint must be pinned explicitly by the operator.
+// Static resources use only the configured provider. Service writes remain
+// separately authorized by Writable.
 func StaticWritable(endpoint string) bool {
-	if Writable(endpoint) {
-		return true
-	}
-	if os.Getenv("PILOT_STATIC_WRITES") != "1" {
-		return false
-	}
-	return endpoint == Cloudflare || (ValidEndpoint(endpoint) && endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/") && (strings.HasPrefix(endpoint, "https://") || endpoint == os.Getenv("PILOT_STATIC_NPM_ORIGIN")))
+	return endpoint == Cloudflare || (ValidEndpoint(endpoint) && endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/"))
 }
 
 func proxyHost() string {

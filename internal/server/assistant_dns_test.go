@@ -31,7 +31,6 @@ func TestChatDNSCreate(t *testing.T) {
 	vault, err := secrets.Open(ctx, db, filepath.Join(t.TempDir(), "key"))
 	must(err)
 	t.Setenv("PILOT_PROVIDER_WRITES", "0")
-	t.Setenv("PILOT_STATIC_WRITES", "1")
 	t.Setenv("PILOT_AI_ENABLED", "1")
 	t.Setenv("PILOT_AI_MODE", "copilot")
 	engine, err := operations.New(ctx, db)

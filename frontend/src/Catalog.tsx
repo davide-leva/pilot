@@ -1473,12 +1473,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
                   providers[source(kind)] +
                   (' ' + tr('to create a static resource.'))
                 : !provider.writable
-                  ? tr('Static scriptures disabled for') +
-                    ' ' +
-                    providers[source(kind)] +
-                    tr(
-                      '. Check PILOT_STATIC_WRITES and the allowed provider origin.',
-                    )
+                  ? tr('Check provider data')
                   : tr('Upgrade inventory before creating a resource.')}
             </DialogDescription>
             {provider?.secret_id && provider.writable ? (

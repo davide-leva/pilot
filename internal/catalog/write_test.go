@@ -18,17 +18,19 @@ func TestProviderGate(t *testing.T) {
 	}
 }
 
-func TestStaticGate(t *testing.T) {
-	const panel = "http://npm.example:81"
-	t.Setenv("PILOT_NPM_URL", panel)
+func TestStaticWritesUseConfiguredProviders(t *testing.T) {
 	t.Setenv("PILOT_PROVIDER_WRITES", "0")
-	t.Setenv("PILOT_STATIC_WRITES", "1")
-	t.Setenv("PILOT_STATIC_NPM_ORIGIN", "http://other.example")
-	if StaticWritable(panel) || StaticWritable("http://other.example") {
-		t.Fatal("unapproved endpoint")
+	for _, panel := range []string{"http://npm.example:81", "https://npm.example"} {
+		t.Setenv("PILOT_NPM_URL", panel+"/")
+		if !StaticWritable(panel) || !StaticWritable(Cloudflare) || Writable(panel) || Writable(Cloudflare) {
+			t.Fatal("invalid static write scope", panel)
+		}
+		if StaticWritable("http://other.example") || StaticWritable("") {
+			t.Fatal("unconfigured endpoint")
+		}
 	}
-	t.Setenv("PILOT_STATIC_NPM_ORIGIN", panel)
-	if !StaticWritable(panel) || !StaticWritable(Cloudflare) || Writable(panel) || Writable(Cloudflare) {
-		t.Fatal("invalid static write scope")
+	t.Setenv("PILOT_NPM_URL", "invalid")
+	if StaticWritable("invalid") {
+		t.Fatal("invalid endpoint")
 	}
 }

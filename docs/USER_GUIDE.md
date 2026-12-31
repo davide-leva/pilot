@@ -139,7 +139,7 @@ Use **Resources** to inspect DNS records, proxies, paths, redirects, TCP/UDP str
 | Static | Edit the expected configuration in Pilot. Use **Reconciliation** to compare it with the provider. |
 | External | Inspect the existing resource. **Take management** records it as static after verification. Write permissions stay the same. |
 
-Refresh inventories in **Reconciliation**. Review each difference before confirming a single change or a group. A group stops at the first error and keeps successful changes. **Delete on the provider** removes the live resource. [Enable provider writes](REFERENCE.md#write-access-to-configured-providers)
+Refresh inventories in **Reconciliation**. Review each difference before confirming a single change or a group. A group stops at the first error and keeps successful changes. **Delete on the provider** removes the live resource. Static resources require no additional settings. [Provider permissions](REFERENCE.md#write-access-to-configured-providers)
 
 In **Certificates**, request a single name or wildcard. Pilot renews certificates it issues through DNS-01. Use **Renew certificate** for early renewal. For an imported certificate, **Migrate to DNS-01** shows which proxies can switch. Review exclusions before confirming. The original certificate remains in NPM.
 

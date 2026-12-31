@@ -258,7 +258,7 @@ async function prepare(job, providers, checkOnly = false) {
     (p) => p.kind === (job.kind === 'records' ? 'cloudflare' : 'npm'),
   )
   if (!provider?.writable)
-    throw Error(tr('Static scriptures not enabled on the provider.'))
+    throw Error(tr('Check provider data'))
   const plan = await changeResource({
     check_only: checkOnly,
     revision: provider.revision,

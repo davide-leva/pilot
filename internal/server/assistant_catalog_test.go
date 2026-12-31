@@ -27,7 +27,6 @@ func TestChatCatalog(t *testing.T) {
 	must(err)
 	const endpoint = "https://npm.example.test"
 	t.Setenv("PILOT_NPM_URL", endpoint)
-	t.Setenv("PILOT_STATIC_WRITES", "1")
 	t.Setenv("PILOT_AI_ENABLED", "1")
 	t.Setenv("PILOT_AI_MODE", "copilot")
 	ref, err := vault.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://dc1/test", Value: "TEST_ONLY"})

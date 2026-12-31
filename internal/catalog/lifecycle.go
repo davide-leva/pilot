@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/netip"
 	"net/url"
@@ -298,23 +299,38 @@ func (a Adapter) Execute(ctx context.Context, zone string, p Prepared) (Snapshot
 	if !StaticWritable(a.Endpoint) || p.path == "" || p.Kind == "certs" && p.Action != "delete" {
 		return nil, empty, ErrUnsupported
 	}
-	var reply any
-	if p.body == nil {
-		if a.request(ctx, p.method, p.path, nil, &reply) != nil {
-			return nil, empty, ErrProvider
-		}
-	} else if a.request(ctx, p.method, p.path, p.body, &reply) != nil {
+	var reply, payload any
+	if p.body != nil {
+		payload = p.body
+	}
+	err := a.request(ctx, p.method, p.path, payload, &reply)
+	if errors.Is(err, ErrProviderDenied) {
+		return nil, empty, ErrProviderDenied
+	}
+	// A lost DELETE response can still be verified by the exact key.
+	// Never infer ownership of a new resource after an ambiguous POST.
+	if err != nil && p.Action != "delete" {
 		return nil, empty, ErrProvider
 	}
-	// Cloudflare's list can lag a successful mutation. Retry only the
-	// inventory read, never the write, and reject ambiguous matches.
 	var s Snapshot
 	var found Resource
 	for attempt := 0; ; attempt++ {
-		var err error
+		if attempt > 0 {
+			if attempt > 5 {
+				return nil, empty, ErrProvider
+			}
+			select {
+			case <-ctx.Done():
+				return nil, empty, ctx.Err()
+			case <-time.After(250 * time.Millisecond << (attempt - 1)):
+			}
+		}
 		s, err = a.Read(ctx, p.Kind, zone)
 		if err != nil {
-			return nil, empty, err
+			if ctx.Err() != nil {
+				return nil, empty, ctx.Err()
+			}
+			continue
 		}
 		found = Resource{}
 		for _, r := range s[p.Kind] {
@@ -327,14 +343,6 @@ func (a Adapter) Execute(ctx context.Context, zone string, p Prepared) (Snapshot
 		}
 		if (found.Key == "") == (p.Action == "delete") {
 			break
-		}
-		if p.Kind != "records" || attempt >= 4 {
-			return nil, empty, ErrProvider
-		}
-		select {
-		case <-ctx.Done():
-			return nil, empty, ctx.Err()
-		case <-time.After(250 * time.Millisecond << attempt):
 		}
 	}
 	if p.Kind == "certs" && p.Action != "delete" {

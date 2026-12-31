@@ -139,7 +139,7 @@ Apri **Risorse** per consultare record DNS, proxy, percorsi, redirect, stream TC
 | Statica | Modifica la configurazione attesa in Pilot. Con **Riconciliazione** confrontala con quella del provider. |
 | Esterna | Esamina la risorsa esistente. **Prendi in gestione** la registra come statica dopo la verifica. I permessi di scrittura restano invariati. |
 
-In **Riconciliazione**, aggiorna gli inventari. Esamina ogni differenza prima di confermare una modifica o un gruppo. Al primo errore Pilot si ferma e conserva le modifiche riuscite. **Elimina sul provider** rimuove la risorsa in uso. [Abilitare le scritture](REFERENCE.md#write-access-to-configured-providers)
+In **Riconciliazione**, aggiorna gli inventari. Esamina ogni differenza prima di confermare una modifica o un gruppo. Al primo errore Pilot si ferma e conserva le modifiche riuscite. **Elimina sul provider** rimuove la risorsa in uso. Le risorse statiche sono modificabili senza attivare opzioni aggiuntive. [Permessi del provider](REFERENCE.md#write-access-to-configured-providers)
 
 In **Certificati**, richiedi un nome singolo o un wildcard. Pilot rinnova i certificati che emette tramite DNS-01. Per anticipare il rinnovo usa **Rinnova certificato**. Per un certificato importato, **Migra a DNS-01** mostra quali proxy possono passare al nuovo certificato. Controlla le esclusioni prima di confermare. Il certificato originale rimane in NPM.
 
