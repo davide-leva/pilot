@@ -16,7 +16,7 @@ Start with one Linux host. Once it appears in **Overview**, you can explore its 
 
 ## Initial setup
 
-1. After [installing the server](../README.md#quick-start), open [Pilot](http://127.0.0.1:8090) on the server. Enter the setup code within ten minutes and set the password for `admin`. If it expires, run `docker compose exec -T server /pilot-server setup-code` in the Compose directory. This replaces the previous code.
+1. After [installing the server](../README.md#quick-start), open [Pilot](http://127.0.0.1:8090) on the server. Enter the setup code within ten minutes and set the password for `admin`. If it expires, run `docker exec pilot /pilot-server setup-code` on the Docker host. This replaces the previous code.
 2. Keep two-step verification enabled to protect your account. Scan the QR code with an authenticator app and store the eight one-use recovery codes separately. Manage this later under **Settings → Administrator**.
 3. Connect the providers you need or skip them. Add an agent, confirm the URL and time zone, then choose your notification channels. Use **Send test** to check delivery.
 4. Configure the optional assistant or skip it. Review the summary and open the dashboard. After creating the administrator you can leave the wizard and resume later.

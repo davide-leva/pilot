@@ -1,0 +1,4 @@
+services:
+  server:
+    image: pilot:local
+    build: ./deploy

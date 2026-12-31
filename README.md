@@ -44,10 +44,9 @@ On **Linux amd64**, install Docker with Compose, curl and OpenSSL. Run these com
 release=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/davide-leva/pilot/releases/latest)
 tag=${release##*/}
 curl -fsSLo compose.yaml "https://raw.githubusercontent.com/davide-leva/pilot/$tag/compose.yaml"
-sed -i 's|build: ./deploy|image: ghcr.io/davide-leva/pilot:latest|' compose.yaml
 (umask 077; set -C; echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" > .env)
 docker compose up -d --wait --pull always
-docker compose exec -T server /pilot-server setup-code
+docker exec pilot /pilot-server setup-code
 ```
 
 Open [Pilot](http://127.0.0.1:8090), enter the setup code within **10 minutes** and set the `admin` password.

@@ -22,7 +22,7 @@ sha256sum -c SHA256SUMS
 docker load -i pilot_1.2.3_amd64.tar.gz
 ```
 
-To run the server with PostgreSQL, replace `build: ./deploy` in [compose.yaml](../compose.yaml) with `image: ghcr.io/<owner>/pilot:1.2.3`. Set `POSTGRES_PASSWORD` and run `docker compose up -d --wait`.
+To run the server with PostgreSQL, replace `image: ghcr.io/davide-leva/pilot` in [compose.yaml](../compose.yaml) with `image: ghcr.io/<owner>/pilot:1.2.3`. Set `POSTGRES_PASSWORD` and run `docker compose up -d --wait`.
 
 On each deployment host, install the agent binary and systemd unit.
 

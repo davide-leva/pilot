@@ -11,6 +11,10 @@ import {
 
 test('language fallback and API messages', () => {
   assert.equal(language, 'en')
+  assert.equal(
+    serverText('Codice non valido o scaduto. Genera un nuovo codice e riprova.', 'en'),
+    'Invalid or expired code. Generate a new code and try again.',
+  )
   for (const code of [null, 'xx', 'constructor', '__proto__']) {
     assert.equal(resolveLanguage(code), 'en')
     assert.equal(translate(code, 'Services'), 'Services')
@@ -74,7 +78,7 @@ test('context preserves Italian agreement and English fallback', () => {
 
 test('Translations preserve command names, configuration keys and paths', () => {
   const tokens =
-    /PILOT_[A-Z_]+|make setup-code|API_KEY|(?:read|write):[a-z]+|(?:pilot|compose)\.yml|\.pilot|\/api|\/health|DNS-01/g
+    /PILOT_[A-Z_]+|docker exec pilot \/pilot-server setup-code|API_KEY|(?:read|write):[a-z]+|(?:pilot|compose)\.yml|\.pilot|\/api|\/health|DNS-01/g
   for (const [code, { messages }] of Object.entries(languages)) {
     for (const [key, source] of Object.entries(languages.en.messages)) {
       if (typeof source !== 'string') continue

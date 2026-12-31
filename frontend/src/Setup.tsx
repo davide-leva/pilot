@@ -223,10 +223,10 @@ function Admin({ run, onLogin }) {
         <>
           <p>
             {tr(
-              "Open a terminal in Pilot's folder and run the command. The code lasts ten minutes and you can use it once.",
+              'Run this command on the Docker host running Pilot. The code is valid for 10 minutes and can be used once.',
             )}
           </p>
-          <code>make setup-code</code>
+          <code>docker exec pilot /pilot-server setup-code</code>
           <Field
             label={tr('Installation code')}
             name="code"

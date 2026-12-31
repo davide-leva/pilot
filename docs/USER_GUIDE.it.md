@@ -16,7 +16,7 @@ Inizia con un solo host Linux. Quando compare in **Panoramica**, puoi esplorare 
 
 ## Primo accesso
 
-1. Dopo aver [installato il server](../README.md#quick-start), apri [Pilot](http://127.0.0.1:8090) sul server. Inserisci il codice entro dieci minuti e scegli la password di `admin`. Se il codice scade, esegui `docker compose exec -T server /pilot-server setup-code` nella cartella di Compose. Il nuovo codice sostituisce il precedente.
+1. Dopo aver [installato il server](../README.md#quick-start), apri [Pilot](http://127.0.0.1:8090) sul server. Inserisci il codice entro dieci minuti e scegli la password di `admin`. Se il codice scade, esegui `docker exec pilot /pilot-server setup-code` sull’host Docker. Il nuovo codice sostituisce il precedente.
 2. Per proteggere l’account, lascia attiva la verifica in due passaggi. Scansiona il QR con un’app di autenticazione e conserva separatamente gli otto codici di recupero monouso. Puoi cambiare questa impostazione in **Impostazioni → Amministratore**.
 3. Collega i provider che ti servono o rimanda la scelta. Aggiungi un agent, verifica URL e fuso orario e scegli i canali di notifica. Premi **Invia prova** per verificare la consegna.
 4. Configura l’assistente facoltativo o salta il passaggio. Controlla il riepilogo e apri la dashboard. Dopo aver creato l’amministratore puoi uscire e riprendere la configurazione in seguito.

@@ -67,7 +67,7 @@ func (a api) enrollAdmin(v *secrets.Vault, prepare bool) http.HandlerFunc {
 		err = tx.QueryRowContext(ctx, `SELECT pending_factor,pending_recovery FROM pilot_setup
  WHERE step=1 AND code_hash=$1 AND expires_at>clock_timestamp() AND NOT EXISTS(SELECT FROM users) FOR UPDATE`, codeHash(in.Code)).Scan(&encrypted, &recovery)
 		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, 403, "Codice non valido o scaduto. Se necessario, esegui make setup-code.")
+			fail(w, 403, "Codice non valido o scaduto. Genera un nuovo codice e riprova.")
 			return
 		}
 		if err != nil {
