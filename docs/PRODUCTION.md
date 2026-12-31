@@ -1,12 +1,12 @@
 # B17 · First production installation
 
-**Local setup is available. Production readiness checks are in progress.** The goal of the first beta is to observe one or two real hosts and to remove Pilot without interrupting the managed services. The procedures available today are in the [user guide](USER_GUIDE.md#build-and-run-locally). The [Roadmap](ROADMAP.md#b17--production-readiness) lists the deliveries to check.
+**Local setup is available. Production readiness checks are in progress.** The goal of the first beta is to observe one or two real hosts and to remove Pilot without interrupting the managed services. The procedures available today are in the [technical reference](REFERENCE.md#build-and-run-locally). The [Roadmap](ROADMAP.md#b17--production-readiness) lists the deliveries to check.
 
 ## Starting point
 
 At commit `b1e255f`, the standard builds, Go tests with isolated PostgreSQL, 75 frontend tests and `go vet` passed. On a temporary instance, the team signed in, registered an agent and restored a PostgreSQL dump with the original content of `/state`. After the restoration the server opened the vault, the reference to the test secret was present and the agent reconnected with the same identity. Pending checks include recovery on a different machine, resolution of a restored secret and prolonged operation on real infrastructure.
 
-The procedure for a new local installation is in the [user guide](USER_GUIDE.md#build-and-run-locally). HTTP and gRPC remain on loopback. The wizard saves status and settings in PostgreSQL, protects the second factor with the vault key and reuses inventory APIs. Advanced administrative configuration, HTTPS profile, systemd installation and full restoration are successive tasks. The following sections describe the production rollout plan.
+The procedure for a new local installation is in the [technical reference](REFERENCE.md#build-and-run-locally). HTTP and gRPC remain on loopback. The wizard saves status and settings in PostgreSQL, protects the second factor with the vault key and reuses inventory APIs. Advanced administrative configuration, HTTPS profile, systemd installation and full restoration are successive tasks. The following sections describe the production rollout plan.
 
 ## Initial bootstrap
 

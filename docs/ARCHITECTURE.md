@@ -252,7 +252,7 @@ The configuration per application includes provider, model, estimated cost limit
 
 The module exposes `/mcp` to the Pilot instance domain via [Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports) to HTTPS. The endpoint is disabled by initial setting. The administrator empowers accessible clients and resources. The server implements the [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization) profile as an OAuth 2.1 resource server. Sender, recipient, expiration and token areas at any request. The received tokens are not forwarded to Docker, Cloudflare, Nginx Proxy Manager or the model.
 
-B14 exposes the state and diagnosis tools alone. B15 adds the `_plan` tools with explicit delegation. The [OAuth profile and operating limits](USER_GUIDE.md#assistant-and-mcp) is configured for instance. The contract exposes the [MCP tools](https://modelcontextprotocol.io/specification/latest/server/tools). With `tools/list`, the client discovers `search` and `execute`. Both accept JavaScript functions. See the [Code Mode design and measurements](CODE_MODE.md). The table below describes the underlying operations available via `pilot.<name>(args)` inside `execute`. Pilot once again validates schema, identity, domains and resource access even if the client already knows the name of the tool.
+B14 exposes the state and diagnosis tools alone. B15 adds the `_plan` tools with explicit delegation. The [OAuth profile and operating limits](REFERENCE.md#assistant-and-mcp) is configured for instance. The contract exposes the [MCP tools](https://modelcontextprotocol.io/specification/latest/server/tools). With `tools/list`, the client discovers `search` and `execute`. Both accept JavaScript functions. See the [Code Mode design and measurements](CODE_MODE.md). The table below describes the underlying operations available via `pilot.<name>(args)` inside `execute`. Pilot once again validates schema, identity, domains and resource access even if the client already knows the name of the tool.
 
 | proposed instrument | Required ambition | Result |
 | --- | --- | --- |
@@ -470,7 +470,7 @@ The unique key includes project, origin, ID repository, execution and attempt. O
 
 ### B12.3 · Permissions and Preview
 
-The standard server reads the [PILOT_PROJECTS](USER_GUIDE.md#deployment--projects) administrative configuration. The `GET /api/projects` administrative endpoint exposes permissions, history and previews. Each project has a repository ID and an HTTPS origin set by the operator. The public endpoint `POST /api/projects/{name}/gitea` checks the signature before questioning Gitea. Connector credentials are separated from application references. Push updates the view of the last client received. The release retains the SHA and the digest of its build.
+The standard server reads the [PILOT_PROJECTS](REFERENCE.md#deployment--projects) administrative configuration. The `GET /api/projects` administrative endpoint exposes permissions, history and previews. Each project has a repository ID and an HTTPS origin set by the operator. The public endpoint `POST /api/projects/{name}/gitea` checks the signature before questioning Gitea. Connector credentials are separated from application references. Push updates the view of the last client received. The release retains the SHA and the digest of its build.
 
 The v1 profile allows a project service, an OCI image per platform, zero or more variable by secret and an optional TCP publication. The server reconstructs the Compose representation from the verified fields, with the image fixed by digest. Undeclared variables, clear values, mounts, privileges, extensions, local builds, external references and out-of-the-box add-ons block verification. The preview compares the image with the one observed in the local stack and reports uncertain inventory, ambiguous correspondences, port conflicts, busy domain, unupdated proxy and missing secret. A change to permissions invalidates the previous preview. The rotation of a secret updates the version displayed without altering the release.
 
@@ -502,7 +502,7 @@ Providers follow the B10 limits. For HTTPS providers enabled with `PILOT_PROVIDE
 
 ### Console in Full Access
 
-The local `--assistant-shell ACCOUNT` option enables `host_console`. The server checks for each command the proxy and availability of the host. The command uses `/bin/sh` with `/` initial directory, separate environment, 30 seconds limit and output up to 16 KiB. An interruption does not result in the remission of the command. The previous limited protocol does not enable Full Access. See the [console configuration](USER_GUIDE.md#host-console).
+The local `--assistant-shell ACCOUNT` option enables `host_console`. The server checks for each command the proxy and availability of the host. The command uses `/bin/sh` with `/` initial directory, separate environment, 30 seconds limit and output up to 16 KiB. An interruption does not result in the remission of the command. The previous limited protocol does not enable Full Access. See the [console configuration](REFERENCE.md#host-console).
 
 ### B10 · Resource cycle
 

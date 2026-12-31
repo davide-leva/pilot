@@ -5,9 +5,9 @@
 Inventory, topology and metrics require only read access. VM and LXC management is optional. Pilot checks token permissions for each operation.
 
 - [x] **[PVE and inventory providers](USER_GUIDE.md#proxmox-ve)** — Read-only inventory of nodes, VMs, LXC containers and storage by source. Encrypted tokens in the vault, manual and periodic synchronization, source identification and VMID and stale data indication.
-- [x] **[Topology](USER_GUIDE.md#network-devices-and-topology-links)** — Pilot connects VM and LXC to the PVE node, recognizes hosts with agent and asks the administrator to resolve ambiguous matches. After a migration, it updates the map while maintaining manual links.
-- [x] **[Overview and metrics](USER_GUIDE.md#pve-metrics-in-the-overview)** — Three resizeable panels with independent node and origin filters. Node status, CPU and RAM, assigned resources and use of guests, capacity and use of storage.
-- [x] **[Basic VM management](USER_GUIDE.md#manage-pve-virtual-machines)** — Start, turn off and restart from VM detail with the same inventory token, confirm name, node and VMID and outcome in Task.
+- [x] **[Topology](REFERENCE.md#network-devices-and-topology-links)** — Pilot connects VM and LXC to the PVE node, recognizes hosts with agent and asks the administrator to resolve ambiguous matches. After a migration, it updates the map while maintaining manual links.
+- [x] **[Overview and metrics](REFERENCE.md#pve-metrics-in-the-overview)** — Three resizeable panels with independent node and origin filters. Node status, CPU and RAM, assigned resources and use of guests, capacity and use of storage.
+- [x] **[Basic VM management](REFERENCE.md#manage-pve-virtual-machines)** — Start, turn off and restart from VM detail with the same inventory token, confirm name, node and VMID and outcome in Task.
 
 ### PVE extensions
 
