@@ -8,6 +8,7 @@ import (
 )
 
 type Binding struct {
+	ServiceID int64    `json:"service_id,omitempty"`
 	Kind      string   `json:"kind"`
 	Service   string   `json:"service"`
 	Desired   Resource `json:"desired"`
@@ -23,12 +24,13 @@ type Difference struct {
 }
 
 type Comparison struct {
-	Kind    string       `json:"kind"`
-	Service string       `json:"service"`
-	Desired Resource     `json:"desired"`
-	Status  string       `json:"status"`
-	Reason  string       `json:"reason,omitempty"`
-	Changes []Difference `json:"changes"`
+	ServiceID int64        `json:"service_id,omitempty"`
+	Kind      string       `json:"kind"`
+	Service   string       `json:"service"`
+	Desired   Resource     `json:"desired"`
+	Status    string       `json:"status"`
+	Reason    string       `json:"reason,omitempty"`
+	Changes   []Difference `json:"changes"`
 }
 
 // NPM stores the scheme, host and port separately. A path needs a location.
@@ -75,7 +77,7 @@ func Compare(snapshot Snapshot, bindings []Binding, ready bool) []Comparison {
 			want.TLS = b.TLS
 			want.Websocket = b.Websocket
 		}
-		row := Comparison{Kind: b.Kind, Service: b.Service, Desired: want, Status: "aligned", Changes: []Difference{}}
+		row := Comparison{ServiceID: b.ServiceID, Kind: b.Kind, Service: b.Service, Desired: want, Status: "aligned", Changes: []Difference{}}
 		got, exists := observed[b.Kind+"/"+want.Key]
 		diff := func(field, actual, expected string) {
 			if actual != expected {

@@ -875,7 +875,7 @@ function AgentUpdates({ config, save, run }) {
       </div>
       <small>
         {tr(
-          'To install a new version, choose "Aggiorna agent" on the individual host and confirm.',
+          'Use Update all or select an individual agent and confirm.',
         )}
       </small>
       <Field

@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,5 +93,42 @@ func TestProviderPlans(t *testing.T) {
 	confirm(p, 409)
 	if plan()["writes"] != float64(0) || writes != 1 {
 		t.Fatal("non-convergent plan")
+	}
+
+	var service int64
+	must(db.QueryRow(`INSERT INTO services(name,domain,upstream,tls,websocket) VALUES('Studio','studio.pilot.test','http://web:80',false,false) RETURNING id`).Scan(&service))
+	_, err = db.Exec("UPDATE resource_bindings SET service_id=$1", service)
+	must(err)
+	value = "192.0.2.10"
+	call(t, h, "POST", "providers/cloudflare/sync", "{}", token, 200)
+	report := func(writable bool) string {
+		req := httptest.NewRequest("GET", "/api/reconcile", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var reports []struct {
+			Revision        string
+			ServiceWritable bool `json:"service_writable"`
+			Items           []catalog.Comparison
+		}
+		must(json.Unmarshal(w.Body.Bytes(), &reports))
+		if len(reports) != 1 || reports[0].ServiceWritable != writable || len(reports[0].Items) != 1 || reports[0].Items[0].ServiceID != service || reports[0].Items[0].Status != "changed" {
+			t.Fatal(reports)
+		}
+		return fmt.Sprintf(`{"kind":"records","key":%q,"revision":%q}`, key, reports[0].Revision)
+	}
+	path := fmt.Sprintf("services/%d/reconcile/", service)
+	call(t, h, "POST", path+"plan", report(false), token, 403)
+	t.Setenv("PILOT_PROVIDER_WRITES", "1")
+	body := report(true)
+	call(t, h, "POST", "reconcile/plan", body, token, 403)
+	managed := call(t, h, "POST", path+"plan", body, token, 200)
+	if managed["comparison"].(map[string]any)["service_id"] != float64(service) {
+		t.Fatal(managed)
+	}
+	confirm(managed, 403)
+	call(t, h, "POST", path+"confirm", fmt.Sprintf(`{"id":%q}`, managed["id"]), token, 200)
+	if writes != 2 {
+		t.Fatal(writes)
 	}
 }

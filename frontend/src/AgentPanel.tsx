@@ -1,6 +1,6 @@
 import { copyCommand } from './copyCommand'
 import { tr, locale } from './i18n.ts'
-import { AgentVersion } from './AgentVersion'
+import { AgentVersion, UpdateAllAgents } from './AgentVersion'
 import React, { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Input } from '@avel/ui'
 import {
@@ -176,7 +176,7 @@ export function AgentPanel({
   address,
   generate,
   links = false,
-  showToken = true,
+  admin = true,
   onRemoved,
 }) {
   const [removing, setRemoving] = useState(null)
@@ -193,7 +193,8 @@ export function AgentPanel({
   const open = !linked && (adding || !registered || !!invite)
   return (
     <div className="agent-panel">
-      {showToken && <RegistrationToken />}
+      {admin && <RegistrationToken />}
+      {registered && admin && <UpdateAllAgents hosts={hosts} />}
       {registered && (
         <HostList hosts={hosts} links={links} onRemove={setRemoving} />
       )}

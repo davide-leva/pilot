@@ -14,7 +14,7 @@ import (
 // A single statement reads service settings and provider snapshots at the same instant.
 func (a api) reconcile(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.db.QueryContext(r.Context(), `SELECT p.kind,p.revision, coalesce((`+currentProvider+`) AND p.endpoint=CASE p.kind WHEN 'npm' THEN $1 WHEN 'cloudflare' THEN $2 ELSE $3 END,false),
- coalesce(p.snapshot,'{}'),coalesce((SELECT json_agg(json_build_object('kind',b.kind,'desired',b.desired,'service',s.name,'upstream',s.upstream,'tls',s.tls,'websocket',s.websocket) ORDER BY b.kind,b.resource)
+ coalesce(p.snapshot,'{}'),coalesce((SELECT json_agg(json_build_object('kind',b.kind,'desired',b.desired,'service_id',s.id,'service',s.name,'upstream',s.upstream,'tls',s.tls,'websocket',s.websocket) ORDER BY b.kind,b.resource)
  FROM resource_bindings b LEFT JOIN services s ON s.id=b.service_id WHERE b.provider=p.kind),'[]')
  FROM providers p WHERE p.kind='npm' OR p.domain_scope ORDER BY p.kind`, providerURL("npm"), catalog.Cloudflare, catalog.TechnitiumURL())
 	if err != nil {
@@ -23,11 +23,12 @@ func (a api) reconcile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	type report struct {
-		Kind     string               `json:"kind"`
-		Revision string               `json:"revision"`
-		Writable bool                 `json:"writable"`
-		Ready    bool                 `json:"ready"`
-		Items    []catalog.Comparison `json:"items"`
+		ServiceWritable bool                 `json:"service_writable"`
+		Kind            string               `json:"kind"`
+		Revision        string               `json:"revision"`
+		Writable        bool                 `json:"writable"`
+		Ready           bool                 `json:"ready"`
+		Items           []catalog.Comparison `json:"items"`
 	}
 	reports := []report{}
 	for rows.Next() {
@@ -39,6 +40,7 @@ func (a api) reconcile(w http.ResponseWriter, r *http.Request) {
 			unavailable(w)
 			return
 		}
+		p.ServiceWritable = catalog.Writable(providerURL(p.Kind))
 		p.Writable = catalog.StaticWritable(providerURL(p.Kind))
 		p.Items = catalog.Compare(state, rules, p.Ready)
 		reports = append(reports, p)

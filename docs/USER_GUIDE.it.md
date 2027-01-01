@@ -36,6 +36,8 @@ L’agent è il programma che invia a Pilot le misure di un host. [Installa il p
 3. Premi **Genera comando** ed eseguilo in Bash sull’host. L’invito vale una sola volta per dieci minuti. Proteggi sia il comando sia la cronologia della shell.
 4. Attendi **Connesso**. **Registrato** indica che il server ha rilasciato l’identità e attende il primo aggiornamento.
 
+In **Impostazioni → Agent**, **Aggiorna tutti** mostra gli host online e compatibili che non hanno aggiornamenti in corso o in coda. Controlla gli host e il repository, poi conferma. Pilot mostra quante richieste ha accodato e segnala gli errori per host. Verifica la versione installata nelle singole righe.
+
 **Mancano IP e versione?** Esegui `systemctl status pilot-agent` e `sudo journalctl -u pilot-agent -n 30` sull’host. Controlla l’indirizzo del server prima di ripetere la registrazione. [Diagnostica](REFERENCE.md#registered-agent-with-no-ip-or-version)
 
 **Vuoi dismettere un host?** Controlla l’ID prima di rimuovere l’agent. Pilot revoca l’accesso e conserva lo storico. Ferma anche il servizio locale con `sudo systemctl disable --now pilot-agent`. Una nuova registrazione crea una nuova identità.
@@ -144,7 +146,9 @@ Apri **Risorse** per consultare record DNS, proxy, percorsi, redirect, stream TC
 | Statica | Modifica la configurazione attesa in Pilot. Con **Riconciliazione** confrontala con quella del provider. |
 | Esterna | Esamina la risorsa esistente. **Prendi in gestione** la registra come statica dopo la verifica. I permessi di scrittura restano invariati. |
 
-In **Riconciliazione**, aggiorna gli inventari. Esamina ogni differenza prima di confermare una modifica o un gruppo. Al primo errore Pilot si ferma e conserva le modifiche riuscite. **Elimina sul provider** rimuove la risorsa in uso. Le risorse statiche sono modificabili senza attivare opzioni aggiuntive. [Permessi del provider](REFERENCE.md#write-access-to-configured-providers)
+In **Riconciliazione**, scegli **Applica stato desiderato a tutti i provider** per aggiornare gli inventari e preparare un’anteprima globale. Pilot ignora i filtri della tabella, include le risorse statiche e quelle dei servizi con permessi di scrittura ed elenca le esclusioni. Per le risorse dei servizi occorre `PILOT_PROVIDER_WRITES=1` e per NPM serve HTTPS. I record DNS seguono lo scope **Domain**. Il comando non ricrea le risorse mancanti. **Anteprima di gruppo** resta disponibile per le sole differenze statiche visibili.
+
+Esamina ogni differenza prima di confermare una modifica o un gruppo. Al primo errore Pilot si ferma e conserva le modifiche riuscite. **Elimina sul provider** rimuove la risorsa in uso. Le risorse statiche sono modificabili senza attivare opzioni aggiuntive. [Permessi del provider](REFERENCE.md#write-access-to-configured-providers)
 
 In **Certificati**, richiedi un nome singolo o un wildcard. Pilot rinnova i certificati che emette tramite DNS-01. Per anticipare il rinnovo usa **Rinnova certificato**. Per un certificato importato, **Migra a DNS-01** mostra quali proxy possono passare al nuovo certificato. Controlla le esclusioni prima di confermare. Il certificato originale rimane in NPM.
 

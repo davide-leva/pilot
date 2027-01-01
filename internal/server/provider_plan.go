@@ -93,6 +93,7 @@ func (a api) runProviderPlan(parent context.Context, v *secrets.Vault, user int6
 		return nil, 409, "Il percorso richiede un proxy statico di Pilot."
 	}
 	if service.Valid {
+		rule.ServiceID = service.Int64
 		err = tx.QueryRowContext(ctx, "SELECT name,upstream,tls,websocket FROM services WHERE id=$1 FOR SHARE", service.Int64).Scan(&rule.Service, &rule.Upstream, &rule.TLS, &rule.Websocket)
 		if err != nil {
 			return nil, 409, "Servizio non disponibile"

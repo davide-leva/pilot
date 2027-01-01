@@ -46,6 +46,8 @@ fi
 
 **Rotate token** invalidates the previous value for new registrations. Update your IaC secret after rotation. Existing agents keep their identities. Pilot registers `apps.avel.space` as `apps`. Use distinct short names across domains to avoid ambiguous deployment targets.
 
+In **Settings → Agent**, choose **Update all**. Review the online, compatible agents without pending updates and their repositories, then confirm. Pilot reports the number of queued requests and any errors by host. Check the installed version on each row.
+
 **No IP or version?** Run `systemctl status pilot-agent` and `sudo journalctl -u pilot-agent -n 30` on the host. Check the server address before registering again. [Troubleshooting](REFERENCE.md#registered-agent-with-no-ip-or-version)
 
 **Retiring a host?** Verify the host ID before removing the agent. Removal revokes access and preserves history. Stop the local service separately with `sudo systemctl disable --now pilot-agent`. A new registration gets a new identity.
@@ -154,7 +156,9 @@ Use **Resources** to inspect DNS records, proxies, paths, redirects, TCP/UDP str
 | Static | Edit the expected configuration in Pilot. Use **Reconciliation** to compare it with the provider. |
 | External | Inspect the existing resource. **Take management** records it as static after verification. Write permissions stay the same. |
 
-Refresh inventories in **Reconciliation**. Review each difference before confirming a single change or a group. A group stops at the first error and keeps successful changes. **Delete on the provider** removes the live resource. Static resources require no additional settings. [Provider permissions](REFERENCE.md#write-access-to-configured-providers)
+In **Reconciliation**, choose **Apply desired state to all providers** to refresh inventories and preview changes across all providers, regardless of table filters. Pilot includes writable static and service resources and lists exclusions. Service writes require `PILOT_PROVIDER_WRITES=1` and NPM requires HTTPS. DNS records follow the **Domain** scope. Missing resources are not recreated. **Group Preview** still covers only visible static changes.
+
+Review each difference before confirming a single change or a group. A group stops at the first error and keeps successful changes. **Delete on the provider** removes the live resource. Static resources require no additional settings. [Provider permissions](REFERENCE.md#write-access-to-configured-providers)
 
 In **Certificates**, request a single name or wildcard. Pilot renews certificates it issues through DNS-01. Use **Renew certificate** for early renewal. For an imported certificate, **Migrate to DNS-01** shows which proxies can switch. Review exclusions before confirming. The original certificate remains in NPM.
 

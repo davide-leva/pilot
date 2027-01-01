@@ -1,3 +1,4 @@
+import { applicableChanges, applyBatch } from './reconciliation.ts'
 import { resourceProvider, providerNames as providers } from './providers.ts'
 import type { Inventory } from './inventory'
 import { tr, locale } from './i18n.ts'
@@ -1715,6 +1716,7 @@ export function Reconciliation() {
   const [plan, preview] = useState(null),
     [notice, inform] = useState('')
   const [batch, setBatch] = useState(null)
+  const [excluded, setExcluded] = useState<string[]>([])
   const [query, search] = useState('')
   const [status, filter] = useState('')
   const term = query.trim().toLowerCase()
@@ -1749,28 +1751,56 @@ export function Reconciliation() {
     })
     return { ...p, items, total: p.items.length }
   })
-  const changes = visible.flatMap((p) =>
-    p.writable && p.ready
-      ? p.items
-          .filter(
-            (row) =>
-              !row.service && row.status === 'changed' && row.kind !== 'certs',
-          )
-          .map((row) => ({ row, revision: p.revision }))
-      : [],
-  )
-  async function prepareAll() {
+  const changes = applicableChanges(visible, false)
+  async function prepareAll(everyProvider = false) {
     loading(true)
     fail('')
     inform('')
+    setExcluded([])
     try {
-      const plans = []
-      for (const { row, revision } of changes) {
-        const p = await planProvider(row.kind, row.desired.key, revision)
-        if (p.writes === 1) plans.push(p)
+      let selected = changes
+      const skipped: string[] = []
+      if (everyProvider) {
+        const checks = await Promise.allSettled(reports.map((p) => syncProvider(p.kind)))
+        const failed = new Set(reports.filter((_, i) => checks[i].status === 'rejected').map((p) => p.kind))
+        const fresh = await comparison()
+        set(fresh)
+        const available = fresh.filter((p) => p.ready && !failed.has(p.kind))
+        selected = applicableChanges(available, true)
+        const eligible = new Set(selected.map(({ row }) => row))
+        for (const p of fresh) {
+          if (!available.includes(p)) {
+            skipped.push(providers[p.kind] + ' · ' + tr('Inventory not available.'))
+            continue
+          }
+          for (const row of p.items) {
+            if (row.status === 'aligned' || eligible.has(row)) continue
+            const reason = row.status !== 'changed'
+              ? comparisonStates[row.status][0]
+              : row.service_id && !p.service_writable
+                ? tr('Read-only') + ' · PILOT_PROVIDER_WRITES=1' + (p.kind === 'npm' ? ' + HTTPS' : '')
+                : tr('Read-only')
+            skipped.push(providers[p.kind] + ' · ' + resourceName(row.desired) + ' · ' + reason)
+          }
+        }
       }
+      const plans = []
+      for (const { row, revision, provider } of selected) {
+        try {
+          const p = await planProvider(row.kind, row.desired.key, revision, row.service_id)
+          if (p.writes === 1) {
+            if (p.provider !== provider || p.comparison.service_id !== row.service_id)
+              throw Error(tr('The differences have changed. Prepare a new preview.'))
+            plans.push(p)
+          }
+        } catch (e) {
+          if (!everyProvider) throw e
+          skipped.push(providers[provider] + ' · ' + resourceName(row.desired) + ' · ' + e.message)
+        }
+      }
+      setExcluded(skipped)
       if (plans.length) setBatch(plans)
-      else await refresh(true)
+      else if (!skipped.length) inform(tr('Resource already aligned. No writing.'))
     } catch (e) {
       fail(e.message)
     } finally {
@@ -1780,31 +1810,11 @@ export function Reconciliation() {
   async function applyAll() {
     let count = 0
     try {
-      for (const plan of batch) {
-        if (Date.parse(plan.expires_at) <= Date.now())
-          throw Error(tr('Expired preview.'))
-        const row = plan.comparison
-        const report = (await comparison()).find(
-          (x) => x.kind === plan.provider,
-        )
-        if (!report?.ready || !report.writable)
-          throw Error(tr('Inventory not available.'))
-        const now = await planProvider(
-          row.kind,
-          row.desired.key,
-          report.revision,
-        )
-        if (
-          now.writes !== 1 ||
-          JSON.stringify(now.comparison) !== JSON.stringify(row) ||
-          now.certificate !== plan.certificate
-        )
-          throw Error(
-            tr('The differences have changed. Prepare a new preview.'),
-          )
-        await confirmProvider(now.id)
-        count++
-      }
+      await applyBatch(batch, comparison, planProvider, confirmProvider, () => count++, {
+        expired: tr('Expired preview.'),
+        unavailable: tr('Inventory not available.'),
+        changed: tr('The differences have changed. Prepare a new preview.'),
+      })
       await refresh()
       inform(count + (' ' + tr('Verified changes.')))
     } catch (e) {
@@ -1837,6 +1847,7 @@ export function Reconciliation() {
     }
   }
   async function refresh(sync = false) {
+    if (sync) setExcluded([])
     loading(true)
     fail('')
     inform('')
@@ -1859,6 +1870,12 @@ export function Reconciliation() {
   useEffect(() => {
     refresh()
   }, [])
+  const exclusions = excluded.length > 0 && (
+    <Alert tone="warning">
+      <strong>{tr('Excluded from reconciliation')} ({excluded.length})</strong>
+      {excluded.map((message, i) => <div key={i}>{message}</div>)}
+    </Alert>
+  )
   return (
     <main className="wrap">
       <div className="heading">
@@ -1872,8 +1889,11 @@ export function Reconciliation() {
           </p>
         </div>
         <div className="actions">
+          <Button disabled={busy || !reports.length} onClick={() => prepareAll(true)}>
+            <Wrench /> {tr('Apply desired state to all providers')}
+          </Button>
           {changes.length > 1 && (
-            <Button disabled={busy} onClick={prepareAll}>
+            <Button variant="secondary" disabled={busy} onClick={() => prepareAll()}>
               {tr('Group Preview (')}
               {changes.length})
             </Button>
@@ -1894,6 +1914,7 @@ export function Reconciliation() {
       <div className="catalog-stack catalog">
         {error && <Alert tone="danger">{error}</Alert>}
         {notice && <Alert tone="success">{notice}</Alert>}
+        {!batch && exclusions}
         {!busy && !error && !reports.length && (
           <section className="panel plan">
             <a className="host-link" href="#/settings">
@@ -2058,11 +2079,11 @@ export function Reconciliation() {
           close={() => setBatch(null)}
           save={applyAll}
         >
-          {batch.map(({ id, comparison: r }) => (
+          {exclusions}
+          {batch.map(({ id, provider, comparison: r }) => (
             <section key={id}>
               <strong>
-                {titles[r.kind]} · {r.desired.domain || r.desired.name}
-                {r.desired.path}
+                {providers[provider]} · {r.service || tr('Static')} · {titles[r.kind]} · {resourceName(r.desired)}
               </strong>
               {r.changes.map((c) => (
                 <p key={c.field}>

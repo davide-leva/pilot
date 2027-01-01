@@ -145,7 +145,7 @@ function AgentList({ address, admin }) {
         <p>{tr('Loading…')}</p>
       ) : (
         <AgentPanel
-          showToken={admin}
+          admin={admin}
           address={address}
           hosts={rows.map((row) => ({
             ...row,

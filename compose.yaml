@@ -24,6 +24,7 @@ services:
       PGDATABASE: pilot
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGSSLMODE: disable
+      PILOT_PROVIDER_WRITES: ${PILOT_PROVIDER_WRITES:-0}
       PILOT_HEALTH_DNS_SERVER: ${PILOT_HEALTH_DNS_SERVER:-}
     volumes:
       - agentca:/state

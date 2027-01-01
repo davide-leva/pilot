@@ -858,7 +858,7 @@ paths:
       summary: "Compare associations with inventories"
       responses:
         '200':
-          description: "Comparisons for providers with revision, status and differences"
+          description: "Provider comparisons include revision, ready, writable and service_writable. Service-managed items include service_id for the corresponding service plan and confirmation endpoints."
   /reconcile/static:
     put:
       summary: "Update the expected value in Pilot"
