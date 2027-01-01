@@ -57,13 +57,20 @@ func (x executor) resources(ctx context.Context, c projects.Connector) (releaseR
 	if c.Publish == 0 || x.db.QueryRowContext(ctx, "SELECT id FROM services WHERE domain=$1 AND upstream=$2 AND tls AND NOT websocket", c.Domain, r.upstream).Scan(&r.service) != nil {
 		return r, resourceConflict
 	}
-	for _, kind := range []string{"records", "certs", "routes"} {
-		provider := "npm"
-		if kind == "records" {
-			provider = dnsProvider()
-		}
+	targets, err := dnsTargets(ctx, x.db, c.Domain, false)
+	if err != nil {
+		return r, resourceConflict
+	}
+	type step struct{ provider, kind string }
+	var steps []step
+	for _, t := range targets {
+		steps = append(steps, step{t.Provider, "records"})
+	}
+	steps = append(steps, step{"npm", "certs"}, step{"npm", "routes"})
+	for _, s := range steps {
+		provider, kind := s.provider, s.kind
 		a, zone, rev, err := x.adapter(ctx, provider)
-		if err != nil {
+		if err != nil || !catalog.Writable(a.Endpoint) {
 			return r, resourceConflict
 		}
 		var raw []byte
@@ -180,5 +187,5 @@ func (x executor) checkServices(ctx context.Context) {
 }
 
 func releaseProvidersWritable() bool {
-	return catalog.Writable(providerURL("npm")) && catalog.Writable(providerURL(dnsProvider()))
+	return catalog.Writable(providerURL("npm"))
 }

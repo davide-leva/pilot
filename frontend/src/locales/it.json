@@ -1,5 +1,7 @@
 {
-  "Disconnect {provider} before switching DNS providers.": "Scollega {provider} prima di cambiare provider DNS.",
+  "DNS scopes": "Scope DNS",
+  "Save scopes": "Salva scope",
+  "Pilot writes to every provider with the selected scope. Leave both unchecked for read-only access.": "Pilot scrive su tutti i provider abilitati per lo stesso scope. Deseleziona entrambi per usare il provider in sola lettura.",
   "Technitium panel URL": "URL del pannello Technitium",
   "DNS zone": "Zona DNS",
   "Technitium API token": "Token API Technitium",
@@ -159,6 +161,7 @@
   "All hosts": "Tutti gli host",
   "All hosts, even future hosts": "Tutti gli host, anche quelli futuri",
   "All levels": "Tutti i livelli",
+  "All providers": "Tutti i provider",
   "All management": "Tutte le gestioni",
   "All nodes, even future ones": "Tutti i nodi, anche quelli futuri",
   "All projects": "Tutti i progetti",

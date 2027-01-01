@@ -181,7 +181,7 @@ export function PublicationOutcome({ result, close }) {
           <div className="plan">
             <strong>{p.domain}</strong>
             <p>
-              {providerNames[p.dns_provider ?? 'cloudflare']} · {p.type} → {p.target} {tr('· DNS only')}
+              {p.records?.map((r) => providerNames[r.provider]).join(' + ') ?? providerNames[p.dns_provider ?? 'cloudflare']} · {p.type} → {p.target} {tr('· DNS only')}
             </p>
             <p>Nginx Proxy Manager → {p.upstream}</p>
             {p.paths?.map((r) => (

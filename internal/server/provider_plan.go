@@ -62,7 +62,10 @@ func (a api) runProviderPlan(parent context.Context, v *secrets.Vault, user int6
 	}
 	provider := "npm"
 	if in.Kind == "records" {
-		provider = dnsProvider()
+		provider = recordProvider(ctx, tx, in.Revision)
+		if provider == "" {
+			return nil, 409, "Inventario DNS cambiato o scope Domain disabilitato"
+		}
 	} else if !catalog.IngressKind(in.Kind) {
 		return nil, 400, "Risorsa non supportata"
 	}
@@ -123,7 +126,7 @@ func (a api) runProviderPlan(parent context.Context, v *secrets.Vault, user int6
 		if err != nil || tx.Commit() != nil {
 			return nil, 503, "Database non disponibile"
 		}
-		return map[string]any{"id": in.ID, "expires_at": expires, "writes": 1, "comparison": change.Comparison, "certificate": change.Certificate}, 200, ""
+		return map[string]any{"id": in.ID, "expires_at": expires, "writes": 1, "provider": provider, "comparison": change.Comparison, "certificate": change.Certificate}, 200, ""
 	}
 	// Recheck the deadline after network I/O, immediately before the single write.
 	var valid bool

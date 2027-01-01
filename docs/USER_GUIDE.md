@@ -125,11 +125,15 @@ Open **Infrastructure → Docker** and choose a host. A Compose stack groups rel
 
 Suppose Studio runs at `http://10.0.1.1:8080`. You want people on your network to open `https://studio.example.com`. DNS should point to the proxy at `10.0.0.2`. The proxy forwards requests to Studio. Visitors need access to that private IP.
 
-**First, connect NPM and one DNS provider** under **Settings → Provider**.
+**First, connect NPM and at least one DNS provider** under **Settings → Provider**.
 
 - **Cloudflare** needs the zone name and a token with Zone Read, DNS Read and DNS Edit for that zone.
-- **Technitium DNS Server** is an alternative to Cloudflare. Enter the panel URL without `/api`, the Primary or Forwarder zone name and an API token with **View**, **Modify** and **Delete** permissions on that zone. Prefer HTTPS. Pilot manages DNS-only A, AAAA and CNAME records. Keep the `pilot-…` comment that identifies records created by Pilot. Let’s Encrypt must be able to resolve the challenge TXT record in public DNS.
+- **Technitium DNS Server**. Enter the panel URL without `/api`, the Primary or Forwarder zone name and an API token with **View**, **Modify** and **Delete** permissions on that zone. Prefer HTTPS. Pilot manages DNS-only A, AAAA and CNAME records. Keep the `pilot-…` comment that identifies records created by Pilot. Let’s Encrypt must be able to resolve the challenge TXT record in public DNS.
 - **Nginx Proxy Manager (NPM)** needs its HTTPS panel URL, login and permission to manage proxies and certificates. Enter the proxy IP alone in **Proxy IP**. Check that NPM can reach Studio.
+
+In **Settings → Provider**, enable **Domain** for service records and new static records. Enable **ACME** for DNS-01 issuance and renewal. For example, select Domain on Technitium and ACME on Cloudflare. You can enable either scope on both providers. Each selected zone must cover the name. Pilot writes the same challenge to every ACME provider and removes it after validation. Leave both scopes off for read-only access. Existing connections keep both scopes after the upgrade.
+
+**Resources → DNS records** lists all records from both inventories, including external records. Search by provider or name. Changes to an existing row affect only its provider. Changing scopes does not move or delete existing records. Republish a service to add missing records on a newly enabled provider. After a partial publication, check each provider and retry publication to complete the missing steps.
 
 ![New service dialog for Studio with a domain, external destination and TLS enabled](assets/guide/publication-en.png)
 

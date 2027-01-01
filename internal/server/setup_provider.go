@@ -13,7 +13,13 @@ import (
 	instance "pilot/internal/settings"
 )
 
+type dnsScopes struct {
+	Domain bool
+	ACME   bool
+}
 type providerInput struct {
+	Scopes                                                             *dnsScopes
+	ScopesOnly                                                         bool
 	Kind, URL, Email, Password, Token, Zone, ProviderRevision, ProxyIP string
 	Revision                                                           int64
 }
@@ -34,6 +40,16 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 		var zoneNameInput, zoneID string
 		var snapshot catalog.Snapshot
 		var err error
+		if in.ScopesOnly || in.Scopes != nil {
+			if in.Kind != "technitium" && in.Kind != "cloudflare" || in.Scopes == nil {
+				fail(w, 400, "Scope DNS non valido")
+				return
+			}
+			if in.ScopesOnly {
+				a.updateDNSScopes(w, r, in)
+				return
+			}
+		}
 		switch in.Kind {
 		case "technitium":
 			adapter.Endpoint = strings.TrimRight(strings.TrimSpace(in.URL), "/")
@@ -148,19 +164,8 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 			if in.ProxyIP != "" {
 				values["PILOT_PROXY_IP"] = in.ProxyIP
 			}
-		} else {
-			var conflict bool
-			if tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM providers WHERE kind<>'npm' AND kind<>$1)", in.Kind).Scan(&conflict) != nil {
-				unavailable(w)
-				return
-			}
-			if conflict {
-				fail(w, 409, "Scollega il provider DNS attuale prima di cambiarlo.")
-				return
-			}
-			if in.Kind == "technitium" {
-				values["PILOT_TECHNITIUM_URL"] = adapter.Endpoint
-			}
+		} else if in.Kind == "technitium" {
+			values["PILOT_TECHNITIUM_URL"] = adapter.Endpoint
 		}
 		ref := "secret://pilot/" + in.Kind
 		user := ctx.Value(userKey{}).(int64)
@@ -180,6 +185,12 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 		if n, _ := res.RowsAffected(); n != 1 {
 			fail(w, 409, "Provider cambiato. Per sostituire zona o indirizzo scollegalo prima da Impostazioni → Provider.")
 			return
+		}
+		if in.Scopes != nil {
+			if _, err = tx.ExecContext(ctx, "UPDATE providers SET domain_scope=$2,acme_scope=$3 WHERE kind=$1", in.Kind, in.Scopes.Domain, in.Scopes.ACME); err != nil {
+				unavailable(w)
+				return
+			}
 		}
 		if in.Kind == "npm" {
 			login, _ := json.Marshal(npmLogin{strings.TrimSpace(in.Email), in.Password})
@@ -202,4 +213,28 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 		instance.Publish(values)
 		a.setupState(w, r)
 	}
+}
+
+// Scope changes preserve credentials and invalidate pending provider plans.
+func (a api) updateDNSScopes(w http.ResponseWriter, r *http.Request, in providerInput) {
+	settingLock.Lock()
+	defer settingLock.Unlock()
+	ctx := r.Context()
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		unavailable(w)
+		return
+	}
+	defer tx.Rollback()
+	var revision int64
+	if tx.QueryRowContext(ctx, "UPDATE pilot_setup SET revision=revision+1 WHERE revision=$1 RETURNING revision", in.Revision).Scan(&revision) != nil ||
+		tx.QueryRowContext(ctx, "UPDATE providers SET domain_scope=$1,acme_scope=$2,revision=$3 WHERE kind=$4 AND revision=$5 RETURNING revision", in.Scopes.Domain, in.Scopes.ACME, rand.Text(), in.Kind, in.ProviderRevision).Scan(&in.ProviderRevision) != nil {
+		fail(w, 409, "Configurazione cambiata. Ricarica la pagina.")
+		return
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", ctx.Value(userKey{}), "DNS scopes updated · "+in.Kind); err != nil || tx.Commit() != nil {
+		unavailable(w)
+		return
+	}
+	a.setupState(w, r)
 }

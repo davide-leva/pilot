@@ -166,3 +166,18 @@ test('Live chain uses the saved DNS target, assigned certificate and inventory f
   data.records = undefined
   assert.deepEqual(check(), ['unknown', 'unknown', 'unknown'])
 })
+
+test('Domain checks separate duplicate names and exclude ACME-only records', () => {
+  const states = (domain_scope) => serviceDependencies(service, {
+    providers: [
+      { kind: 'cloudflare', domain_scope, status: 'ready' },
+      { kind: 'technitium', domain_scope: true, status: 'ready' },
+    ],
+    records: [
+      { ...dns, provider: 'cloudflare', value: '192.0.2.111', service_id: service.id },
+      { ...dns, provider: 'technitium', service_id: service.id },
+    ],
+  }, ingress).filter((row) => row.kind === 'records').map((row) => row.state)
+  assert.deepEqual(states(false), ['ok'])
+  assert.deepEqual(states(true), ['changed', 'ok'])
+})

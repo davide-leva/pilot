@@ -292,9 +292,22 @@ export function targets(stack, action) {
 // Compare the service against its own DNS target and NPM's assigned certificate.
 // A compatible certificate elsewhere on the panel is not proof of installation.
 export function serviceDependencies(service, data, proxyIP) {
+  const dns = data.providers?.filter((p) => p.kind !== 'npm' && p.domain_scope !== false)
+  if (dns?.length > 1) {
+    const groups = dns.map((provider) => serviceDependencies(service, {
+      ...data,
+      providers: [provider, ...data.providers.filter((p) => p.kind === 'npm')],
+      records: data.records?.filter((r) => r.provider === provider.kind),
+    }, proxyIP))
+    return [
+      ...groups.flatMap((rows) => rows.filter((r) => r.kind === 'records')),
+      ...groups[0].filter((r) => r.kind !== 'records'),
+    ]
+  }
   const match = (kind, field) => {
     const all = data[kind]?.filter(
       (r) =>
+        (kind !== 'records' || !r.provider || dns?.some((p) => p.kind === r.provider)) &&
         domainKey(r[field]) === domainKey(service.domain) &&
         (kind !== 'records' || ['A', 'AAAA', 'CNAME'].includes(r.record_type)),
     )
@@ -322,6 +335,7 @@ export function serviceDependencies(service, data, proxyIP) {
   const rows = audit(inputs).filter((r) => r.service)
   for (const row of rows) {
     const provider = resourceProvider(row.kind, data.providers)
+    if (row.kind === 'records') row.provider = dns?.[0]?.kind
     const item =
       row.kind === 'records' ? record : row.kind === 'routes' ? route : null
     if (row.kind === 'routes' && service.maintenance) {
@@ -337,6 +351,7 @@ export function serviceDependencies(service, data, proxyIP) {
     else if (item && item.service_id == null && row.state === 'ok')
       row.state = 'external'
     if (
+      (row.kind === 'records' && !dns?.length) ||
       data.providers?.find((p) => p.kind === provider)?.status !== 'ready' ||
       (row.kind === 'certs' &&
         (!data.routes || (route?.tls && !route.certificate_id)))

@@ -165,7 +165,11 @@ func (o observer) catalogProposal(ctx context.Context, p principal, s catalogAct
 func (o observer) resourceProposal(ctx context.Context, p principal, key string, m catalog.Mutation, r observation) (observation, error) {
 	provider := "npm"
 	if m.Kind == "records" {
-		provider = dnsProvider()
+		if o.db.QueryRowContext(ctx, `SELECT kind FROM providers p WHERE kind<>'npm' AND domain_scope
+ AND ($1='' OR EXISTS(SELECT FROM resource_bindings b WHERE b.provider=p.kind AND b.kind='records' AND b.resource=$1 AND b.desired->>'name'=$2))
+ ORDER BY kind DESC LIMIT 1`, m.Item.Key, key).Scan(&provider) != nil {
+			return blockedResource(r, key, "Verifica lo scope Domain dei provider DNS.")
+		}
 	}
 	var in resourceRequest
 	if o.db.QueryRowContext(ctx, "SELECT revision FROM providers p WHERE kind=$1 AND "+currentProvider, provider).Scan(&in.Revision) != nil {

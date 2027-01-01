@@ -34,11 +34,11 @@ func TestServiceHealthRequest(t *testing.T) {
 		}
 	}
 	for _, ip := range []string{"127.0.0.1", "::1", "169.254.169.254", "::ffff:127.0.0.1", "fd00:ec2::254"} {
-		if addr, _ := resolve(t.Context(), ip, ""); addr != "" {
+		if addr, _ := (probeDNS{}).resolve(t.Context(), ip, ""); addr != "" {
 			t.Fatal(addr)
 		}
 	}
-	if addr, r := resolve(t.Context(), "192.0.2.3", "192.0.2.4"); addr != "" || r.Code != "down" {
+	if addr, r := (probeDNS{}).resolve(t.Context(), "192.0.2.3", "192.0.2.4"); addr != "" || r.Code != "down" {
 		t.Fatal(addr, r)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

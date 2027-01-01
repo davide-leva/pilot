@@ -33,9 +33,10 @@ func bodyJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 const serviceSQL = `SELECT service_targets.id,name,domain,upstream,tls,websocket,docker_env_id,host_id,
  sm.maintenance_countdown, sm.active maintenance,sm.manual maintenance_manual,sm.automatic maintenance_auto,sm.maintenance_until,sm.maintenance_page,sm.managed maintenance_managed,
  (SELECT revision FROM monitor_config) monitor_revision,
- (SELECT b.desired->>'value' FROM resource_bindings b WHERE b.service_id=service_targets.id AND b.kind='records' AND b.desired->>'name'=service_targets.domain LIMIT 1) AS dns_target,
- (SELECT b.provider FROM resource_bindings b WHERE b.service_id=service_targets.id AND b.kind='records' AND b.created_by_service LIMIT 1) AS dns_provider,
- ARRAY(SELECT b.kind FROM resource_bindings b WHERE b.service_id=service_targets.id AND b.created_by_service ORDER BY b.kind) AS managed_resources,
+ (SELECT b.desired->>'value' FROM resource_bindings b JOIN providers p ON p.kind=b.provider AND p.domain_scope WHERE b.service_id=service_targets.id AND b.kind='records' AND b.desired->>'name'=service_targets.domain LIMIT 1) AS dns_target,
+ (SELECT b.provider FROM resource_bindings b JOIN providers p ON p.kind=b.provider AND p.domain_scope WHERE b.service_id=service_targets.id AND b.kind='records' AND b.created_by_service LIMIT 1) AS dns_provider,
+ ARRAY(SELECT b.provider FROM resource_bindings b JOIN providers p ON p.kind=b.provider WHERE b.service_id=service_targets.id AND b.created_by_service AND b.kind='records' AND p.domain_scope ORDER BY b.provider) AS dns_providers,
+ ARRAY(SELECT b.kind FROM resource_bindings b JOIN providers p ON p.kind=b.provider WHERE b.service_id=service_targets.id AND b.created_by_service AND (b.kind<>'records' OR p.domain_scope) ORDER BY b.kind,b.provider) AS managed_resources,
  coalesce(resolved_id,docker_container_id) docker_container_id,docker_name,container_state,
  (SELECT proxy_paths FROM services WHERE id=service_targets.id) AS paths,
  h.status,h.health_config,h.health_revision
@@ -48,19 +49,16 @@ const activitiesSQL = `SELECT * FROM (
  ) events ORDER BY occurred_at DESC LIMIT 25`
 const currentProvider = `p.healthy AND p.checked_at>now()-interval '15 minutes'`
 const savedInventory = `p.checked_at IS NOT NULL AND p.snapshot IS NOT NULL`
-const providerSQL = `SELECT (k.kind='npm' AND $7::boolean) dns01, CASE WHEN k.kind='npm' THEN $3::boolean ELSE $4::boolean END writable,CASE WHEN k.kind='npm' THEN $5::boolean ELSE $6::boolean END service_writable,k.kind,p.secret_id,s.ref,p.zone,p.checked_at,p.revision,
- CASE WHEN k.kind='npm' THEN $1 ELSE $2 END endpoint,
- CASE WHEN p.kind IS NULL THEN 'unconfigured' WHEN ` + currentProvider + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN 'ready' ELSE 'unknown' END status,
- CASE WHEN ` + savedInventory + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN
+const providerSQL = `SELECT (k.kind='npm' AND $10::boolean AND EXISTS(SELECT FROM providers WHERE kind<>'npm' AND acme_scope)) dns01,
+ k.writable AND (k.kind='npm' OR coalesce(p.domain_scope,true)) writable,k.service_writable AND (k.kind='npm' OR coalesce(p.domain_scope,true)) service_writable,
+ k.kind,p.secret_id,s.ref,p.zone,p.checked_at,p.revision,k.endpoint,
+ (k.kind<>'npm' AND p.domain_scope) domain_scope,(k.kind<>'npm' AND p.acme_scope) acme_scope,
+ CASE WHEN p.kind IS NULL THEN 'unconfigured' WHEN ` + currentProvider + ` AND p.endpoint=k.endpoint THEN 'ready' ELSE 'unknown' END status,
+ CASE WHEN ` + savedInventory + ` AND p.endpoint=k.endpoint THEN
  json_build_object('locations',jsonb_array_length(p.snapshot->'locations'),'redirects',jsonb_array_length(p.snapshot->'redirects'),'streams',jsonb_array_length(p.snapshot->'streams'),'records',jsonb_array_length(p.snapshot->'records'),'routes',jsonb_array_length(p.snapshot->'routes'),'certs',jsonb_array_length(p.snapshot->'certs')) END counts
- FROM (VALUES ($8::text),('npm')) k(kind) LEFT JOIN providers p ON p.kind=k.kind LEFT JOIN secrets s ON s.id=p.secret_id ORDER BY k.kind`
-
-func dnsProvider() string {
-	if catalog.TechnitiumURL() != "" {
-		return "technitium"
-	}
-	return "cloudflare"
-}
+ FROM (VALUES ('npm',$1::text,$2::boolean,$3::boolean),('cloudflare',$4,$5,$6),('technitium',$7,$8,$9)) k(kind,endpoint,writable,service_writable)
+ LEFT JOIN providers p ON p.kind=k.kind LEFT JOIN secrets s ON s.id=p.secret_id
+ WHERE p.kind IS NOT NULL OR k.kind='npm' OR (k.kind='cloudflare' AND NOT EXISTS(SELECT FROM providers WHERE kind='technitium')) ORDER BY k.kind`
 
 func providerURL(kind string) string {
 	if kind == "technitium" {
@@ -81,9 +79,11 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 		r.Get(path, admin(func(w http.ResponseWriter, r *http.Request) {
 			var args []any
 			if path == "/providers" {
-				dns := dnsProvider()
-				endpoint := providerURL(dns)
-				args = []any{providerURL("npm"), endpoint, catalog.StaticWritable(providerURL("npm")), catalog.StaticWritable(endpoint), catalog.Writable(providerURL("npm")), catalog.Writable(endpoint), (catalog.PublicationEnabled(providerURL("npm")) || catalog.StaticWritable(providerURL("npm"))), dns}
+				for _, kind := range []string{"npm", "cloudflare", "technitium"} {
+					endpoint := providerURL(kind)
+					args = append(args, endpoint, catalog.StaticWritable(endpoint), catalog.Writable(endpoint))
+				}
+				args = append(args, catalog.PublicationEnabled(providerURL("npm")) || catalog.StaticWritable(providerURL("npm")))
 			}
 			var data []byte
 			if a.db.QueryRowContext(r.Context(), "SELECT coalesce(json_agg(items),'[]') FROM ("+query+")items", args...).Scan(&data) != nil {
@@ -432,7 +432,11 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
 	provider := "npm"
 	switch kind {
 	case "records":
-		provider = dnsProvider()
+		provider = r.URL.Query().Get("provider")
+		if provider != "" && provider != "cloudflare" && provider != "technitium" {
+			fail(w, 400, "Provider DNS non valido")
+			return
+		}
 	case "certs", "routes", "locations", "redirects", "streams":
 	default:
 		fail(w, 404, "Risorsa non valida")
@@ -446,15 +450,15 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
 		gate = savedInventory
 	}
 	var data []byte
-	err := a.db.QueryRowContext(ctx, `SELECT coalesce((
-            SELECT json_agg(item||jsonb_build_object(
+	err := a.db.QueryRowContext(ctx, `SELECT coalesce(json_agg(item||jsonb_build_object(
+                'provider',p.kind,
                 'type',CASE WHEN b.resource IS NULL THEN 'external' WHEN b.service_id IS NULL THEN 'static' ELSE 'managed' END,
                 'service_id',b.service_id,
                 'migrated_to',CASE WHEN $2='certs' THEN (SELECT m.certificate_id FROM certificate_migrations m WHERE m.endpoint=p.endpoint AND m.source_key=item->>'key' LIMIT 1) END,
-                'dns01',($2='certs' AND EXISTS(SELECT FROM dns01_certificates dc WHERE dc.endpoint=p.endpoint AND dc.certificate_id::text||'/'||dc.domain=item->>'key')),'desired',CASE WHEN b.service_id IS NULL THEN b.desired END,'revision',p.revision))
-            FROM jsonb_array_elements(p.snapshot->$2::text) item
+                'dns01',($2='certs' AND EXISTS(SELECT FROM dns01_certificates dc WHERE dc.endpoint=p.endpoint AND dc.certificate_id::text||'/'||dc.domain=item->>'key')),'desired',CASE WHEN b.service_id IS NULL THEN b.desired END,'revision',p.revision) ORDER BY p.kind,ordinal) FILTER (WHERE item IS NOT NULL),'[]')
+            FROM providers p LEFT JOIN LATERAL jsonb_array_elements(p.snapshot->$2::text) WITH ORDINALITY AS entries(item,ordinal) ON true
             LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind=$2 AND b.resource=item->>'key'
-        ),'[]') FROM providers p WHERE p.kind=$1 AND p.endpoint=$3 AND `+gate, provider, kind, providerURL(provider)).Scan(&data)
+ WHERE (p.kind=$1 OR ($1='' AND p.kind<>'npm')) AND p.endpoint=CASE p.kind WHEN 'npm' THEN $3 WHEN 'cloudflare' THEN $4 ELSE $5 END AND `+gate+` HAVING count(*)>0`, provider, kind, providerURL("npm"), catalog.Cloudflare, catalog.TechnitiumURL()).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 409, "Inventario non disponibile. Pilot riprova automaticamente.")
 		return

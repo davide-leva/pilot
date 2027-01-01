@@ -25,9 +25,9 @@ import (
 func TestDNS01Order(t *testing.T) {
 	const tech = "https://dns.test"
 	for _, tc := range []struct {
-		endpoint string
-		fail     bool
-	}{{Cloudflare, false}, {Cloudflare, true}, {tech, false}, {tech, true}} {
+		endpoint             string
+		fail, mirror, reject bool
+	}{{endpoint: Cloudflare}, {endpoint: Cloudflare, fail: true}, {endpoint: tech}, {endpoint: tech, fail: true}, {endpoint: Cloudflare, mirror: true}, {endpoint: Cloudflare, mirror: true, fail: true}, {endpoint: Cloudflare, mirror: true, reject: true}} {
 		fail := tc.fail
 		t.Run(fmt.Sprint(tc.endpoint, "-deny-validation-", fail), func(t *testing.T) {
 			must := func(err error) {
@@ -56,7 +56,7 @@ func TestDNS01Order(t *testing.T) {
 			rid := strings.Repeat("b", 32)
 			const record = "_acme-challenge.example.org"
 			var value, chain string
-			var accepted, deleted bool
+			var accepted, deleted, techDeleted, techAdded bool
 			const ca = "https://ca.invalid"
 			client := &http.Client{Transport: lifecycleTransport(func(r *http.Request) (*http.Response, error) {
 				h := http.Header{}
@@ -69,10 +69,18 @@ func TestDNS01Order(t *testing.T) {
 				switch strings.TrimPrefix(strings.TrimPrefix(r.URL.String(), Cloudflare), ca) {
 
 				case tech + "/api/zones/records/add", tech + "/api/zones/records/delete":
-					if r.Method != "POST" || r.PostFormValue("token") != "test" || r.FormValue("domain") != record || r.FormValue("type") != "TXT" || r.FormValue("zone") != zone || r.Header.Get("Authorization") != "Bearer test" {
+					if r.Method != "POST" || r.PostFormValue("token") != "test" || r.FormValue("domain") != record || r.FormValue("type") != "TXT" || r.FormValue("zone") != "example.org" || r.Header.Get("Authorization") != "Bearer test" {
 						t.Fatal("unexpected Technitium request")
 					}
 					if strings.HasSuffix(r.URL.Path, "/add") {
+						if tc.mirror && (value == "" || value != r.FormValue("text")) {
+							t.Fatal("different TXT")
+						}
+						if tc.reject {
+							body = `{"status":"error"}`
+							break
+						}
+						techAdded = true
 						value = r.FormValue("text")
 						if value == "" || r.FormValue("overwrite") != "false" {
 							t.Fatal("invalid challenge")
@@ -81,7 +89,10 @@ func TestDNS01Order(t *testing.T) {
 						if value == "" || value != r.FormValue("text") {
 							t.Fatal("wrong TXT cleanup")
 						}
-						deleted = true
+						techDeleted = true
+						if !tc.mirror {
+							deleted = true
+						}
 					}
 					body = `{"status":"ok"}`
 				case "/directory":
@@ -102,7 +113,7 @@ func TestDNS01Order(t *testing.T) {
 					}
 					body = fmt.Sprintf(`{"status":%q,"identifier":{"type":"dns","value":"example.org"},"wildcard":true,"challenges":[{"type":"http-01","url":"https://ca.invalid/wrong"},{"type":"dns-01","token":"token","url":"https://ca.invalid/challenge"}]}`, status)
 				case "/challenge":
-					if value == "" || deleted {
+					if value == "" || deleted || tc.mirror && !techAdded {
 						t.Fatal("challenge without TXT")
 					}
 					accepted = true
@@ -176,10 +187,20 @@ func TestDNS01Order(t *testing.T) {
 					return nil, nil
 				}
 			}}
+			if tc.mirror {
+				t.Setenv("PILOT_TECHNITIUM_URL", tech)
+				order.mirrors = []ChallengeZone{{DNS: Adapter{Endpoint: tech, Client: client, Token: "test"}, Zone: "example.org"}}
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			bundle, e := order.issue(ctx, "*.example.org")
-			if !accepted || !deleted || fail != (e != nil) {
+			if tc.reject {
+				if accepted || !deleted || techDeleted || e != errTXT {
+					t.Fatal("partial challenge cleanup", e)
+				}
+				return
+			}
+			if !accepted || !deleted || fail != (e != nil) || tc.mirror && !techDeleted {
 				t.Fatal(accepted, deleted, e)
 			}
 			if !fail && (bundle.Leaf.Subject.CommonName != "*.example.org" || len(bundle.Key) == 0 || len(bundle.Chain) == 0) {

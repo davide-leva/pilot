@@ -221,7 +221,7 @@ func TestSetupTechnitium(t *testing.T) {
 	}
 	call(t, h, "POST", "setup/provider-check", body, token, 200)
 	instance.Publish(nil)
-	if err = instance.Load(ctx, db); err != nil || dnsProvider() != "technitium" {
+	if err = instance.Load(ctx, db); err != nil || catalog.TechnitiumURL() != panel.URL {
 		t.Fatal("provider not persisted", err)
 	}
 	call(t, h, "POST", "providers/technitium/sync", "{}", token, 200)
@@ -243,7 +243,7 @@ func TestSetupTechnitium(t *testing.T) {
 			t.Fatal(path, w.Code, w.Body.String())
 		}
 	}
-	if dnsProvider() != "cloudflare" {
+	if catalog.TechnitiumURL() != "" {
 		t.Fatal("DNS selection not reset")
 	}
 }

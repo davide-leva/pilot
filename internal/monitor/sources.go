@@ -74,6 +74,7 @@ func collect(ctx context.Context, db *sql.DB, now time.Time) (Resources, []Servi
 	rows, e := db.QueryContext(ctx, `SELECT t.id,t.name,t.upstream,t.tls,s.active,
  CASE WHEN rc.service_id IS NOT NULL THEN CASE WHEN rc.checked_at<now()-interval '90 seconds' THEN 'unknown' WHEN rc.healthy THEN 'up' ELSE 'down' END WHEN d.collected_at IS NULL OR d.collected_at<now()-interval '16 seconds' THEN 'unknown' WHEN t.container_state='running' THEN 'up' WHEN t.container_state IS NOT NULL THEN 'down' ELSE 'unknown' END,coalesce(rc.checked_at,d.collected_at),
  t.domain,svc.websocket,svc.health_config,svc.health_revision::text,
+ coalesce(dns.zone,''),coalesce(dns.endpoint,''),
  t.docker_env_id IS NOT NULL,coalesce(a.last_seen>now()-interval '30 seconds',false),
  coalesce(d.available AND d.collected_at>now()-interval '16 seconds',false),
  coalesce(t.container_state,''),coalesce((SELECT c#>>'{inspection,State,Health,Status}' FROM jsonb_array_elements(d.containers)c WHERE c->>'id'=t.resolved_id LIMIT 1),''),
@@ -82,6 +83,8 @@ func collect(ctx context.Context, db *sql.DB, now time.Time) (Resources, []Servi
  FROM service_targets t JOIN services svc USING(id) JOIN service_maintenance s USING(id)
  LEFT JOIN release_checks rc ON rc.service_id=t.id AND rc.domain=t.domain AND rc.upstream=t.upstream
  LEFT JOIN docker_environments d ON d.id=t.docker_env_id LEFT JOIN agents a ON a.host_id=d.host_id
+ LEFT JOIN LATERAL (SELECT endpoint,zone FROM providers WHERE kind IN ('cloudflare','technitium') AND domain_scope
+ ORDER BY (kind='technitium') DESC LIMIT 1) dns ON true
  LEFT JOIN providers p ON p.kind='npm' AND p.endpoint=$1
  LEFT JOIN LATERAL (SELECT resource FROM resource_bindings WHERE provider=p.kind AND kind='routes' AND service_id=t.id AND desired->>'domain'=t.domain LIMIT 1)b ON true
  ORDER BY t.id`, strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/"))
@@ -95,7 +98,7 @@ func collect(ctx context.Context, db *sql.DB, now time.Time) (Resources, []Servi
 		var config, route []byte
 		var linked, online, fresh, bound, current bool
 		var state, health string
-		if e = rows.Scan(&s.ID, &s.Name, &s.Upstream, &s.TLS, &s.Maintenance, &s.Status, &s.Sample, &s.Domain, &s.Websocket, &config, &s.Revision, &linked, &online, &fresh, &state, &health, &bound, &current, &route); e != nil {
+		if e = rows.Scan(&s.ID, &s.Name, &s.Upstream, &s.TLS, &s.Maintenance, &s.Status, &s.Sample, &s.Domain, &s.Websocket, &config, &s.Revision, &s.dns.zone, &s.dns.endpoint, &linked, &online, &fresh, &state, &health, &bound, &current, &route); e != nil {
 			return nil, nil, e
 		}
 		var r catalog.Resource
@@ -105,6 +108,7 @@ func collect(ctx context.Context, db *sql.DB, now time.Time) (Resources, []Servi
 		if e = json.Unmarshal(route, &r); e != nil {
 			return nil, nil, e
 		}
+		s.dns.server = strings.TrimSpace(settings.Get("PILOT_HEALTH_DNS_SERVER"))
 		s.configure(settings.Get("PILOT_PROXY_IP"), bound, current, r)
 		if linked {
 			s.docker(online, fresh, state, health)

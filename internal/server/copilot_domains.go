@@ -67,7 +67,10 @@ func (o observer) domainPlan(ctx context.Context, p principal, t readTool, key s
 	} else {
 		provider, kind, field, scope := "npm", "routes", "domain", "proxy:read"
 		if t.name == "dns_plan" {
-			provider, kind, field, scope = dnsProvider(), "records", "name", "dns:read"
+			kind, field, scope = "records", "name", "dns:read"
+			if tx.QueryRowContext(ctx, "SELECT kind FROM providers WHERE kind<>'npm' AND domain_scope AND (SELECT count(*) FROM providers WHERE kind<>'npm' AND domain_scope)=1").Scan(&provider) != nil {
+				return r, resourceConflict
+			}
 		}
 		if !p.allow.permits(scope, key) || o.vault == nil || !catalog.Writable(providerURL(provider)) {
 			return r, deniedRead

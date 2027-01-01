@@ -1,3 +1,4 @@
+import { providerNames } from './providers.ts'
 import type { Inventory } from './inventory'
 import { tr, locale, uiMessages } from './i18n.ts'
 import { PVE } from './PVE'
@@ -105,6 +106,7 @@ const columns = {
   },
   records: {
     name: tr('Name'),
+    provider: tr('Provider'),
     record_type: tr('Type'),
     value: tr('Value'),
     ttl: 'TTL',
@@ -151,6 +153,7 @@ function cell(k, r) {
     )
   }
   if (k === 'preserve' || k === 'custom') return v ? tr('Yes') : tr('No')
+  if (k === 'provider') return providerNames[v] ?? v
   if (k === 'record_type') return <span className={'code ' + v}>{v}</span>
   if (k === 'ttl') return v === 1 ? 'Auto' : v + ' s'
   if (
@@ -179,10 +182,15 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
   const render = kind === 'docker' ? (k, r) => dockerCell(k, r, onPort) : cell
   const [query, search] = useState(initialQuery),
     [origin, filter] = useState(''),
+    [dnsProvider, selectDNS] = useState(''),
     [page, move] = useState(0),
     [sort, order] = useState<{ key?: string; dir?: number }>({})
+  const dnsSources = kind === 'records'
+    ? Object.entries(providerNames).filter(([id]) => rows.some((r) => r.provider === id))
+    : []
   const filtered = rows.filter(
     (r) =>
+      (dnsSources.length < 2 || !dnsProvider || dnsProvider === r.provider) &&
       (!origin || origin === r.type) &&
       Object.keys(columns[kind]).some((k) =>
         String(k === 'status' ? serviceState(r)[0] : (r[k] ?? ''))
@@ -241,6 +249,19 @@ function Inventory({ kind, rows, open, title, onPort, initialQuery = '' }) {
               }}
             />
           </div>
+          {dnsSources.length > 1 && (
+            <div className="filter">
+              <Picker
+                aria-label={tr('Provider')}
+                value={dnsProvider}
+                onValueChange={(v) => {
+                  selectDNS(v)
+                  move(0)
+                }}
+                options={[['', tr('All providers')], ...dnsSources]}
+              />
+            </div>
+          )}
           {categories[kind] && (
             <div className="filter">
               <Picker

@@ -275,16 +275,14 @@ function ServicePublication({ id, close, refresh }) {
                   : ''}{' '}
               · WebSocket {p.websocket ? tr('active') : tr('inactive')}
             </small>
-            <p>
-              {providers[p.dns_provider ?? 'cloudflare']} ·{' '}
-              {result.published
-                ? tr('Verified')
-                : p.record_key
-                  ? tr('Existing record check')
-                  : tr('Create record')}
-              <br />
-              {p.type} → {p.target} {tr('· DNS only')}
-            </p>
+            {p.records?.map((r) => (
+              <p key={r.provider}>
+                {providers[r.provider]} · {result.published ? tr('Verified') : r.key ? tr('Existing record check') : tr('Create record')}
+                <br />
+                {p.type} → {p.target} {tr('· DNS only')}
+              </p>
+            ))}
+            {p.acme && <p>ACME DNS-01 · {p.acme.map((r) => providers[r.provider]).join(' + ')}</p>}
             {!result.published && (
               <Alert tone="warning">
                 {tr('Proxy will make service accessible to those who reach')}{' '}
@@ -606,6 +604,9 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
       save={save}
       close={close}
     >
+      {!!plan?.dns_targets?.length && (
+        <p>{kind === 'records' ? 'Domain' : 'ACME DNS-01'} · {plan.dns_targets.map((t) => providers[t.provider]).join(' + ')}</p>
+      )}
       {plan || item ? (
         <dl>
           {Object.entries(plan?.item || item)
@@ -801,7 +802,7 @@ function ResourceEditor({
       }}
     >
       <DialogContent>
-        <DialogTitle>{name}</DialogTitle>
+        <DialogTitle>{kind === 'records' && providers[item.provider] + ' · '}{name}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
         <Badge className={'origin ' + item.type}>
           {labels[item.type]}
@@ -891,6 +892,8 @@ function Dashboard({ layout, data }) {
         ),
     ),
   )
+  const dnsProviders = (data.providers || []).filter((p) => p.kind !== 'npm' && p.counts?.records != null)
+  if (dnsProviders.length) counts.records = dnsProviders.reduce((sum, p) => sum + p.counts.records, 0)
   return (
     <DashboardGrid
       layout={layout}
@@ -925,7 +928,7 @@ function Dashboard({ layout, data }) {
           <Metric
             title={tr('DNS records')}
             count={(filtered ? records?.length : counts.records) ?? '—'}
-            caption={providers[resourceProvider('records', data.providers)]}
+            caption={dnsProviders.map((p) => providers[p.kind]).join(' + ') || 'DNS'}
             kind="records"
             href="#/resources/records"
           />
@@ -1024,13 +1027,13 @@ function Dashboard({ layout, data }) {
 
 function removalDescription(service) {
   const names = {
-    records: service.dns_provider === 'technitium'
-      ? tr('DNS record') + ' Technitium'
-      : tr('DNS Cloudflare record'),
+    records: tr('DNS record'),
     routes: tr('the NPM Proxy'),
   }
   const resources = (service.managed_resources || [])
-    .map((kind) => names[kind])
+    .map((kind, i) => kind === 'records' && service.dns_providers?.[i]
+      ? names.records + ' ' + providers[service.dns_providers[i]]
+      : names[kind])
     .filter(Boolean)
   const impact = resources.length
     ? tr('Pilot will also eliminate') +
@@ -1085,7 +1088,9 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
   const layout = useDashboard(dashboard)
   const service = data.services?.find((s) => String(s.id) === id)
   const source = (k) => resourceProvider(k, data.providers)
-  const provider = data.providers?.find((p) => p.kind === source(kind))
+  const selectedProvider = dialog?.resource?.provider ?? dialog?.item?.provider ?? dialog?.adopt?.provider
+  const provider = data.providers?.find((p) => p.kind === (selectedProvider ?? source(kind)))
+  const dnsProviders = data.providers?.filter((p) => p.kind !== 'npm' && p.secret_id) ?? []
   // Keep the tab bar mounted for keyboard navigation. Dialogs and notices
   // belong to a single resource type, including on browser back/forward.
   useLayoutEffect(() => {
@@ -1133,6 +1138,15 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
         await Promise.all([
           loadTarget(),
           ...(resources ? [kind] : Object.keys(titles)).map(async (k) => {
+            if (k === 'records') {
+              if (!next.providers?.some((p) => p.kind !== 'npm' && p.counts?.records != null)) return
+              try {
+                next[k] = await catalogResources(k, true)
+              } catch (e) {
+                problems.push(e.message)
+              }
+              return
+            }
             const current = next.providers?.find((p) => p.kind === resourceProvider(k, next.providers))
             const cached =
               current?.status === 'unknown' && current.counts?.[k] != null
@@ -1150,7 +1164,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
         wait(false)
         const recovering = next.providers?.some(
           (p) =>
-            p.status === 'unknown' && (!resources || p.kind === resourceProvider(kind, next.providers)),
+            p.status === 'unknown' && (!resources || (kind === 'records' && p.kind !== 'npm') || p.kind === resourceProvider(kind, next.providers)),
         )
         timer = setTimeout(
           refresh,
@@ -1198,7 +1212,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
             {dashboard ? (
               tr('Infrastructure, services and activities of Pilot.')
             ) : resources ? (
-              providers[source(kind)]
+              kind === 'records' ? dnsProviders.map((p) => providers[p.kind]).join(' + ') : providers[source(kind)]
             ) : id ? (
               <a className="host-link" href="#/services">
                 {tr('Back to services')}
@@ -1266,7 +1280,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
             (p) =>
               p.status === 'unknown' &&
               p.counts &&
-              (!resources || p.kind === source(kind)),
+              (!resources || (kind === 'records' && p.kind !== 'npm') || p.kind === source(kind)),
           )
           .map((p) => (
             <Alert key={p.kind} tone="warning">
@@ -1424,18 +1438,20 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
                   p.service_writable,
               ) && k !== 'certs'
                 ? (data[k] || [])
-                    .filter((r) => r.service_id === service.id)
+                    .filter((r) => r.service_id === service.id && data.providers?.some(
+                      (p) => p.kind === r.provider && p.status === 'ready' && p.service_writable,
+                    ))
                     .map((r) => (
                       <Button
                         variant="secondary"
-                        key={k + r.key}
+                        key={k + r.provider + r.key}
                         onClick={() =>
                           edit({
                             align: { kind: k, row: r, service: service.id },
                           })
                         }
                       >
-                        {tr('Align')} {titles[k]} · {r.domain || r.name}
+                        {tr('Align')} {titles[k]} · {providers[r.provider]} · {r.domain || r.name}
                       </Button>
                     ))
                 : [],
@@ -1604,14 +1620,14 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
           kind={kind}
           item={dialog.resource}
           adopt={
-            provider?.status === 'ready' && dialog.resource.type === 'external' &&
+            provider?.status === 'ready' && (kind !== 'records' || provider.domain_scope) && dialog.resource.type === 'external' &&
             !(provider.kind === 'technitium' && dialog.resource.custom)
               ? () => edit({ adopt: dialog.resource })
               : null
           }
           canDelete={provider?.writable}
           mutate={
-            provider?.status === 'ready' &&
+            provider?.status === 'ready' && (kind !== 'records' || provider.domain_scope) &&
             (provider.writable ||
               (kind === 'certs'
                 ? provider.dns01
@@ -1649,7 +1665,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
             {dialog.adopt.record_type || titles[kind]} · {dialog.adopt.key}
           </p>
           <p>
-            {providers[source(kind)]} {tr('· External → Static')}
+            {providers[provider.kind]} {tr('· External → Static')}
           </p>
           <p>
             {kind === 'certs'
@@ -1703,7 +1719,6 @@ export function Reconciliation() {
   const [status, filter] = useState('')
   const term = query.trim().toLowerCase()
   const counts = { '': 0 }
-  const source = (k) => resourceProvider(k, reports)
   const visible = reports.map((p) => {
     const items = p.items.filter((row) => {
       const item = row.desired
@@ -1770,7 +1785,7 @@ export function Reconciliation() {
           throw Error(tr('Expired preview.'))
         const row = plan.comparison
         const report = (await comparison()).find(
-          (x) => x.kind === source(row.kind),
+          (x) => x.kind === plan.provider,
         )
         if (!report?.ready || !report.writable)
           throw Error(tr('Inventory not available.'))
@@ -1944,7 +1959,7 @@ export function Reconciliation() {
             )}
             <div className="actions">
               {Object.keys(titles)
-                .filter((k) => source(k) === p.kind)
+                .filter((k) => k === 'records' ? p.kind !== 'npm' : p.kind === 'npm')
                 .map((k) => (
                   <a key={k} className="host-link" href={'#/resources/' + k}>
                     {titles[k]}
@@ -2063,7 +2078,7 @@ export function Reconciliation() {
           title={tr('Confirm change on provider')}
           submitLabel={tr('Confirm and apply')}
           description={
-            providers[source(plan.comparison.kind)] +
+            providers[plan.provider] +
             ' · ' +
             (plan.comparison.desired.domain || plan.comparison.desired.name) +
             (' ' + tr('· 1 write'))

@@ -33,19 +33,33 @@ type Bundle struct {
 
 func (b Bundle) Fingerprint() string { return fmt.Sprintf("%x", sha256.Sum256(b.Leaf.Raw)) }
 
+type ChallengeZone struct {
+	DNS  Adapter
+	Zone string
+}
 type dnsOrder struct {
-	client *acme.Client
-	dns    Adapter
-	zone   string
-	lookup func(context.Context, string, string) ([]string, error)
-	roots  *x509.CertPool
+	mirrors []ChallengeZone
+	client  *acme.Client
+	dns     Adapter
+	zone    string
+	lookup  func(context.Context, string, string) ([]string, error)
+	roots   *x509.CertPool
 }
 
 func (a Adapter) IssueDNS01(ctx context.Context, account *ecdsa.PrivateKey, zone, domain string) (Bundle, error) {
-	if !ValidDNSZone(a.Endpoint, zone) || account == nil {
+	return IssueDNS01(ctx, account, []ChallengeZone{{a, zone}}, domain)
+}
+
+func IssueDNS01(ctx context.Context, account *ecdsa.PrivateKey, zones []ChallengeZone, domain string) (Bundle, error) {
+	if len(zones) == 0 || account == nil {
 		return Bundle{}, ErrUnsupported
 	}
-	order := dnsOrder{client: &acme.Client{Key: account, DirectoryURL: acme.LetsEncryptURL}, dns: a, zone: zone, lookup: lookupTXT}
+	for _, z := range zones {
+		if !ValidDNSZone(z.DNS.Endpoint, z.Zone) {
+			return Bundle{}, ErrUnsupported
+		}
+	}
+	order := dnsOrder{client: &acme.Client{Key: account, DirectoryURL: acme.LetsEncryptURL}, dns: zones[0].DNS, zone: zones[0].Zone, mirrors: zones[1:], lookup: lookupTXT}
 	return order.issue(ctx, domain)
 }
 
@@ -181,39 +195,44 @@ func (o dnsOrder) prove(ctx context.Context, domain, url string, ch *acme.Challe
 		return errOrder
 	}
 	name := "_acme-challenge." + domain
-	if isTechnitium(o.dns.Endpoint) {
-		r := Resource{Name: name, RecordType: "TXT", Value: value, TTL: 60, Key: "pilot-" + rand.Text()}
-		if o.dns.writeTechnitium(ctx, o.zone, "add", r, "") != nil {
-			return errTXT
-		}
-		defer func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			if o.dns.writeTechnitium(cleanup, o.zone, "delete", r, "") != nil {
-				err = errCleanup
+	// Each successful creation owns its cleanup, including when a later
+	// provider rejects the same challenge or the order is cancelled.
+	for _, target := range append([]ChallengeZone{{o.dns, o.zone}}, o.mirrors...) {
+		dns, zone := target.DNS, target.Zone
+		if isTechnitium(dns.Endpoint) {
+			r := Resource{Name: name, RecordType: "TXT", Value: value, TTL: 60, Key: "pilot-" + rand.Text()}
+			if dns.writeTechnitium(ctx, zone, "add", r, "") != nil {
+				return errTXT
 			}
-		}()
-	} else {
-		path := "/zones/" + o.zone + "/dns_records"
-		var reply dnsReceipt
-		if e = o.dns.request(ctx, "POST", path, map[string]any{"name": name, "type": "TXT", "content": value, "ttl": 60}, &reply); e != nil || !reply.Success || !ZoneID.MatchString(reply.Result.ID) {
-			return errTXT
-		}
-		// Only delete the record ID returned by this creation, including on cancellation.
-		defer func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			var deleted dnsReceipt
-			for i := 0; i < 2; i++ {
-				e := o.dns.request(cleanup, "DELETE", path+"/"+reply.Result.ID, nil, &deleted)
-				if errors.Is(e, errProviderNotFound) || e == nil && deleted.Success && deleted.Result.ID == reply.Result.ID {
-					return
+			defer func() {
+				cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				if dns.writeTechnitium(cleanup, zone, "delete", r, "") != nil {
+					err = errCleanup
 				}
+			}()
+		} else {
+			path := "/zones/" + zone + "/dns_records"
+			var reply dnsReceipt
+			if e = dns.request(ctx, "POST", path, map[string]any{"name": name, "type": "TXT", "content": value, "ttl": 60}, &reply); e != nil || !reply.Success || !ZoneID.MatchString(reply.Result.ID) {
+				return errTXT
 			}
-			err = errCleanup
-		}()
-		if reply.Result.Name != name || reply.Result.Type != "TXT" || strings.Trim(reply.Result.Content, `"`) != value {
-			return errTXT
+			// Only delete the record ID returned by this creation, including on cancellation.
+			defer func() {
+				cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				var deleted dnsReceipt
+				for i := 0; i < 2; i++ {
+					e := dns.request(cleanup, "DELETE", path+"/"+reply.Result.ID, nil, &deleted)
+					if errors.Is(e, errProviderNotFound) || e == nil && deleted.Success && deleted.Result.ID == reply.Result.ID {
+						return
+					}
+				}
+				err = errCleanup
+			}()
+			if reply.Result.Name != name || reply.Result.Type != "TXT" || strings.Trim(reply.Result.Content, `"`) != value {
+				return errTXT
+			}
 		}
 	}
 	wait, cancel := context.WithTimeout(ctx, 2*time.Minute)

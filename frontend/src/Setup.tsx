@@ -467,9 +467,6 @@ function Providers(props) {
       )}
       {Object.entries(providers).map(([kind, title]) => {
         const item = props.items.find((p) => p.kind === kind)
-        const otherDNS = ['cloudflare', 'technitium'].includes(kind) &&
-          props.items.find((p) => p.secret_id && p.kind !== kind &&
-            ['cloudflare', 'technitium'].includes(p.kind))
         const connected =
           kind === 'pve'
             ? pve.sources?.length && !stale
@@ -505,7 +502,9 @@ function Providers(props) {
                       (props.config.PILOT_PROXY_IP || tr('Setup required'))
                     : kind === 'router' && connected
                       ? routerName(connected)
-                      : descriptions[kind]}
+                      : item?.secret_id && ['cloudflare', 'technitium'].includes(kind)
+                        ? [item.zone, item.domain_scope && 'Domain', item.acme_scope && 'ACME'].filter(Boolean).join(' · ')
+                        : descriptions[kind]}
                 </small>
               </span>
               <span className={connected ? 'setup-ok' : ''}>
@@ -527,12 +526,7 @@ function Providers(props) {
                 editing={props.editing}
               />
             )}
-            {expanded && otherDNS && (
-              <p>{tr('Disconnect {provider} before switching DNS providers.', {
-                provider: providers[otherDNS.kind],
-              })}</p>
-            )}
-            {expanded && !otherDNS && kind !== 'router' && kind !== 'pve' && (
+            {expanded && kind !== 'router' && kind !== 'pve' && (
               <ProviderForm
                 {...props}
                 key={draft[kind] ? importId : 'manual'}
@@ -587,6 +581,10 @@ function ProviderForm({
   close,
 }) {
   const [disconnect, confirmDisconnect] = useState(false)
+  const dns = kind === 'technitium' || kind === 'cloudflare'
+  const [domain, setDomain] = useState(item?.domain_scope ?? true)
+  const [acme, setAcme] = useState(item?.acme_scope ?? true)
+  const scopes = dns ? { domain, acme } : undefined
   const [npmURL, setNpmURL] = useState(draft?.url || item?.endpoint || '')
   function submit(e) {
     e.preventDefault()
@@ -597,6 +595,7 @@ function ProviderForm({
         const result = await writeSetup('provider-check', {
           kind,
           ...data,
+          scopes,
           revision: state.revision,
           providerRevision: item?.revision || '',
         })
@@ -653,6 +652,33 @@ function ProviderForm({
             )}
           </>
         )}
+      {dns && (
+        <div className="dns-scopes">
+          <strong>{tr('DNS scopes')}</strong>
+          <label>
+            <input type="checkbox" checked={domain} onChange={(e) => setDomain(e.target.checked)} />
+            Domain · {tr('DNS records')}
+          </label>
+          <label>
+            <input type="checkbox" checked={acme} onChange={(e) => setAcme(e.target.checked)} />
+            ACME · DNS-01
+          </label>
+          <small>{tr('Pilot writes to every provider with the selected scope. Leave both unchecked for read-only access.')}</small>
+          {item?.secret_id && (
+            <Button type="button" variant="secondary"
+              disabled={domain === item.domain_scope && acme === item.acme_scope}
+              onClick={() => run(async () => {
+                update(await writeSetup('provider-check', {
+                  kind, scopes, scopesOnly: true, revision: state.revision, providerRevision: item.revision,
+                }))
+                await reload()
+                close()
+              }, '')}>
+              {tr('Save scopes')}
+            </Button>
+          )}
+        </div>
+      )}
       {connectedNpm && (
         <form
           onSubmit={(event) => {

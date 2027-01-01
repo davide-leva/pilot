@@ -1,4 +1,4 @@
-import { resourceProvider } from './providers.ts'
+import { resourceProvider, providerNames } from './providers.ts'
 import { tr, locale } from './i18n.ts'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -93,8 +93,10 @@ async function indexPilot(add) {
               const p = providers.find(
                 (v) => v.kind === resourceProvider(kind, providers),
               )
-              if (p?.status !== 'ready' && p?.counts?.[kind] == null) return
-              const rows = await catalogResources(kind, p.status !== 'ready')
+              if (kind === 'records'
+                ? !providers.some((v) => v.counts?.records != null)
+                : p?.status !== 'ready' && p?.counts?.[kind] == null) return
+              const rows = await catalogResources(kind, kind === 'records' || p.status !== 'ready')
               add(
                 rows
                   .map((r) => {
@@ -104,7 +106,7 @@ async function indexPilot(add) {
                         'resources/' + kind + '?q=' + encodeURIComponent(label),
                         String(label),
                         {
-                          records: 'DNS',
+                          records: providerNames[r.provider] || 'DNS',
                           routes: 'Proxy',
                           certs: tr('Certificates'),
                           locations: tr('Paths'),

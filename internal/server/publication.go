@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
-	"strings"
+
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -18,7 +18,14 @@ import (
 	instance "pilot/internal/settings"
 )
 
+type recordPreview struct {
+	Provider string `json:"provider"`
+	Revision string `json:"revision"`
+	Key      string `json:"key"`
+}
 type publicationPreview struct {
+	Records []recordPreview `json:"records"`
+	ACME    []recordPreview `json:"acme,omitempty"`
 	catalog.Publication
 	IssueDNS01    bool   `json:"issue_dns01,omitempty"`
 	DNSProvider   string `json:"dns_provider"`
@@ -73,7 +80,7 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 	result := PublicationResult{ID: id}
 	p := &result.Preview
 	p.Endpoint = providerURL("npm")
-	p.DNSProvider = dnsProvider()
+
 	database := errors.New("Database non disponibile. Rileggi le risorse prima di riprovare.")
 	var err error
 	p.Target, err = catalog.ProxyIP(instance.Get("PILOT_PROXY_IP"))
@@ -97,51 +104,61 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 	if !catalog.PublicationEnabled(p.Endpoint) {
 		return result, errors.New("Collega Nginx Proxy Manager in Impostazioni e verifica che PILOT_SERVICE_PUBLISH_ORIGIN, se impostato, corrisponda al pannello.")
 	}
-	var zone, domain string
 	type source struct {
-		provider, kind string
-		revision       *string
-		adapter        catalog.Adapter
-		snapshot       catalog.Snapshot
+		provider, kind, zone, revision, key string
+		adapter                             catalog.Adapter
+		snapshot                            catalog.Snapshot
 	}
-	sources := []source{{provider: "npm", kind: "routes", revision: &p.ProxyRevision}, {provider: p.DNSProvider, kind: "records", revision: &p.DNSRevision}}
+	sources := []source{{provider: "npm", kind: "routes"}}
+	if tx.QueryRowContext(ctx, "SELECT revision FROM providers WHERE kind='npm' AND endpoint=$1 FOR UPDATE", p.Endpoint).Scan(&p.ProxyRevision) != nil {
+		return result, errors.New("Collega il provider npm da Impostazioni.")
+	}
+	sources[0].revision = p.ProxyRevision
+	targets, err := dnsTargets(ctx, tx, p.Domain, false)
+	if err != nil {
+		return result, err
+	}
+	p.DNSProvider, p.DNSRevision = targets[0].Provider, targets[0].Revision
+	for _, target := range targets {
+		sources = append(sources, source{provider: target.Provider, kind: "records", zone: target.Zone, revision: target.Revision})
+	}
 	for i := range sources {
 		s := &sources[i]
 		endpoint := providerURL(s.provider)
-		var zoneID, zoneName string
-		if tx.QueryRowContext(ctx, "SELECT zone_id,zone,revision FROM providers WHERE kind=$1 AND endpoint=$2 FOR UPDATE", s.provider, endpoint).Scan(&zoneID, &zoneName, s.revision) != nil {
-			return result, errors.New("Collega il provider " + s.provider + " da Impostazioni.")
-		}
-		if s.kind == "records" {
-			zone, domain = zoneID, zoneName
-			if domain == "" || p.Domain != domain && !strings.HasSuffix(p.Domain, "."+domain) {
-				return result, errors.New("Il dominio non appartiene alla zona DNS configurata.")
-			}
-		}
-		token, e := v.ProviderToken(ctx, user, s.provider, endpoint, *s.revision, tx)
+		token, e := v.ProviderToken(ctx, user, s.provider, endpoint, s.revision, tx)
 		if e != nil {
 			return result, errors.New("Credenziale non disponibile per " + s.provider)
 		}
 		s.adapter = panelAdapter(ctx, tx, endpoint, string(token))
 		clear(token)
-		s.snapshot, e = s.adapter.Read(ctx, s.kind, zoneID)
+		s.snapshot, e = s.adapter.Read(ctx, s.kind, s.zone)
 		if e != nil {
 			return result, errors.New("Inventario " + s.provider + " non leggibile. Verifica la connessione e le credenziali.")
 		}
 	}
-	if err = p.Inspect(sources[1].snapshot, sources[0].snapshot); errors.Is(err, catalog.ErrCertificateMissing) {
-		if _, _, err = dnsSource(ctx, tx, p.Domain); err != nil {
+	for i := 1; i < len(sources); i++ {
+		s := &sources[i]
+		if err = p.Inspect(s.snapshot, sources[0].snapshot); errors.Is(err, catalog.ErrCertificateMissing) {
+			if !p.IssueDNS01 {
+				acmeTargets, err := dnsTargets(ctx, tx, p.Domain, true)
+				if err != nil {
+					return result, err
+				}
+				for _, t := range acmeTargets {
+					p.ACME = append(p.ACME, recordPreview{Provider: t.Provider, Revision: t.Revision})
+				}
+				p.IssueDNS01 = true
+			}
+		} else if err != nil {
 			return result, err
 		}
-		p.IssueDNS01 = true
-	} else if err != nil {
-		return result, err
+		s.key = p.RecordKey
+		p.Records = append(p.Records, recordPreview{s.provider, s.revision, s.key})
 	}
+	p.RecordKey = sources[1].key
+	sources[0].key = p.RouteKey
 	for _, s := range sources {
-		key := p.RouteKey
-		if s.kind == "records" {
-			key = p.RecordKey
-		}
+		key := s.key
 		var conflict bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM resource_bindings WHERE provider=$1 AND kind=$2 AND
  ((resource=$3 AND service_id IS DISTINCT FROM $4) OR (service_id=$4 AND resource<>$3)))`, s.provider, s.kind, key, id).Scan(&conflict); err != nil {
@@ -187,17 +204,20 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 		if err != nil {
 			return result, err
 		}
-		record, route := p.RecordKey, p.RouteKey
-		sources[1].snapshot, err = sources[1].adapter.Read(providerCtx, "records", zone)
-		if err != nil {
-			return result, errors.New("Certificato installato. Inventario DNS non disponibile.")
+		for i := 1; i < len(sources); i++ {
+			s := &sources[i]
+			s.snapshot, err = s.adapter.Read(providerCtx, "records", s.zone)
+			if err != nil {
+				return result, errors.New("Certificato installato. Inventario DNS non disponibile.")
+			}
+			if err = p.Inspect(s.snapshot, sources[0].snapshot); err != nil {
+				return result, err
+			}
+			if s.key != p.RecordKey || sources[0].key != p.RouteKey {
+				return result, errors.New("Risorse cambiate durante la verifica DNS-01. Ricalcola l’anteprima.")
+			}
 		}
-		if err = p.Inspect(sources[1].snapshot, sources[0].snapshot); err != nil {
-			return result, err
-		}
-		if record != p.RecordKey || route != p.RouteKey {
-			return result, errors.New("Risorse cambiate durante la verifica DNS-01. Ricalcola l’anteprima.")
-		}
+		p.RecordKey = sources[1].key
 		p.IssueDNS01 = false
 	}
 	status := "verified"
@@ -208,10 +228,15 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 		} else {
 			progress(ctx, "Configuro il DNS", false, false)
 		}
-		snapshot, item, e := s.adapter.Ensure(providerCtx, p.Publication, zone, s.snapshot)
+		publication := p.Publication
+		if s.kind == "records" {
+			publication.RecordKey = s.key
+		}
+		snapshot, item, e := s.adapter.Ensure(providerCtx, publication, s.zone, s.snapshot)
 		if e != nil {
 			status = "uncertain"
 			denied := errors.Is(e, catalog.ErrProviderDenied)
+			previous := failure
 			switch {
 			case s.provider == "cloudflare" && denied:
 				failure = errors.New("Proxy verificato. Cloudflare ha rifiutato la scrittura. Controlla il token e il permesso DNS Edit sulla zona.")
@@ -230,6 +255,10 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 			if _, err = tx.ExecContext(ctx, "UPDATE providers SET healthy=$1,checked_at=clock_timestamp(),revision=$2,snapshot=$3 WHERE kind=$4", denied, rand.Text(), data, s.provider); err != nil {
 				return result, database
 			}
+			if s.kind == "records" && len(targets) > 1 {
+				failure = errors.Join(previous, errors.New(s.provider+" · "+failure.Error()))
+				continue
+			}
 			break
 		}
 		data, _ := json.Marshal(snapshot)
@@ -237,7 +266,7 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 			return result, database
 		}
 		// A matching item already on the provider retains its original ownership.
-		if s.kind == "records" && p.RecordKey != "" || s.kind == "routes" && p.RouteKey != "" {
+		if s.key != "" {
 			continue
 		}
 		desired, _ := json.Marshal(item)

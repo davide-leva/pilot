@@ -37,6 +37,8 @@ export interface Inventory {
     writable?: boolean
     service_writable?: boolean
     dns01?: boolean
+    domain_scope?: boolean
+    acme_scope?: boolean
     secret_id?: number
   }[]
   routes?: { service_id?: number; domain: string; upstream: string }[]

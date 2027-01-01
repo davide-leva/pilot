@@ -37,7 +37,7 @@ func removeService(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT b.provider,b.kind,b.resource,b.desired,p.endpoint,p.zone_id,p.revision
         FROM resource_bindings b JOIN providers p ON p.kind=b.provider
-        WHERE b.service_id=$1 AND b.created_by_service ORDER BY b.provider DESC FOR UPDATE OF p,b`, id)
+        WHERE b.service_id=$1 AND b.created_by_service AND (b.kind<>'records' OR p.domain_scope) ORDER BY (b.provider='npm') DESC,b.provider FOR UPDATE OF p,b`, id)
 	if err != nil {
 		unavailable(w)
 		return

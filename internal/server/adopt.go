@@ -16,9 +16,7 @@ func (a api) adoptResource(v *secrets.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		kind := chi.URLParam(r, "kind")
 		provider := "npm"
-		if kind == "records" {
-			provider = dnsProvider()
-		} else if kind != "certs" && !catalog.IngressKind(kind) {
+		if kind != "records" && kind != "certs" && !catalog.IngressKind(kind) {
 			fail(w, 404, "Risorsa non valida")
 			return
 		}
@@ -29,6 +27,13 @@ func (a api) adoptResource(v *secrets.Vault) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
+		if kind == "records" {
+			provider = recordProvider(ctx, a.db, in.Revision)
+			if provider == "" {
+				fail(w, 409, "Inventario DNS cambiato o scope Domain disabilitato")
+				return
+			}
+		}
 		live, err := readInventory(ctx, a.db, v, provider, ctx.Value(userKey{}).(int64), false)
 		if err != nil || !live.healthy || live.revision != in.Revision {
 			fail(w, 409, "Inventario cambiato o provider non raggiungibile. Aggiorna i dati e riprova.")

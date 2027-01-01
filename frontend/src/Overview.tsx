@@ -1,3 +1,4 @@
+import { providerNames } from './providers.ts'
 import { tr } from './i18n.ts'
 import React, { useState } from 'react'
 import {
@@ -127,7 +128,7 @@ export function ServiceDependencies({
   const stack = c?.labels?.['com.docker.compose.project']
   const resources = rows.filter((r) => r.service?.id === s.id)
   const chain = resources.map((r) => ({
-    title: names[r.kind],
+    title: providerNames[r.provider] || names[r.kind],
     icon: {
       records: Globe,
       routes: Network,
@@ -153,7 +154,7 @@ export function ServiceDependencies({
     details: [
       [tr('Provisional configuration'), r.desired],
       [tr('Detected on the provider'), r.actual],
-      ['Provider', r.kind === 'records' ? 'DNS' : 'Nginx Proxy Manager'],
+      ['Provider', r.kind === 'records' ? providerNames[r.provider] || 'DNS' : 'Nginx Proxy Manager'],
     ],
     href:
       r.found &&

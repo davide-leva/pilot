@@ -448,7 +448,7 @@ paths:
   /services/{id}:
     delete:
       summary: "Remove a service and the resources created to publish it"
-      description: "Pilot checks both providers and removes only the DNS record and NPM proxy owned by the service. After a partial failure the service remains in the catalog so you can retry."
+      description: "Pilot removes only service-owned records on active Domain providers and the service-owned NPM proxy. After a partial failure the service remains in the catalog so you can retry."
       parameters:
         - {in: path, name: id, required: true, schema: {type: integer, format: int64}}
       responses:
@@ -489,7 +489,7 @@ paths:
   /services/{id}/publish:
     post:
       summary: "Preview or confirm proxy and DNS publication for an existing service"
-      description: "The preview.issue_dns01 field indicates that the confirmation will require a new certificate via the configured DNS provider."
+      description: "The preview.issue_dns01 field indicates that the confirmation will require a new certificate via all selected ACME providers. preview.records lists each Domain provider and record key."
       parameters:
         - {in: path, name: id, required: true, schema: {type: integer, format: int64}}
       requestBody:
@@ -576,7 +576,7 @@ paths:
   /setup/provider-check:
     post:
       summary: "Check Cloudflare, Technitium or Nginx Proxy Manager and save the connection after reading the inventory"
-      description: "For kind technitium, supply url (panel without /api), zone (Primary or Forwarder zone), token and revision. Only one DNS provider can be active. For NPM, the proxyIP field indicates the target DNS address and url indicates the administrative panel."
+      description: "For kind technitium, supply url (panel without /api), zone (Primary or Forwarder zone), token and revision. Both DNS providers can be connected. The scopes object has domain and acme boolean fields, both enabled by default on new connections. Send scopesOnly=true with kind, scopes, revision and providerRevision to change scopes without replacing credentials. For NPM, the proxyIP field indicates the target DNS address and url indicates the administrative panel."
       responses:
         '200': {description: "Updated state after validating the DNS zone and token or the NPM URL, email and password"}
         '422': {description: "Credentials or inventory unavailable"}
@@ -769,7 +769,12 @@ paths:
   /resources/{kind}:
     get:
       summary: "List filtered provider inventory"
+      description: "DNS entries include the provider and revision. By default all available DNS inventories are included."
       parameters:
+      - name: provider
+        in: query
+        description: "Optional filter for records."
+        schema: {type: string, enum: [cloudflare, technitium]}
       - name: kind
         in: path
         required: true

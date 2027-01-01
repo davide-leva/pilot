@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -59,9 +60,19 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 			return nil, 409, "Piano scaduto o già utilizzato"
 		}
 	}
+	var targets []dnsTarget
+	if in.Kind == "records" && in.Action == "create" {
+		targets, e = dnsTargets(ctx, tx, zoneName(in.Item.Name), false)
+		if e != nil {
+			return nil, 400, e.Error()
+		}
+	}
 	provider := "npm"
 	if in.Kind == "records" {
-		provider = dnsProvider()
+		provider = recordProvider(ctx, tx, in.Revision)
+		if provider == "" {
+			return nil, 409, "Inventario DNS cambiato o scope Domain disabilitato"
+		}
 	}
 	endpoint := providerURL(provider)
 	var zone, domain string
@@ -77,6 +88,15 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 			in.Item.Name = zoneName(in.Item.Name)
 			if in.Item.Name == "" || in.Item.Name != domain && !strings.HasSuffix(in.Item.Name, "."+domain) {
 				return nil, 400, "Nome fuori dalla zona DNS"
+			}
+			// Technitium requires a concrete TTL. Normalize before preparing
+			// either provider so the confirmed mutation is identical to the preview.
+			if in.Item.TTL == 1 {
+				for _, target := range targets {
+					if target.Provider == "technitium" {
+						in.Item.TTL = 300
+					}
+				}
 			}
 			if in.Item.RecordType == "CNAME" {
 				in.Item.Value = zoneName(in.Item.Value)
@@ -108,13 +128,14 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 	if e != nil && in.Kind == "streams" {
 		return nil, 409, e.Error()
 	}
-	if e != nil || confirm && !bytes.Equal(p.Fingerprint[:], digest) {
+	if e != nil {
 		return nil, 409, "Verifica inventario, dipendenze, conflitti e parametri. Nessuna modifica applicata."
 	}
 	var renewID int
 	if dns01 {
-		if _, _, err := dnsSource(ctx, tx, p.Item.Domain); err != nil {
-			return nil, 409, err.Error()
+		targets, e = dnsTargets(ctx, tx, p.Item.Domain, true)
+		if e != nil {
+			return nil, 409, e.Error()
 		}
 		if p.Migration != nil {
 			var owned bool
@@ -140,6 +161,39 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 			return nil, 409, "Il percorso richiede un proxy statico di Pilot."
 		}
 	}
+	type mirror struct {
+		target   dnsTarget
+		adapter  catalog.Adapter
+		prepared catalog.Prepared
+	}
+	var mirrors []mirror
+	if len(targets) > 0 {
+		h := sha256.New()
+		h.Write(p.Fingerprint[:])
+		json.NewEncoder(h).Encode(targets)
+		for _, t := range targets {
+			if dns01 || t.Provider == provider {
+				continue
+			}
+			ep := providerURL(t.Provider)
+			token, err := v.ProviderToken(ctx, user, t.Provider, ep, t.Revision, tx)
+			if err != nil {
+				return nil, 409, "Token non disponibile per " + t.Provider
+			}
+			other := panelAdapter(ctx, tx, ep, string(token))
+			clear(token)
+			prepared, err := other.Prepare(ctx, t.Zone, in.Mutation)
+			if err != nil {
+				return nil, 409, "Controlla i parametri e i conflitti su " + t.Provider
+			}
+			h.Write(prepared.Fingerprint[:])
+			mirrors = append(mirrors, mirror{t, other, prepared})
+		}
+		copy(p.Fingerprint[:], h.Sum(nil))
+	}
+	if confirm && !bytes.Equal(p.Fingerprint[:], digest) {
+		return nil, 409, "Piano cambiato. Ricalcola l’anteprima."
+	}
 	if in.CheckOnly {
 		return object{"item": p.Item}, 200, ""
 	}
@@ -163,7 +217,7 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 		if e != nil || tx.Commit() != nil {
 			return nil, 503, "Database non disponibile"
 		}
-		return object{"id": in.ID, "item": p.Item, "migration": p.Migration, "expires_at": expires}, 200, ""
+		return object{"id": in.ID, "item": p.Item, "migration": p.Migration, "dns_targets": targets, "expires_at": expires}, 200, ""
 	}
 	var valid bool
 	if tx.QueryRowContext(ctx, "SELECT expires_at>clock_timestamp() FROM resource_plans WHERE id=$1", in.ID).Scan(&valid) != nil || !valid {
@@ -198,7 +252,7 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 	} else {
 		snapshot, item, err = adapter.Execute(ctx, zone, p)
 	}
-	if errors.Is(err, catalog.ErrProviderDenied) && !dns01 {
+	if errors.Is(err, catalog.ErrProviderDenied) && !dns01 && len(mirrors) == 0 {
 		if _, e = tx.ExecContext(ctx, "UPDATE resource_plans SET status='failed' WHERE id=$1", in.ID); e != nil || tx.Commit() != nil {
 			return nil, 503, "Database non disponibile"
 		}
@@ -208,8 +262,7 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 	if err != nil {
 		status = "uncertain"
 	}
-	data, _ := json.Marshal(snapshot)
-	_, e = tx.ExecContext(ctx, "UPDATE providers SET healthy=$1,checked_at=CASE WHEN $1 THEN clock_timestamp() ELSE checked_at END,revision=$2,snapshot=CASE WHEN $1 THEN $3::jsonb ELSE snapshot END WHERE kind=$4", err == nil, rand.Text(), data, provider)
+	e = saveResourceSnapshot(ctx, tx, provider, snapshot, err)
 	if e == nil && err == nil && !dns01 {
 		if in.Action == "delete" {
 			_, e = tx.ExecContext(ctx, "DELETE FROM resource_bindings WHERE provider=$1 AND kind=$2 AND resource=$3 AND service_id IS NULL", provider, in.Kind, in.Item.Key)
@@ -221,6 +274,21 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 			_, e = tx.ExecContext(ctx, "INSERT INTO resource_bindings(provider,kind,resource,desired) VALUES($1,$2,$3,$4) ON CONFLICT(provider,kind,resource) DO UPDATE SET desired=excluded.desired WHERE $5='renew' AND resource_bindings.service_id IS NULL", provider, in.Kind, item.Key, desired, in.Action)
 		}
 	}
+	for _, m := range mirrors {
+		if e != nil {
+			break
+		}
+		snapshot, record, writeErr := m.adapter.Execute(ctx, m.target.Zone, m.prepared)
+		e = saveResourceSnapshot(ctx, tx, m.target.Provider, snapshot, writeErr)
+		if writeErr != nil {
+			err = writeErr
+			status = "uncertain"
+		} else if e == nil {
+			desired, _ := json.Marshal(record)
+			_, e = tx.ExecContext(ctx, "INSERT INTO resource_bindings(provider,kind,resource,desired) VALUES($1,'records',$2,$3)", m.target.Provider, record.Key, desired)
+		}
+		provider += " + " + m.target.Provider
+	}
 	if e == nil {
 		_, e = tx.ExecContext(ctx, "UPDATE resource_plans SET status=$2 WHERE id=$1", in.ID, status)
 	}
@@ -231,6 +299,13 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 		return nil, 409, "Esito incerto. Sincronizza il provider prima di riprovare."
 	}
 	return object{"id": in.ID, "item": item}, 200, ""
+}
+
+func saveResourceSnapshot(ctx context.Context, tx *sql.Tx, provider string, snapshot catalog.Snapshot, writeErr error) error {
+	data, _ := json.Marshal(snapshot)
+	_, err := tx.ExecContext(ctx, `UPDATE providers SET healthy=$1,checked_at=CASE WHEN $1 THEN clock_timestamp() ELSE checked_at END,
+ revision=$2,snapshot=CASE WHEN $1 THEN $3::jsonb ELSE snapshot END WHERE kind=$4`, writeErr == nil, rand.Text(), data, provider)
+	return err
 }
 
 // NPM rewrites the parent document when editing a location.

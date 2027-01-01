@@ -45,6 +45,9 @@ func TestCreateAndPublishService(t *testing.T) {
 	const panel = "http://admin.example.net:81"
 	const ip = "10.0.5.123"
 	var routes, records []object
+	var idOffset int
+	techRecords := []object{}
+	const tech = "https://dns.example.org"
 	var replacement object
 	var writes []string
 	var deletes []string
@@ -60,6 +63,23 @@ func TestCreateAndPublishService(t *testing.T) {
 		status := 200
 		var out any = []object{}
 		var input object
+		if r.URL.Host == "dns.example.org" {
+			if r.PostFormValue("token") != "tech-test" || r.FormValue("zone") != "example.org" {
+				t.Fatal("wrong Technitium credential or zone")
+			}
+			switch path {
+			case tech + "/api/zones/records/get":
+				out = object{"status": "ok", "response": object{"zone": object{"type": "Forwarder", "name": "example.org"}, "records": techRecords}}
+			case tech + "/api/zones/records/add":
+				writes = append(writes, "tech")
+				techRecords = append(techRecords, object{"name": r.FormValue("domain"), "type": r.FormValue("type"), "ttl": 300, "comments": r.FormValue("comments"), "rData": object{"ipAddress": r.FormValue("ipAddress")}})
+				out = object{"status": "ok"}
+			default:
+				t.Fatal(path)
+			}
+			raw, _ := json.Marshal(out)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
+		}
 		if r.Method == "POST" || r.Method == "PUT" {
 			check(json.NewDecoder(r.Body).Decode(&input))
 		}
@@ -95,7 +115,7 @@ func TestCreateAndPublishService(t *testing.T) {
 					t.Fatal(input)
 				}
 				writes = append(writes, "npm")
-				input["id"] = len(routes) + 1
+				input["id"] = idOffset + len(routes) + 1
 				input["enabled"] = true
 				if !strings.Contains(fmt.Sprint(input["advanced_config"]), "maintenance-events") {
 					t.Fatal("missing live listener")
@@ -144,7 +164,7 @@ func TestCreateAndPublishService(t *testing.T) {
 			out = object{"success": true, "result": []object{{"id": zone, "name": "example.org"}}}
 		case catalog.Cloudflare + "/zones/" + zone + "/dns_records":
 			if r.Method == "POST" {
-				if input["content"] != ip || input["type"] != "A" || input["proxied"] != false || input["name"] != routes[len(routes)-1]["domain_names"].([]any)[0] {
+				if input["content"] != ip || input["type"] != "A" || input["proxied"] != false || input["name"] != "manual.example.org" && input["name"] != routes[len(routes)-1]["domain_names"].([]any)[0] {
 					t.Fatal(input)
 				}
 				writes = append(writes, "dns")
@@ -152,7 +172,7 @@ func TestCreateAndPublishService(t *testing.T) {
 					status = dnsFailure
 					break
 				}
-				input["id"] = fmt.Sprintf("%032x", len(records)+1)
+				input["id"] = fmt.Sprintf("%032x", idOffset+len(records)+1)
 				records = append(records, input)
 				out = object{"success": true, "result": input}
 			} else {
@@ -482,4 +502,85 @@ func TestCreateAndPublishService(t *testing.T) {
 	if test.Certificate != 6 {
 		t.Fatal("old certificate selected")
 	}
+
+	t.Run("split and shared DNS scopes", func(t *testing.T) {
+		replacement = nil
+		idOffset = 100
+		routes = nil
+		records = nil
+		var setup int64
+		check(db.QueryRow("SELECT revision FROM pilot_setup").Scan(&setup))
+		post("setup/provider-check", fmt.Sprintf(`{"revision":%d,"kind":"technitium","url":%q,"zone":"example.org","token":"tech-test","scopes":{"domain":true,"acme":false}}`, setup, tech), 200)
+		scope := func(domain bool) {
+			var rev string
+			check(db.QueryRow("SELECT p.revision,s.revision FROM providers p CROSS JOIN pilot_setup s WHERE kind='cloudflare'").Scan(&rev, &setup))
+			body := fmt.Sprintf(`{"kind":"cloudflare","scopesOnly":true,"revision":%d,"providerRevision":%q,"scopes":{"domain":%t,"acme":true}}`, setup, rev, domain)
+			post("setup/provider-check", body, 200)
+			post("setup/provider-check", body, 409)
+		}
+		scope(false)
+		acme, err := dnsTargets(ctx, db, "*.example.org", true)
+		check(err)
+		if len(acme) != 1 || acme[0].Provider != "cloudflare" {
+			t.Fatal(acme)
+		}
+		publish := func(name, want string) {
+			writes = nil
+			result := post("services", `{"name":"`+name+`","domain":"`+name+`.example.org",`+fields+`}`, 200)
+			if result["published"] != true || strings.Join(writes, ",") != want {
+				t.Fatal(result, writes)
+			}
+			var count int
+			check(db.QueryRow("SELECT count(*) FROM resource_bindings WHERE service_id=$1 AND created_by_service", int64(result["id"].(float64))).Scan(&count))
+			if count != len(writes) {
+				t.Fatal(count, writes)
+			}
+		}
+		publish("private", "npm,tech")
+		scope(true)
+		publish("both", "npm,dns,tech")
+		req := httptest.NewRequest("GET", "/api/resources/records", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var entries []struct{ Provider, Name string }
+		check(json.Unmarshal(w.Body.Bytes(), &entries))
+		if len(entries) != 3 || entries[0].Provider != "cloudflare" || entries[2].Provider != "technitium" || entries[0].Name != entries[1].Name && entries[0].Name != entries[2].Name {
+			t.Fatal(entries)
+		}
+		staticPlan := func() object {
+			var rev string
+			check(db.QueryRow("SELECT revision FROM providers WHERE kind='technitium'").Scan(&rev))
+			return post("reconcile/resources/plan", fmt.Sprintf(`{"revision":%q,"kind":"records","action":"create","item":{"record_type":"A","name":"manual.example.org","value":%q,"ttl":1}}`, rev, ip), 200)
+		}
+		writes = nil
+		stale := staticPlan()
+		scope(false)
+		post("reconcile/resources/confirm", fmt.Sprintf(`{"id":%q}`, stale["id"]), 409)
+		if len(writes) != 0 {
+			t.Fatal("stale plan wrote records")
+		}
+		scope(true)
+		plan := staticPlan()
+		post("reconcile/resources/confirm", fmt.Sprintf(`{"id":%q}`, plan["id"]), 200)
+		var bindings int
+		check(db.QueryRow("SELECT count(*) FROM resource_bindings WHERE desired->>'name'='manual.example.org' AND service_id IS NULL").Scan(&bindings))
+		if bindings != 2 {
+			t.Fatal(bindings, writes)
+		}
+		dnsFailure = 403
+		writes = nil
+		partial := post("services", `{"name":"Partial","domain":"partial.example.org",`+fields+`}`, 200)
+		if partial["published"] != false || strings.Join(writes, ",") != "npm,dns,tech" {
+			t.Fatal(partial, writes)
+		}
+		dnsFailure = 0
+		retryPath := fmt.Sprintf("services/%.0f/publish", partial["id"])
+		retry := post(retryPath, "{}", 200)
+		writes = nil
+		post(retryPath, fmt.Sprintf(`{"plan":%q}`, retry["plan"]), 200)
+		if strings.Join(writes, ",") != "dns" {
+			t.Fatal("duplicate writes on retry", writes)
+		}
+	})
 }

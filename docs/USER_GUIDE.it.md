@@ -115,11 +115,15 @@ Apri **Infrastruttura → Docker** e scegli un host. Uno stack Compose raggruppa
 
 Supponiamo che Studio risponda su `http://10.0.1.1:8080` e che tu voglia aprirlo dalla rete interna su `https://studio.example.com`. Il DNS deve puntare al proxy `10.0.0.2`. Il proxy inoltra le richieste a Studio. Chi apre il sito deve poter raggiungere quell’IP privato.
 
-**Collega prima NPM e un provider DNS** in **Impostazioni → Provider**.
+**Collega prima NPM e almeno un provider DNS** in **Impostazioni → Provider**.
 
 - **Cloudflare** richiede il nome della zona e un token con i permessi Zone Read, DNS Read e DNS Edit per quella zona.
-- **Technitium DNS Server** è l’alternativa a Cloudflare. Inserisci l’URL del pannello senza `/api`, il nome della zona Primary o Forwarder e un token API con i permessi **View**, **Modify** e **Delete** sulla zona. Preferisci HTTPS. Pilot gestisce i record A, AAAA e CNAME in modalità solo DNS. Lascia intatto il commento `pilot-…` che identifica i record creati da Pilot. Per Let’s Encrypt il TXT di verifica deve essere visibile nel DNS pubblico.
+- **Technitium DNS Server**. Inserisci l’URL del pannello senza `/api`, il nome della zona Primary o Forwarder e un token API con i permessi **View**, **Modify** e **Delete** sulla zona. Preferisci HTTPS. Pilot gestisce i record A, AAAA e CNAME in modalità solo DNS. Lascia intatto il commento `pilot-…` che identifica i record creati da Pilot. Per Let’s Encrypt il TXT di verifica deve essere visibile nel DNS pubblico.
 - **Nginx Proxy Manager (NPM)** richiede l’URL HTTPS del pannello, le credenziali e i permessi per gestire proxy e certificati. In **IP del proxy** inserisci solo l’indirizzo IP. Verifica che NPM raggiunga Studio.
+
+In **Impostazioni → Provider**, attiva **Domain** per i record dei servizi e i nuovi record statici. Attiva **ACME** per l’emissione e il rinnovo tramite DNS-01. Ad esempio, seleziona Domain su Technitium e ACME su Cloudflare. Puoi attivare ciascuno scope su entrambi i provider. Il nome deve appartenere a tutte le zone selezionate. Pilot scrive lo stesso TXT su tutti i provider ACME e lo rimuove dopo la verifica. Deseleziona entrambi gli scope per la sola lettura. Dopo l’aggiornamento i provider già collegati mantengono entrambi gli scope.
+
+**Risorse → Record DNS** elenca tutti i record dei due inventari, inclusi quelli esterni. Cerca per provider o per nome. La modifica di una riga riguarda solo il provider indicato. Cambiare scope lascia invariati i record esistenti. Ripubblica un servizio per aggiungere i record mancanti su un provider appena abilitato. In caso di pubblicazione parziale verifica i due inventari e ripeti la pubblicazione per completare i passaggi mancanti.
 
 ![Nuovo servizio Studio con dominio, destinazione esterna e TLS attivo](assets/guide/publication-it.png)
 

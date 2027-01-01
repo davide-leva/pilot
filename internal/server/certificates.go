@@ -34,27 +34,11 @@ func certificateDomain(raw string) string {
 	return base
 }
 
-func dnsSource(ctx context.Context, tx *sql.Tx, domain string) (zone, revision string, err error) {
-	var name string
-	base := strings.TrimPrefix(domain, "*.")
-	provider := dnsProvider()
-	endpoint := providerURL(provider)
-	if domain == "" || certificateDomain(domain) != domain {
-		return "", "", errZone
-	}
-	err = tx.QueryRowContext(ctx, "SELECT zone_id,zone,revision FROM providers WHERE kind=$1 AND endpoint=$2 FOR SHARE", provider, endpoint).Scan(&zone, &name, &revision)
-	if err != nil || !catalog.ValidDNSZone(endpoint, zone) || provider == "technitium" && zone != name ||
-		name == "" || base != name && !strings.HasSuffix(base, "."+name) {
-		return "", "", errZone
-	}
-	return zone, revision, nil
-}
-
 // The caller holds the configured panel lock. Never enroll an existing NPM
 // certificate for renewal without a matching Pilot issuance and leaf fingerprint.
 func issueCertificate(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, user int64, npm catalog.Adapter, domain string, renewID int) (catalog.Snapshot, catalog.Resource, error) {
 	var empty catalog.Resource
-	zone, revision, err := dnsSource(ctx, tx, domain)
+	targets, err := dnsTargets(ctx, tx, domain, true)
 	if err != nil {
 		return nil, empty, err
 	}
@@ -67,19 +51,21 @@ func issueCertificate(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Va
 	if renewID != 0 && id != renewID || id != 0 && !npm.MatchesLeaf(ctx, id, domain, old) {
 		return nil, empty, errors.New("The NPM certificate does not match the one issued by Pilot. No replacement.")
 	}
-	provider := dnsProvider()
-	endpoint := providerURL(provider)
-	token, err := v.ProviderToken(ctx, user, provider, endpoint, revision, tx)
-	if err != nil {
-		return nil, empty, errZone
+	var zones []catalog.ChallengeZone
+	for _, target := range targets {
+		endpoint := providerURL(target.Provider)
+		token, err := v.ProviderToken(ctx, user, target.Provider, endpoint, target.Revision, tx)
+		if err != nil {
+			return nil, empty, errZone
+		}
+		zones = append(zones, catalog.ChallengeZone{DNS: catalog.Adapter{Endpoint: endpoint, Token: string(token)}, Zone: target.Zone})
+		clear(token)
 	}
-	dns := catalog.Adapter{Endpoint: endpoint, Token: string(token)}
-	clear(token)
 	account, err := v.ACMEAccount(ctx)
 	if err != nil {
 		return nil, empty, errors.New("ACME account not available in the vault.")
 	}
-	bundle, err := dns.IssueDNS01(ctx, account, zone, domain)
+	bundle, err := catalog.IssueDNS01(ctx, account, zones, domain)
 	if err != nil {
 		return nil, empty, err
 	}

@@ -71,6 +71,7 @@ type Health struct {
 }
 
 type target struct {
+	dns                            probeDNS
 	Domain, Upstream, IP, Revision string
 	TLS, Websocket, Published      bool
 	Config                         HealthConfig
@@ -83,8 +84,8 @@ func allowedAddress(ip netip.Addr) bool {
 
 // Resolve once, reject mixed answers and pin the socket to the checked IP.
 // Never follow a redirect or forward any Pilot cookies or credentials.
-func resolve(ctx context.Context, host, expected string) (string, Check) {
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+func (d probeDNS) resolve(ctx context.Context, host, expected string) (string, Check) {
+	ips, err := d.lookup(ctx, host)
 	if err != nil || len(ips) == 0 {
 		return "", Check{Code: "down", Detail: "Nome non risolto"}
 	}
@@ -138,7 +139,7 @@ func (t target) httpCheck(ctx context.Context, kind, origin, expected string) Ch
 	if e != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
 		return Check{Code: "unknown", Detail: "Origine non verificabile"}
 	}
-	ip, result := resolve(ctx, u.Hostname(), expected)
+	ip, result := t.dns.resolve(ctx, u.Hostname(), expected)
 	if ip == "" {
 		return result
 	}
@@ -177,7 +178,7 @@ func (t target) get(ctx context.Context, kind string, u *url.URL, ip string) Che
 func (t target) run(ctx context.Context, kind string) Check {
 	switch kind {
 	case "dns":
-		_, result := resolve(ctx, t.Domain, t.IP)
+		_, result := t.dns.resolve(ctx, t.Domain, t.IP)
 		return result
 	case "origin":
 		return t.httpCheck(ctx, kind, t.Upstream, "")
