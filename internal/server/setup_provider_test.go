@@ -199,15 +199,26 @@ func TestSetupTechnitium(t *testing.T) {
 	h := Router(db, fstest.MapFS{}, nil, nil, v)
 	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-setup"}`, "", 200)["token"].(string)
 	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer sample" || r.FormValue("zone") != "example.org" {
+		if r.PostFormValue("token") == "" || r.URL.RawQuery != "" {
+			t.Error("expected token in POST body")
+		}
+		if r.FormValue("zone") == "missing.test" {
+			io.WriteString(w, `{"status":"error","errorMessage":"No such zone was found: missing.test sample"}`)
+			return
+		}
+		if r.PostFormValue("token") != "sample" || r.FormValue("zone") != "example.org" {
 			io.WriteString(w, `{"status":"invalid-token"}`)
 			return
 		}
-		io.WriteString(w, `{"status":"ok","response":{"zone":{"name":"example.org","type":"Primary"},"records":[{"name":"app.example.org","type":"A","ttl":300,"rData":{"ipAddress":"10.0.0.1"}}]}}`)
+		io.WriteString(w, `{"status":"ok","response":{"zone":{"name":"example.org","type":"Forwarder"},"records":[{"name":"example.org","type":"FWD","ttl":0,"rData":{"forwarder":"192.0.2.1","proxyPassword":"sensitive-forwarder"}},{"name":"app.example.org","type":"A","ttl":300,"rData":{"ipAddress":"10.0.0.1"}}]}}`)
 	}))
 	defer panel.Close()
 	body := `{"kind":"technitium","url":"` + panel.URL + `/","token":"sample","zone":"Example.ORG.","revision":1}`
-	call(t, h, "POST", "setup/provider-check", strings.Replace(body, "sample", "invalid", 1), token, 422)
+	bad := call(t, h, "POST", "setup/provider-check", strings.Replace(body, "sample", "invalid", 1), token, 422)
+	missing := call(t, h, "POST", "setup/provider-check", strings.Replace(body, "Example.ORG.", "missing.test", 1), token, 422)
+	if !strings.Contains(bad["message"].(string), "token") || !strings.Contains(missing["message"].(string), "zona") || strings.Contains(missing["message"].(string), "sample") {
+		t.Fatal("unexpected Technitium diagnostic")
+	}
 	call(t, h, "POST", "setup/provider-check", body, token, 200)
 	instance.Publish(nil)
 	if err = instance.Load(ctx, db); err != nil || dnsProvider() != "technitium" {
@@ -215,7 +226,7 @@ func TestSetupTechnitium(t *testing.T) {
 	}
 	call(t, h, "POST", "providers/technitium/sync", "{}", token, 200)
 	var rev string
-	if err = db.QueryRow("SELECT revision FROM providers WHERE kind='technitium' AND healthy AND snapshot->'records'->0->>'value'='10.0.0.1'").Scan(&rev); err != nil {
+	if err = db.QueryRow(`SELECT revision FROM providers WHERE kind='technitium' AND healthy AND snapshot->'records' @> '[{"value":"10.0.0.1"},{"record_type":"FWD","custom":true}]' AND snapshot::text NOT LIKE '%sensitive-forwarder%'`).Scan(&rev); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"providers", "resources/records", "reconcile", "providers/technitium"} {

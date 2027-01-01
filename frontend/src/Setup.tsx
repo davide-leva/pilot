@@ -699,7 +699,7 @@ function ProviderForm({
             />
             <small>
               {technitium
-                ? tr('Use the panel URL without /api and a token with View, Modify and Delete permissions for the primary zone.')
+                ? tr('Use the panel URL without /api and a token with View, Modify and Delete permissions for the Primary or Forwarder zone.')
                 : tr('Enter the zone name without https:// and an API token with Zone Read, DNS Read and DNS Edit permissions to publish services in this zone.')}
             </small>
           </>

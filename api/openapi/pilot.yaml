@@ -576,7 +576,7 @@ paths:
   /setup/provider-check:
     post:
       summary: "Check Cloudflare, Technitium or Nginx Proxy Manager and save the connection after reading the inventory"
-      description: "For kind technitium, supply url (panel without /api), zone (primary zone), token and revision. Only one DNS provider can be active. For NPM, the proxyIP field indicates the target DNS address and url indicates the administrative panel."
+      description: "For kind technitium, supply url (panel without /api), zone (Primary or Forwarder zone), token and revision. Only one DNS provider can be active. For NPM, the proxyIP field indicates the target DNS address and url indicates the administrative panel."
       responses:
         '200': {description: "Updated state after validating the DNS zone and token or the NPM URL, email and password"}
         '422': {description: "Credentials or inventory unavailable"}

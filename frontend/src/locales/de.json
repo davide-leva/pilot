@@ -3,7 +3,7 @@
   "Technitium panel URL": "Technitium-Panel-URL",
   "DNS zone": "DNS-Zone",
   "Technitium API token": "Technitium-API-Token",
-  "Use the panel URL without /api and a token with View, Modify and Delete permissions for the primary zone.": "Panel-URL ohne /api und ein Token mit den Rechten View, Modify und Delete für die primäre Zone verwenden.",
+  "Use the panel URL without /api and a token with View, Modify and Delete permissions for the Primary or Forwarder zone.": "Panel-URL ohne /api und ein Token mit den Rechten View, Modify und Delete für die Zone (Primary oder Forwarder) verwenden.",
   "The value will be visible in DNS responses.": "Der Wert wird in DNS-Antworten sichtbar sein.",
   "Checking DNS and Nginx Proxy Manager…": "Kontrolle über DNS und Nginx Proxy Manager…",
   "I authorize the request to Let’s Encrypt via Pilot with DNS-01 and accept the terms of the service. Pilot will install the certificate in NPM and renew it automatically.": "Ich autorisiere die Anfrage Let’s Encrypt via Pilot mit DNS-01 und akzeptiere die Bedingungen des Dienstes. Pilot installiert das Zertifikat in NPM und erneuert es automatisch.",

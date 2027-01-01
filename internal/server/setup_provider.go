@@ -103,10 +103,11 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 				message = "Permessi insufficienti"
 			}
 			if in.Kind == "technitium" && probe.status == 200 {
-				if err == catalog.ErrProviderDenied {
-					message = "Credenziali respinte"
-				} else {
-					message = "Verifica la zona primaria Technitium e il permesso View del token."
+				switch err {
+				case catalog.ErrProviderDenied:
+					message = "Technitium ha rifiutato il token. Verifica che sia valido e non scaduto."
+				case catalog.ErrProvider:
+					message = "Risposta API Technitium non valida. Verifica l’URL del pannello e il reverse proxy."
 				}
 			}
 			if in.Kind == "cloudflare" {

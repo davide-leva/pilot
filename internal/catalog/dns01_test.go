@@ -69,7 +69,7 @@ func TestDNS01Order(t *testing.T) {
 				switch strings.TrimPrefix(strings.TrimPrefix(r.URL.String(), Cloudflare), ca) {
 
 				case tech + "/api/zones/records/add", tech + "/api/zones/records/delete":
-					if r.Method != "POST" || r.FormValue("domain") != record || r.FormValue("type") != "TXT" || r.FormValue("zone") != zone || r.Header.Get("Authorization") != "Bearer test" {
+					if r.Method != "POST" || r.PostFormValue("token") != "test" || r.FormValue("domain") != record || r.FormValue("type") != "TXT" || r.FormValue("zone") != zone || r.Header.Get("Authorization") != "Bearer test" {
 						t.Fatal("unexpected Technitium request")
 					}
 					if strings.HasSuffix(r.URL.Path, "/add") {

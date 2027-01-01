@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -35,8 +36,8 @@ type technitiumRecord struct {
 }
 
 type technitiumResponse struct {
-	Status   string
-	Response struct {
+	Status, ErrorMessage string
+	Response             struct {
 		Zone struct {
 			Name, Type         string
 			Disabled, Internal bool
@@ -46,6 +47,9 @@ type technitiumResponse struct {
 }
 
 func (a Adapter) technitiumRequest(ctx context.Context, action string, params url.Values) (technitiumResponse, error) {
+	// Technitium 14 requires the token in the POST form. Version 15 also
+	// accepts it there when a reverse proxy strips the Authorization header.
+	params.Set("token", a.Token)
 	var reply technitiumResponse
 	err := a.request(ctx, "POST", "/api/zones/records/"+action, params, &reply)
 	if err != nil {
@@ -56,6 +60,22 @@ func (a Adapter) technitiumRequest(ctx context.Context, action string, params ur
 		return reply, nil
 	case "invalid-token":
 		return reply, ErrProviderDenied
+	case "error":
+		// Never relay the raw server error. It may echo request parameters.
+		msg := strings.ToLower(reply.ErrorMessage)
+		switch {
+		case strings.HasPrefix(msg, "no such zone"):
+			return reply, errors.New("Technitium non ha trovato la zona indicata.")
+		case strings.HasPrefix(msg, "access was denied") || strings.Contains(msg, "access denied") || strings.Contains(msg, "permission") || strings.Contains(msg, "not authorized"):
+			if action == "get" {
+				return reply, errors.New("Technitium ha negato la lettura della zona. Verifica il permesso View.")
+			}
+			return reply, ErrProviderDenied
+		case strings.Contains(msg, "'token' missing"):
+			return reply, errors.New("Technitium non ha ricevuto il token. Verifica il reverse proxy.")
+		default:
+			return reply, errors.New("Technitium ha rifiutato la richiesta API. Controlla i log del server DNS.")
+		}
 	default:
 		return reply, ErrProvider
 	}
@@ -77,19 +97,27 @@ func (a Adapter) Technitium(ctx context.Context, zone string) (Snapshot, error) 
 	}
 	z := reply.Response.Zone
 	records := reply.Response.Records
-	if dnsName(z.Name) != zone || z.Disabled || z.Internal || z.Type != "Primary" || records == nil {
-		return nil, ErrProvider
+	switch {
+	case z.Name == "" || z.Type == "" || records == nil:
+		return nil, errors.New("Technitium ha restituito un inventario incompleto.")
+	case dnsName(z.Name) != zone:
+		return nil, errors.New("Technitium ha restituito una zona diversa da quella richiesta.")
+	case z.Disabled:
+		return nil, errors.New("La zona Technitium è disabilitata.")
+	case z.Internal || (z.Type != "Primary" && z.Type != "Forwarder"):
+		return nil, errors.New("Pilot supporta le zone Technitium Primary e Forwarder non interne.")
 	}
 	counts := map[string]int{}
 	for _, d := range records {
 		counts[dnsName(d.Name)+"/"+d.Type]++
 	}
+	invalidRecord := errors.New("La zona Technitium è leggibile ma contiene un record incompleto o non valido.")
 	rows := make([]Resource, 0, len(records))
 	seen := map[string]bool{}
 	for _, d := range records {
 		name := dnsName(d.Name)
 		if name != zone && !strings.HasSuffix(name, "."+zone) || d.Type == "" || d.TTL == nil || *d.TTL < 0 || len(d.RData) == 0 || d.RData[0] != '{' {
-			return nil, ErrProvider
+			return nil, invalidRecord
 		}
 		r := Resource{Name: name, RecordType: d.Type, TTL: *d.TTL, Custom: d.Disabled || d.ExpiryTTL != 0 || d.Comments != "" && !pilotMarker.MatchString(d.Comments)}
 		if d.Disabled {
@@ -98,7 +126,7 @@ func (a Adapter) Technitium(ctx context.Context, zone string) (Snapshot, error) 
 		}
 		var data struct{ IPAddress, CName, Text, NameServer, Exchange, PtrName string }
 		if json.Unmarshal(d.RData, &data) != nil {
-			return nil, ErrProvider
+			return nil, invalidRecord
 		}
 		group := name + "/" + d.Type
 		identity := group
@@ -106,13 +134,13 @@ func (a Adapter) Technitium(ctx context.Context, zone string) (Snapshot, error) 
 		case "A", "AAAA":
 			ip, e := netip.ParseAddr(data.IPAddress)
 			if e != nil || ip.Zone() != "" || ip.Is4() != (d.Type == "A") {
-				return nil, ErrProvider
+				return nil, invalidRecord
 			}
 			r.Value = ip.String()
 		case "CNAME":
 			r.Value = dnsName(data.CName)
 			if r.Value == "" {
-				return nil, ErrProvider
+				return nil, invalidRecord
 			}
 		default:
 			// Never copy opaque records (e.g. forwarder credentials) into the catalog.
@@ -139,7 +167,7 @@ func (a Adapter) Technitium(ctx context.Context, zone string) (Snapshot, error) 
 			r.Key = fmt.Sprintf("tdns-%x", sha256.Sum256([]byte(identity)))
 		}
 		if seen[r.Key] {
-			return nil, ErrProvider
+			return nil, errors.New("Inventario Technitium ambiguo. Controlla i record duplicati e gli identificatori di Pilot nei commenti.")
 		}
 		seen[r.Key] = true
 		rows = append(rows, r)

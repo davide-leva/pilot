@@ -14,7 +14,7 @@ import (
 func TestTechnitiumRecords(t *testing.T) {
 	records := []map[string]any{}
 	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer test" || r.URL.RawQuery != "" || r.FormValue("zone") != "pilot.test" {
+		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer test" || r.PostFormValue("token") != "test" || r.URL.RawQuery != "" || r.FormValue("zone") != "pilot.test" {
 			t.Error("wrong credentials or zone")
 			w.WriteHeader(403)
 			return
@@ -114,16 +114,19 @@ func TestTechnitiumRecords(t *testing.T) {
 }
 
 func TestTechnitiumRejectsIncompleteInventory(t *testing.T) {
-	for _, body := range []string{
-		`{"status":"error","errorMessage":"sensitive"}`,
-		`{"status":"ok","response":{"zone":{"name":"other.test","type":"Primary"},"records":[]}}`,
-		`{"status":"ok","response":{"zone":{"name":"pilot.test","type":"Primary"}}}`,
-		`{"status":"ok","response":{"zone":{"name":"pilot.test","type":"Primary"},"records":[{"name":"pilot.test","type":"A","ttl":300,"rData":{}}]}}`,
+	for body, want := range map[string]string{
+		`{"status":"error","errorMessage":"sensitive"}`:                                                                                                "richiesta API",
+		`{"status":"error","errorMessage":"Access was denied."}`:                                                                                       "View",
+		`{"status":"ok","response":{"zone":{"name":"other.test","type":"Primary"},"records":[]}}`:                                                      "zona diversa",
+		`{"status":"ok","response":{"zone":{"name":"pilot.test","type":"Primary"}}}`:                                                                   "inventario incompleto",
+		`{"status":"ok","response":{"zone":{"name":"pilot.test","type":"Secondary"},"records":[]}}`:                                                    "Primary",
+		`{"status":"ok","response":{"zone":{"name":"pilot.test","type":"Primary","disabled":true},"records":[]}}`:                                      "disabilitata",
+		`{"status":"ok","response":{"zone":{"name":"pilot.test","type":"Primary"},"records":[{"name":"pilot.test","type":"A","ttl":300,"rData":{}}]}}`: "record incompleto",
 	} {
 		a := Adapter{Endpoint: "https://dns.test", Token: "sample", Client: &http.Client{Transport: lifecycleTransport(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})}}
-		if s, err := a.Technitium(t.Context(), "pilot.test"); s != nil || err != ErrProvider {
+		if s, err := a.Technitium(t.Context(), "pilot.test"); s != nil || err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "sensitive") {
 			t.Fatal(s, err)
 		}
 	}
