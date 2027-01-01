@@ -74,7 +74,7 @@ var chatToolHelp = map[string]string{
 	"certificate_renew_plan": "Prepare certificate renewal.",
 	"certificate_status":     "Check TLS certificate status and expiry.",
 	"deploy_plan":            "Prepare a deployment plan.",
-	"dns_create_plan":        "Prepare a new Cloudflare DNS record.",
+	"dns_create_plan":        "Prepare a new DNS record.",
 	"dns_delete_plan":        "Prepare DNS record deletion.",
 	"dns_plan":               "Prepare DNS reconciliation.",
 	"dns_records":            "List DNS records and their settings.",

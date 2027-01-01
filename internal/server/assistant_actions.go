@@ -43,7 +43,7 @@ func (o observer) finishProposal(ctx context.Context, p principal, r *chatReply)
 			r.Answer = p.lang.diagnostic(msg)
 			return
 		}
-		r.Answer = "Record **" + kind + p.lang.text("** created and verified on Cloudflare. `") + name + "` → `" + value + "`."
+		r.Answer = "Record **" + kind + p.lang.text("** created and verified. `") + name + "` → `" + value + "`."
 		s.publicationReceipt = r.Answer
 		return
 	case "deploy_plan", "proxy_plan", "dns_plan":

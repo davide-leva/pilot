@@ -21,6 +21,7 @@ import (
 type publicationPreview struct {
 	catalog.Publication
 	IssueDNS01    bool   `json:"issue_dns01,omitempty"`
+	DNSProvider   string `json:"dns_provider"`
 	DNSRevision   string `json:"dns_revision"`
 	ProxyRevision string `json:"proxy_revision"`
 }
@@ -72,6 +73,7 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 	result := PublicationResult{ID: id}
 	p := &result.Preview
 	p.Endpoint = providerURL("npm")
+	p.DNSProvider = dnsProvider()
 	database := errors.New("Database non disponibile. Rileggi le risorse prima di riprovare.")
 	var err error
 	p.Target, err = catalog.ProxyIP(instance.Get("PILOT_PROXY_IP"))
@@ -102,7 +104,7 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 		adapter        catalog.Adapter
 		snapshot       catalog.Snapshot
 	}
-	sources := []source{{provider: "npm", kind: "routes", revision: &p.ProxyRevision}, {provider: "cloudflare", kind: "records", revision: &p.DNSRevision}}
+	sources := []source{{provider: "npm", kind: "routes", revision: &p.ProxyRevision}, {provider: p.DNSProvider, kind: "records", revision: &p.DNSRevision}}
 	for i := range sources {
 		s := &sources[i]
 		endpoint := providerURL(s.provider)
@@ -110,10 +112,10 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 		if tx.QueryRowContext(ctx, "SELECT zone_id,zone,revision FROM providers WHERE kind=$1 AND endpoint=$2 FOR UPDATE", s.provider, endpoint).Scan(&zoneID, &zoneName, s.revision) != nil {
 			return result, errors.New("Collega il provider " + s.provider + " da Impostazioni.")
 		}
-		if s.provider == "cloudflare" {
+		if s.kind == "records" {
 			zone, domain = zoneID, zoneName
 			if domain == "" || p.Domain != domain && !strings.HasSuffix(p.Domain, "."+domain) {
-				return result, errors.New("Il dominio non appartiene alla zona Cloudflare configurata.")
+				return result, errors.New("Il dominio non appartiene alla zona DNS configurata.")
 			}
 		}
 		token, e := v.ProviderToken(ctx, user, s.provider, endpoint, *s.revision, tx)
@@ -204,17 +206,19 @@ func publishInTx(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Vault, 
 		if s.kind == "routes" {
 			progress(ctx, "Configuro il proxy Nginx", false, false)
 		} else {
-			progress(ctx, "Configuro il DNS Cloudflare", false, false)
+			progress(ctx, "Configuro il DNS", false, false)
 		}
 		snapshot, item, e := s.adapter.Ensure(providerCtx, p.Publication, zone, s.snapshot)
 		if e != nil {
 			status = "uncertain"
 			denied := errors.Is(e, catalog.ErrProviderDenied)
 			switch {
-			case s.kind == "records" && denied:
+			case s.provider == "cloudflare" && denied:
 				failure = errors.New("Proxy verificato. Cloudflare ha rifiutato la scrittura. Controlla il token e il permesso DNS Edit sulla zona.")
+			case s.kind == "records" && denied:
+				failure = errors.New("Proxy verificato. Il provider DNS ha rifiutato la scrittura. Controlla i permessi del token sulla zona.")
 			case s.kind == "records":
-				failure = errors.New("Proxy verificato. Cloudflare non ha confermato il record DNS. Pilot aggiornerà l’inventario automaticamente.")
+				failure = errors.New("Proxy verificato. Il provider non ha confermato il record DNS. Pilot aggiornerà l’inventario automaticamente.")
 			case denied:
 				failure = errors.New("NPM ha rifiutato la scrittura. Controlla il token e i permessi. DNS invariato.")
 			default:

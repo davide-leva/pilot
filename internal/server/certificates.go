@@ -16,7 +16,7 @@ import (
 
 const certificateTimeout = 4 * time.Minute
 
-var errZone = errors.New("For DNS-01, connect Cloudflare and choose a configured area domain.")
+var errZone = errors.New("For DNS-01, connect a DNS provider and choose a domain in its zone.")
 var errCertificate = errors.New("DNS-01 certificate not verified. Check the NPM inventory before retrying.")
 
 func certificateDomain(raw string) string {
@@ -37,7 +37,14 @@ func certificateDomain(raw string) string {
 func dnsSource(ctx context.Context, tx *sql.Tx, domain string) (zone, revision string, err error) {
 	var name string
 	base := strings.TrimPrefix(domain, "*.")
-	if domain == "" || certificateDomain(domain) != domain || tx.QueryRowContext(ctx, "SELECT zone_id,zone,revision FROM providers WHERE kind='cloudflare' AND endpoint=$1 FOR SHARE", catalog.Cloudflare).Scan(&zone, &name, &revision) != nil || !catalog.ZoneID.MatchString(zone) || name == "" || base != name && !strings.HasSuffix(base, "."+name) {
+	provider := dnsProvider()
+	endpoint := providerURL(provider)
+	if domain == "" || certificateDomain(domain) != domain {
+		return "", "", errZone
+	}
+	err = tx.QueryRowContext(ctx, "SELECT zone_id,zone,revision FROM providers WHERE kind=$1 AND endpoint=$2 FOR SHARE", provider, endpoint).Scan(&zone, &name, &revision)
+	if err != nil || !catalog.ValidDNSZone(endpoint, zone) || provider == "technitium" && zone != name ||
+		name == "" || base != name && !strings.HasSuffix(base, "."+name) {
 		return "", "", errZone
 	}
 	return zone, revision, nil
@@ -60,11 +67,13 @@ func issueCertificate(ctx context.Context, db *sql.DB, tx *sql.Tx, v *secrets.Va
 	if renewID != 0 && id != renewID || id != 0 && !npm.MatchesLeaf(ctx, id, domain, old) {
 		return nil, empty, errors.New("The NPM certificate does not match the one issued by Pilot. No replacement.")
 	}
-	token, err := v.ProviderToken(ctx, user, "cloudflare", catalog.Cloudflare, revision, tx)
+	provider := dnsProvider()
+	endpoint := providerURL(provider)
+	token, err := v.ProviderToken(ctx, user, provider, endpoint, revision, tx)
 	if err != nil {
 		return nil, empty, errZone
 	}
-	dns := catalog.Adapter{Endpoint: catalog.Cloudflare, Token: string(token)}
+	dns := catalog.Adapter{Endpoint: endpoint, Token: string(token)}
 	clear(token)
 	account, err := v.ACMEAccount(ctx)
 	if err != nil {

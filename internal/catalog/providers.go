@@ -61,7 +61,9 @@ func (a Adapter) get(ctx context.Context, path string, out any) error {
 }
 func (a Adapter) request(ctx context.Context, method, path string, payload any, out any) error {
 	var body io.Reader
-	if payload != nil {
+	if form, ok := payload.(url.Values); ok {
+		body = strings.NewReader(form.Encode())
+	} else if payload != nil {
 		data, err := json.Marshal(payload)
 		if err != nil {
 			return ErrProvider
@@ -72,7 +74,9 @@ func (a Adapter) request(ctx context.Context, method, path string, payload any, 
 	if err != nil || a.Token == "" {
 		return ErrProvider
 	}
-	if payload != nil {
+	if _, ok := payload.(url.Values); ok {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+a.Token)

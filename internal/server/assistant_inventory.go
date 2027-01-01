@@ -9,13 +9,13 @@ const dockerFrom = ` FROM hosts h JOIN agents a ON a.host_id=h.id JOIN docker_en
 
 func catalogInventory(kind, key, fields string) string {
 	// kind, key and fields are fixed by the declarations below.
-	provider := "npm"
+	provider := "p.kind='npm'"
 	if kind == "records" {
-		provider = "cloudflare"
+		provider = "p.kind IN ('cloudflare','technitium')"
 	}
 	return `SELECT item->>'` + key + `' resource,item->>'key' provider_key,p.checked_at observed_at,NOT coalesce((` + currentProvider + `),false) stale,
  b.resource IS NOT NULL managed,b.service_id,` + fields + ` FROM providers p CROSS JOIN jsonb_array_elements(p.snapshot->'` + kind + `') item
- LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind='` + kind + `' AND b.resource=item->>'key' WHERE p.kind='` + provider + `'`
+ LEFT JOIN resource_bindings b ON b.provider=p.kind AND b.kind='` + kind + `' AND b.resource=item->>'key' WHERE ` + provider
 }
 
 var chatInventory = []readTool{
@@ -42,7 +42,7 @@ var chatInventory = []readTool{
 	{"service_monitor", "services:read", "Percorso, intervalli, soglie e manutenzione per ID servizio.", "#/services", `SELECT s.id::text resource,s.name,s.health_config,m.active maintenance,m.manual,m.automatic,s.maintenance_until,now() observed_at FROM services s JOIN service_maintenance m USING(id)`},
 	{"service_availability", "services:read", "Disponibilità monitorata per giorno UTC negli ultimi 30 giorni per ID servizio.", "#/services", `SELECT service_id::text resource,(bucket AT TIME ZONE 'UTC')::date day_utc,max(last_seen) observed_at,sum(observed) samples,sum(healthy) healthy,round(100.0*sum(healthy)/nullif(sum(observed),0),3) availability_percent FROM monitor_history WHERE bucket>=now()-interval '30 days' GROUP BY service_id,day_utc`},
 	{"service_events", "services:read", "Allarmi, gravità e consegna notifiche degli ultimi 7 giorni per ID servizio.", "#/services", `SELECT split_part(resource,'/',2) resource,occurred_at observed_at,rule_id,severity,kind,channel,delivery FROM monitor_events WHERE resource LIKE 'service/%' AND occurred_at>=now()-interval '7 days'`},
-	{"provider_health", "catalog:read", "Salute e ultimo inventario Cloudflare o NPM, per nome provider.", "#/settings", `SELECT kind resource,zone,checked_at observed_at,healthy,NOT coalesce((` + currentProvider + `),false) stale FROM providers p`},
+	{"provider_health", "catalog:read", "Salute e ultimo inventario Cloudflare, Technitium o NPM, per nome provider.", "#/settings", `SELECT kind resource,zone,checked_at observed_at,healthy,NOT coalesce((` + currentProvider + `),false) stale FROM providers p`},
 	{"dns_records", "dns:read", "Valori A, AAAA e CNAME, TTL, proxy e associazione per nome DNS. Altri contenuti oscurati.", "#/resources/records", catalogInventory("records", "name", `item->>'record_type' record_type,CASE WHEN item->>'record_type' IN ('A','AAAA','CNAME') THEN item->>'value' END value,item->'ttl' ttl,coalesce((item->>'proxied')::boolean,false) proxied`)},
 	{"proxy_routes", "proxy:read", "Destinazione, stato, TLS e WebSocket per dominio proxy.", "#/resources/routes", catalogInventory("routes", "domain", `item->>'upstream' upstream,item->'enabled' enabled,item->'tls' tls,item->'websocket' websocket`)},
 	{"proxy_paths", "proxy:read", "Percorsi personalizzati e destinazioni per dominio.", "#/resources/routes", catalogInventory("locations", "domain", `item->>'path' path,item->>'upstream' upstream`)},

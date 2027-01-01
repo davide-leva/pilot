@@ -60,7 +60,7 @@ func (x executor) resources(ctx context.Context, c projects.Connector) (releaseR
 	for _, kind := range []string{"records", "certs", "routes"} {
 		provider := "npm"
 		if kind == "records" {
-			provider = "cloudflare"
+			provider = dnsProvider()
 		}
 		a, zone, rev, err := x.adapter(ctx, provider)
 		if err != nil {
@@ -180,5 +180,5 @@ func (x executor) checkServices(ctx context.Context) {
 }
 
 func releaseProvidersWritable() bool {
-	return catalog.Writable(providerURL("npm")) && catalog.Writable(providerURL("cloudflare"))
+	return catalog.Writable(providerURL("npm")) && catalog.Writable(providerURL(dnsProvider()))
 }

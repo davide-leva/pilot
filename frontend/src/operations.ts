@@ -1,3 +1,4 @@
+import { resourceProvider } from './providers.ts'
 import { tr, locale } from './i18n.ts'
 import { address, published } from './dockerData.ts'
 
@@ -320,7 +321,7 @@ export function serviceDependencies(service, data, proxyIP) {
   }
   const rows = audit(inputs).filter((r) => r.service)
   for (const row of rows) {
-    const provider = row.kind === 'records' ? 'cloudflare' : 'npm'
+    const provider = resourceProvider(row.kind, data.providers)
     const item =
       row.kind === 'records' ? record : row.kind === 'routes' ? route : null
     if (row.kind === 'routes' && service.maintenance) {

@@ -46,6 +46,7 @@ const steps = [
 ]
 const providers = {
   cloudflare: 'Cloudflare',
+  technitium: 'Technitium DNS Server',
   npm: 'Nginx Proxy Manager',
   gitea: 'Gitea',
   router: 'Router',
@@ -329,6 +330,7 @@ function Admin({ run, onLogin }) {
 
 const descriptions = {
   cloudflare: tr('DNS records'),
+  technitium: tr('DNS records'),
   npm: tr('Proxy, certificates and redirects'),
   gitea: 'Repository Git',
   router: routerChoices,
@@ -465,6 +467,9 @@ function Providers(props) {
       )}
       {Object.entries(providers).map(([kind, title]) => {
         const item = props.items.find((p) => p.kind === kind)
+        const otherDNS = ['cloudflare', 'technitium'].includes(kind) &&
+          props.items.find((p) => p.secret_id && p.kind !== kind &&
+            ['cloudflare', 'technitium'].includes(p.kind))
         const connected =
           kind === 'pve'
             ? pve.sources?.length && !stale
@@ -476,6 +481,7 @@ function Providers(props) {
         const expanded = active === kind
         const Icon = {
           cloudflare: Cloud,
+          technitium: Cloud,
           npm: Waypoints,
           gitea: GitBranch,
           router: RouterIcon,
@@ -521,7 +527,12 @@ function Providers(props) {
                 editing={props.editing}
               />
             )}
-            {expanded && kind !== 'router' && kind !== 'pve' && (
+            {expanded && otherDNS && (
+              <p>{tr('Disconnect {provider} before switching DNS providers.', {
+                provider: providers[otherDNS.kind],
+              })}</p>
+            )}
+            {expanded && !otherDNS && kind !== 'router' && kind !== 'pve' && (
               <ProviderForm
                 {...props}
                 key={draft[kind] ? importId : 'manual'}
@@ -595,12 +606,12 @@ function ProviderForm({
       close()
     }, '')
   }
+  const technitium = kind === 'technitium'
   const connectedNpm = kind === 'npm' && !!item?.secret_id
   return (
     <>
-      {state.step === 7 &&
-        item?.secret_id &&
-        (kind === 'npm' || kind === 'cloudflare') && (
+      {item?.secret_id &&
+        ((state.step === 7 && kind === 'npm') || kind === 'cloudflare' || technitium) && (
           <>
             <div className="setup-actions">
               <Button
@@ -658,10 +669,20 @@ function ProviderForm({
         </form>
       )}
       <form onSubmit={submit}>
-        {kind === 'cloudflare' ? (
+        {kind === 'cloudflare' || technitium ? (
           <>
+            {technitium && (
+              <Field
+                label={tr('Technitium panel URL')}
+                name="url"
+                type="url"
+                defaultValue={item?.endpoint || ''}
+                readOnly={!!item?.secret_id}
+                placeholder="https://dns.example.com:53443"
+              />
+            )}
             <Field
-              label={tr('Cloudflare DNS zone')}
+              label={technitium ? tr('DNS zone') : tr('Cloudflare DNS zone')}
               name="zone"
               placeholder="example.com"
               defaultValue={item?.zone || draft?.zone || ''}
@@ -670,16 +691,16 @@ function ProviderForm({
               spellCheck={false}
             />
             <Field
-              label={tr('Cloudflare API token')}
+              label={technitium ? tr('Technitium API token') : tr('Cloudflare API token')}
               name="token"
               defaultValue={draft?.token}
               type="password"
               autoComplete="off"
             />
             <small>
-              {tr(
-                'Enter the zone name without https:// and an API token with Zone Read, DNS Read and DNS Edit permissions to publish services in this zone.',
-              )}
+              {technitium
+                ? tr('Use the panel URL without /api and a token with View, Modify and Delete permissions for the primary zone.')
+                : tr('Enter the zone name without https:// and an API token with Zone Read, DNS Read and DNS Edit permissions to publish services in this zone.')}
             </small>
           </>
         ) : kind === 'npm' ? (

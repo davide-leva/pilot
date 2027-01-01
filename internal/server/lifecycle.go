@@ -61,7 +61,7 @@ func (a api) runResource(parent context.Context, v *secrets.Vault, user int64, i
 	}
 	provider := "npm"
 	if in.Kind == "records" {
-		provider = "cloudflare"
+		provider = dnsProvider()
 	}
 	endpoint := providerURL(provider)
 	var zone, domain string

@@ -24,7 +24,7 @@
 | --- | --- |
 | Find out why a website is down | [Trace the request](docs/USER_GUIDE.md#dependencies) through DNS, proxy, certificate, host and container. |
 | Update a stack without surprises | [Review Docker dependencies](docs/USER_GUIDE.md#docker) and check which containers will restart. |
-| Give an app an HTTPS address | [Publish a service](docs/USER_GUIDE.md#publish-a-service) with Cloudflare and Nginx Proxy Manager. |
+| Give an app an HTTPS address | [Publish a service](docs/USER_GUIDE.md#publish-a-service) with Nginx Proxy Manager and either Cloudflare or Technitium DNS Server. |
 | See what runs on a VM | [Explore Proxmox VE](docs/USER_GUIDE.md#proxmox-ve) and inspect affected services before maintenance. |
 | Ship a build from Gitea | [Import a project](docs/USER_GUIDE.md#projects), connect secrets and follow the deployment. |
 

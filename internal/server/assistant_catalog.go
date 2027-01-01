@@ -165,7 +165,7 @@ func (o observer) catalogProposal(ctx context.Context, p principal, s catalogAct
 func (o observer) resourceProposal(ctx context.Context, p principal, key string, m catalog.Mutation, r observation) (observation, error) {
 	provider := "npm"
 	if m.Kind == "records" {
-		provider = "cloudflare"
+		provider = dnsProvider()
 	}
 	var in resourceRequest
 	if o.db.QueryRowContext(ctx, "SELECT revision FROM providers p WHERE kind=$1 AND "+currentProvider, provider).Scan(&in.Revision) != nil {

@@ -67,7 +67,7 @@ func (o observer) domainPlan(ctx context.Context, p principal, t readTool, key s
 	} else {
 		provider, kind, field, scope := "npm", "routes", "domain", "proxy:read"
 		if t.name == "dns_plan" {
-			provider, kind, field, scope = "cloudflare", "records", "name", "dns:read"
+			provider, kind, field, scope = dnsProvider(), "records", "name", "dns:read"
 		}
 		if !p.allow.permits(scope, key) || o.vault == nil || !catalog.Writable(providerURL(provider)) {
 			return r, deniedRead

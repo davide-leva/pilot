@@ -1,3 +1,4 @@
+import { resourceProvider, providerNames as providers } from './providers.ts'
 import type { Inventory } from './inventory'
 import { tr, locale } from './i18n.ts'
 import { ServiceWizard } from './ServiceWizard'
@@ -87,8 +88,7 @@ const createLabel = {
   certs: tr('New certificate'),
   locations: tr('New path'),
 }
-const providers = { cloudflare: 'Cloudflare', npm: 'Nginx Proxy Manager' }
-const source = (kind) => (kind === 'records' ? 'cloudflare' : 'npm')
+
 const date = (value) => new Date(value).toLocaleString(locale)
 function ProviderState({ item }) {
   const ready = item.status === 'ready'
@@ -245,7 +245,7 @@ function ServicePublication({ id, close, refresh }) {
           <p role="status">
             {p
               ? tr('Publication and verification in progress…')
-              : tr('Control of Cloudflare and Nginx Proxy Manager…')}
+              : tr('Checking DNS and Nginx Proxy Manager…')}
           </p>
         )}
         {p && (
@@ -269,14 +269,14 @@ function ServicePublication({ id, close, refresh }) {
             <small>
               {p.tls ? 'HTTPS' : 'HTTP'}{' '}
               {p.issue_dns01
-                ? tr('· New Let’s Encrypt certificate via DNS-01 Cloudflare')
+                ? tr('· New Let’s Encrypt certificate via DNS-01')
                 : p.certificate
                   ? tr('· Certificate #') + p.certificate
                   : ''}{' '}
               · WebSocket {p.websocket ? tr('active') : tr('inactive')}
             </small>
             <p>
-              Cloudflare ·{' '}
+              {providers[p.dns_provider ?? 'cloudflare']} ·{' '}
               {result.published
                 ? tr('Verified')
                 : p.record_key
@@ -453,7 +453,7 @@ export function ServiceEditor({
       </label>
       <small>
         {tr(
-          'Pilot reuses a valid certificate. If it is missing, it requires Let’s Encrypt through DNS-01 on Cloudflare and installs it on NPM. Verification may take a few minutes.',
+          'Pilot reuses a valid certificate. If it is missing, it requires Let’s Encrypt through DNS-01 and installs it on NPM. Verification may take a few minutes.',
         )}
       </small>
       <label>
@@ -569,7 +569,7 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
           required
           name={name}
           placeholder={placeholder}
-          defaultValue={name === 'ttl' ? '1' : undefined}
+          defaultValue={name === 'ttl' ? (provider.kind === 'technitium' ? '300' : '1') : undefined}
         />
       </FormField>
     )
@@ -636,7 +636,7 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
               />
               {field('value')}
               {field('ttl')}
-              {flag('proxied')}
+              {provider.kind === 'cloudflare' && flag('proxied')}
             </>
           ) : kind === 'streams' ? (
             <>
@@ -736,7 +736,7 @@ function ResourceMutation({ kind, provider, action, item, close, refresh }) {
         <label>
           <input type="checkbox" required />{' '}
           {tr(
-            'I authorize the request to Let’s Encrypt via Pilot with DNS-01 on Cloudflare and accept the terms of the service. Pilot will install the certificate in NPM and renew it automatically.',
+            'I authorize the request to Let’s Encrypt via Pilot with DNS-01 and accept the terms of the service. Pilot will install the certificate in NPM and renew it automatically.',
           )}
         </label>
       )}
@@ -770,7 +770,7 @@ function ResourceEditor({
   const description =
     kind === 'certs' && item.dns01
       ? tr(
-          'Issued by Pilot through DNS-01 Cloudflare. Automatic active renewal.',
+          'Issued by Pilot through DNS-01. Automatic active renewal.',
         )
       : item.migrated_to
         ? tr(
@@ -786,6 +786,8 @@ function ResourceEditor({
             ? tr(
                 'Pilot keeps the reference configuration. Changes on the provider require confirmation.',
               )
+            : kind === 'records' && item.custom
+              ? tr('Read-only')
             : item.type === 'managed'
               ? tr('This resource follows the configuration of the service.')
               : tr(
@@ -923,7 +925,7 @@ function Dashboard({ layout, data }) {
           <Metric
             title={tr('DNS records')}
             count={(filtered ? records?.length : counts.records) ?? '—'}
-            caption="Cloudflare"
+            caption={providers[resourceProvider('records', data.providers)]}
             kind="records"
             href="#/resources/records"
           />
@@ -1022,7 +1024,9 @@ function Dashboard({ layout, data }) {
 
 function removalDescription(service) {
   const names = {
-    records: tr('DNS Cloudflare record'),
+    records: service.dns_provider === 'technitium'
+      ? tr('DNS record') + ' Technitium'
+      : tr('DNS Cloudflare record'),
     routes: tr('the NPM Proxy'),
   }
   const resources = (service.managed_resources || [])
@@ -1080,6 +1084,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
   const dashboard = page === 'dashboard'
   const layout = useDashboard(dashboard)
   const service = data.services?.find((s) => String(s.id) === id)
+  const source = (k) => resourceProvider(k, data.providers)
   const provider = data.providers?.find((p) => p.kind === source(kind))
   // Keep the tab bar mounted for keyboard navigation. Dialogs and notices
   // belong to a single resource type, including on browser back/forward.
@@ -1128,7 +1133,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
         await Promise.all([
           loadTarget(),
           ...(resources ? [kind] : Object.keys(titles)).map(async (k) => {
-            const current = next.providers?.find((p) => p.kind === source(k))
+            const current = next.providers?.find((p) => p.kind === resourceProvider(k, next.providers))
             const cached =
               current?.status === 'unknown' && current.counts?.[k] != null
             if (current?.status !== 'ready' && !cached) return
@@ -1145,7 +1150,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
         wait(false)
         const recovering = next.providers?.some(
           (p) =>
-            p.status === 'unknown' && (!resources || p.kind === source(kind)),
+            p.status === 'unknown' && (!resources || p.kind === resourceProvider(kind, next.providers)),
         )
         timer = setTimeout(
           refresh,
@@ -1199,7 +1204,7 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
                 {tr('Back to services')}
               </a>
             ) : (
-              tr('Pilot creates the NPM Proxy and the DNS Cloudflare.')
+              tr('Pilot creates the NPM Proxy and the DNS.')
             )}
           </p>
         </div>
@@ -1599,7 +1604,8 @@ export function Catalog({ page, kind, id, query, Inventory, proxyIP }) {
           kind={kind}
           item={dialog.resource}
           adopt={
-            provider?.status === 'ready' && dialog.resource.type === 'external'
+            provider?.status === 'ready' && dialog.resource.type === 'external' &&
+            !(provider.kind === 'technitium' && dialog.resource.custom)
               ? () => edit({ adopt: dialog.resource })
               : null
           }
@@ -1697,6 +1703,7 @@ export function Reconciliation() {
   const [status, filter] = useState('')
   const term = query.trim().toLowerCase()
   const counts = { '': 0 }
+  const source = (k) => resourceProvider(k, reports)
   const visible = reports.map((p) => {
     const items = p.items.filter((row) => {
       const item = row.desired

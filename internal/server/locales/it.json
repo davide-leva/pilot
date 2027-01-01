@@ -11,7 +11,7 @@
   " · proxy disabled": " · proxy disattivato",
   " · stale data": " · dato non aggiornato",
   " · update available": " · aggiornamento segnalato",
-  "** created and verified on Cloudflare. `": "** creato e verificato su Cloudflare. `",
+  "** created and verified. `": "** creato e verificato. `",
   "**Available tools in this mode · %d**\n\n%s": "**Strumenti disponibili in questa modalità · %d**\n\n%s",
   "**Partial verification.**\n": "**Verifica parziale.**\n",
   "**Partial verification.** ": "**Verifica parziale.** ",

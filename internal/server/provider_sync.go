@@ -29,7 +29,7 @@ func RunProviderSync(ctx context.Context, db *sql.DB, v *secrets.Vault) {
 			}
 		}
 	}()
-	for _, kind := range []string{"cloudflare", "npm"} {
+	for _, kind := range []string{"cloudflare", "technitium", "npm"} {
 		go func() {
 			ticker := time.NewTicker(30 * time.Second)
 			defer ticker.Stop()
@@ -80,7 +80,9 @@ func readInventory(ctx context.Context, db *sql.DB, v *secrets.Vault, kind strin
 	adapter := catalog.Adapter{Endpoint: endpoint, Token: string(token)}
 	clear(token)
 	var snapshot catalog.Snapshot
-	if kind == "cloudflare" {
+	if kind == "technitium" {
+		snapshot, err = adapter.Technitium(ctx, state.zoneID)
+	} else if kind == "cloudflare" {
 		snapshot, err = adapter.Cloudflare(ctx, state.zoneID)
 		if err == nil && state.zone == "" {
 			state.zone = zoneName(adapter.ZoneName(ctx, state.zoneID))

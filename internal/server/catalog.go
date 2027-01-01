@@ -34,6 +34,7 @@ const serviceSQL = `SELECT service_targets.id,name,domain,upstream,tls,websocket
  sm.maintenance_countdown, sm.active maintenance,sm.manual maintenance_manual,sm.automatic maintenance_auto,sm.maintenance_until,sm.maintenance_page,sm.managed maintenance_managed,
  (SELECT revision FROM monitor_config) monitor_revision,
  (SELECT b.desired->>'value' FROM resource_bindings b WHERE b.service_id=service_targets.id AND b.kind='records' AND b.desired->>'name'=service_targets.domain LIMIT 1) AS dns_target,
+ (SELECT b.provider FROM resource_bindings b WHERE b.service_id=service_targets.id AND b.kind='records' AND b.created_by_service LIMIT 1) AS dns_provider,
  ARRAY(SELECT b.kind FROM resource_bindings b WHERE b.service_id=service_targets.id AND b.created_by_service ORDER BY b.kind) AS managed_resources,
  coalesce(resolved_id,docker_container_id) docker_container_id,docker_name,container_state,
  (SELECT proxy_paths FROM services WHERE id=service_targets.id) AS paths,
@@ -52,9 +53,19 @@ const providerSQL = `SELECT (k.kind='npm' AND $7::boolean) dns01, CASE WHEN k.ki
  CASE WHEN p.kind IS NULL THEN 'unconfigured' WHEN ` + currentProvider + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN 'ready' ELSE 'unknown' END status,
  CASE WHEN ` + savedInventory + ` AND p.endpoint=CASE WHEN k.kind='npm' THEN $1 ELSE $2 END THEN
  json_build_object('locations',jsonb_array_length(p.snapshot->'locations'),'redirects',jsonb_array_length(p.snapshot->'redirects'),'streams',jsonb_array_length(p.snapshot->'streams'),'records',jsonb_array_length(p.snapshot->'records'),'routes',jsonb_array_length(p.snapshot->'routes'),'certs',jsonb_array_length(p.snapshot->'certs')) END counts
- FROM (VALUES ('cloudflare'),('npm')) k(kind) LEFT JOIN providers p ON p.kind=k.kind LEFT JOIN secrets s ON s.id=p.secret_id ORDER BY k.kind`
+ FROM (VALUES ($8::text),('npm')) k(kind) LEFT JOIN providers p ON p.kind=k.kind LEFT JOIN secrets s ON s.id=p.secret_id ORDER BY k.kind`
+
+func dnsProvider() string {
+	if catalog.TechnitiumURL() != "" {
+		return "technitium"
+	}
+	return "cloudflare"
+}
 
 func providerURL(kind string) string {
+	if kind == "technitium" {
+		return catalog.TechnitiumURL()
+	}
 	if kind == "cloudflare" {
 		return catalog.Cloudflare
 	}
@@ -70,7 +81,9 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 		r.Get(path, admin(func(w http.ResponseWriter, r *http.Request) {
 			var args []any
 			if path == "/providers" {
-				args = []any{providerURL("npm"), catalog.Cloudflare, catalog.StaticWritable(providerURL("npm")), catalog.StaticWritable(catalog.Cloudflare), catalog.Writable(providerURL("npm")), catalog.Writable(catalog.Cloudflare), (catalog.PublicationEnabled(providerURL("npm")) || catalog.StaticWritable(providerURL("npm")))}
+				dns := dnsProvider()
+				endpoint := providerURL(dns)
+				args = []any{providerURL("npm"), endpoint, catalog.StaticWritable(providerURL("npm")), catalog.StaticWritable(endpoint), catalog.Writable(providerURL("npm")), catalog.Writable(endpoint), (catalog.PublicationEnabled(providerURL("npm")) || catalog.StaticWritable(providerURL("npm"))), dns}
 			}
 			var data []byte
 			if a.db.QueryRowContext(r.Context(), "SELECT coalesce(json_agg(items),'[]') FROM ("+query+")items", args...).Scan(&data) != nil {
@@ -278,6 +291,14 @@ func zoneName(raw string) string {
 
 func (a api) providerConfig(w http.ResponseWriter, r *http.Request, v *secrets.Vault) {
 	kind := chi.URLParam(r, "kind")
+	if kind == "technitium" {
+		if r.Method != "DELETE" {
+			fail(w, 400, "Configura Technitium da Impostazioni → Provider.")
+			return
+		}
+		settingLock.Lock()
+		defer settingLock.Unlock()
+	}
 	endpoint := providerURL(kind)
 	ctx := r.Context()
 	tx, err := a.db.BeginTx(ctx, nil)
@@ -301,6 +322,21 @@ func (a api) providerConfig(w http.ResponseWriter, r *http.Request, v *secrets.V
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
 			fail(w, 409, "Configurazione cambiata")
+			return
+		}
+		if kind == "technitium" {
+			var raw []byte
+			var values map[string]string
+			if tx.QueryRowContext(ctx, "UPDATE pilot_setup SET settings=settings-'PILOT_TECHNITIUM_URL' RETURNING settings").Scan(&raw) != nil || json.Unmarshal(raw, &values) != nil {
+				unavailable(w)
+				return
+			}
+			if _, err = tx.ExecContext(ctx, "INSERT INTO catalog_events(actor_id,message) VALUES($1,$2)", ctx.Value(userKey{}), "Provider disconnected · "+kind); err != nil || tx.Commit() != nil {
+				unavailable(w)
+				return
+			}
+			instance.Publish(values)
+			json.NewEncoder(w).Encode(object{"id": kind})
 			return
 		}
 		finishCatalog(w, r, tx, "Provider disconnected · "+kind, kind)
@@ -396,7 +432,7 @@ func (a api) resources(w http.ResponseWriter, r *http.Request) {
 	provider := "npm"
 	switch kind {
 	case "records":
-		provider = "cloudflare"
+		provider = dnsProvider()
 	case "certs", "routes", "locations", "redirects", "streams":
 	default:
 		fail(w, 404, "Risorsa non valida")

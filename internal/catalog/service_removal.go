@@ -28,7 +28,7 @@ func (a Adapter) PrepareServiceRemoval(ctx context.Context, panel, domain, zone,
 	m := ServiceRemoval{adapter: a, kind: kind, zone: zone, item: w}
 	switch kind {
 	case "records":
-		if a.Endpoint != Cloudflare || !ZoneID.MatchString(zone) || !ZoneID.MatchString(w.Key) || w.Name != domain || (w.RecordType != "A" && w.RecordType != "AAAA") || w.Proxied {
+		if !ValidDNSZone(a.Endpoint, zone) || (a.Endpoint == Cloudflare && !ZoneID.MatchString(w.Key)) || (isTechnitium(a.Endpoint) && !pilotMarker.MatchString(w.Key)) || w.Name != domain || (w.RecordType != "A" && w.RecordType != "AAAA") || w.Proxied {
 			return zero, ErrUnsupported
 		}
 		m.path = "/zones/" + zone + "/dns_records/" + w.Key
@@ -65,6 +65,21 @@ func (a Adapter) PrepareServiceRemoval(ctx context.Context, panel, domain, zone,
 func (m ServiceRemoval) check(ctx context.Context) (bool, error) {
 	w := m.item
 	if m.kind == "records" {
+		if isTechnitium(m.adapter.Endpoint) {
+			s, err := m.adapter.Technitium(ctx, m.zone)
+			if err != nil {
+				return false, err
+			}
+			for _, r := range s["records"] {
+				if r.Key == w.Key {
+					if r.Custom || r.Name != w.Name || r.Value != w.Value || r.TTL != w.TTL || r.RecordType != w.RecordType {
+						return false, ErrUnsupported
+					}
+					return true, nil
+				}
+			}
+			return false, nil
+		}
 		var reply dnsReceipt
 		if err := m.adapter.get(ctx, m.path, &reply); err != nil {
 			if errors.Is(err, errProviderNotFound) {
@@ -116,7 +131,11 @@ func (m ServiceRemoval) Remove(ctx context.Context) (Snapshot, error) {
 	if exists {
 		var reply any
 		// A timeout can follow a successful deletion. Only retry reads.
-		err = m.adapter.request(ctx, "DELETE", m.path, nil, &reply)
+		if m.kind == "records" && isTechnitium(m.adapter.Endpoint) {
+			err = m.adapter.writeTechnitium(ctx, m.zone, "delete", m.item, "")
+		} else {
+			err = m.adapter.request(ctx, "DELETE", m.path, nil, &reply)
+		}
 		if errors.Is(err, ErrProviderDenied) {
 			return nil, err
 		}

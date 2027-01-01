@@ -411,8 +411,8 @@ paths:
         '422': {description: "Environment not valid"}
   /services:
     post:
-      summary: "Create a service and publish its NPM proxy and Cloudflare DNS record"
-      description: "For TLS, Pilot reuses a valid certificate or issues one through Cloudflare DNS-01 and installs it in NPM. Pilot uses the proxy IP from Settings. Check published and publication_error for partial results. Instances without providers or a proxy IP still support catalog-only imports."
+      summary: "Create a service and publish its NPM proxy and DNS record"
+      description: "For TLS, Pilot reuses a valid certificate or issues one through DNS-01 and installs it in NPM. Pilot uses the proxy IP from Settings. Check published and publication_error for partial results. Instances without providers or a proxy IP still support catalog-only imports."
       requestBody:
         required: true
         content:
@@ -489,7 +489,7 @@ paths:
   /services/{id}/publish:
     post:
       summary: "Preview or confirm proxy and DNS publication for an existing service"
-      description: "The preview.issue_dns01 field indicates that the confirmation will require a new certificate via Cloudflare."
+      description: "The preview.issue_dns01 field indicates that the confirmation will require a new certificate via the configured DNS provider."
       parameters:
         - {in: path, name: id, required: true, schema: {type: integer, format: int64}}
       requestBody:
@@ -575,10 +575,10 @@ paths:
         '200': {description: "Status updated"}
   /setup/provider-check:
     post:
-      summary: "Check Cloudflare or Nginx Proxy Manager and save the connection after reading the inventory"
-      description: "For NPM, the proxyIP field indicates the target DNS address and url indicates the administrative panel."
+      summary: "Check Cloudflare, Technitium or Nginx Proxy Manager and save the connection after reading the inventory"
+      description: "For kind technitium, supply url (panel without /api), zone (primary zone), token and revision. Only one DNS provider can be active. For NPM, the proxyIP field indicates the target DNS address and url indicates the administrative panel."
       responses:
-        '200': {description: "Updated state after validating the Cloudflare zone and token or the NPM URL, email and password"}
+        '200': {description: "Updated state after validating the DNS zone and token or the NPM URL, email and password"}
         '422': {description: "Credentials or inventory unavailable"}
   /setup/router:
     post:
@@ -816,7 +816,7 @@ paths:
   /reconcile/resources/plan:
     post:
       summary: "Plan static resource creation, deletion or certificate renewal"
-      description: "DNS-01 accepts exact names and wildcards in the Cloudflare zone. Renewal requires a Pilot-issued certificate. For imported static certificates, migrate previews the replacement and lists included and excluded proxies."
+      description: "DNS-01 accepts exact names and wildcards in the configured DNS zone. Renewal requires a Pilot-issued certificate. For imported static certificates, migrate previews the replacement and lists included and excluded proxies."
       requestBody:
         required: true
         content:

@@ -1,3 +1,4 @@
+import { resourceProvider } from './providers.ts'
 import { tr, locale } from './i18n.ts'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -90,7 +91,7 @@ async function indexPilot(add) {
           (kind) =>
             load(async () => {
               const p = providers.find(
-                (v) => v.kind === (kind === 'records' ? 'cloudflare' : 'npm'),
+                (v) => v.kind === resourceProvider(kind, providers),
               )
               if (p?.status !== 'ready' && p?.counts?.[kind] == null) return
               const rows = await catalogResources(kind, p.status !== 'ready')

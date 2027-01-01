@@ -127,6 +127,7 @@ function catalogMessage(message, code) {
       field(2)
       break
     case 'npm':
+    case 'technitium':
     case 'cloudflare':
       field(1)
       field(2)

@@ -1,3 +1,4 @@
+import { resourceProvider } from './providers.ts'
 import { tr } from './i18n.ts'
 import React, { useRef, useState } from 'react'
 import {
@@ -255,7 +256,7 @@ function readRules(form) {
 
 async function prepare(job, providers, checkOnly = false) {
   const provider = providers.find(
-    (p) => p.kind === (job.kind === 'records' ? 'cloudflare' : 'npm'),
+    (p) => p.kind === resourceProvider(job.kind, providers),
   )
   if (!provider?.writable)
     throw Error(tr('Check provider data'))

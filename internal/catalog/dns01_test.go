@@ -23,8 +23,13 @@ import (
 
 // Exercise the actual ACME client, including its CSR, without contacting any CA.
 func TestDNS01Order(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		t.Run(fmt.Sprint("deny-validation-", fail), func(t *testing.T) {
+	const tech = "https://dns.test"
+	for _, tc := range []struct {
+		endpoint string
+		fail     bool
+	}{{Cloudflare, false}, {Cloudflare, true}, {tech, false}, {tech, true}} {
+		fail := tc.fail
+		t.Run(fmt.Sprint(tc.endpoint, "-deny-validation-", fail), func(t *testing.T) {
 			must := func(err error) {
 				t.Helper()
 				if err != nil {
@@ -43,6 +48,10 @@ func TestDNS01Order(t *testing.T) {
 			roots := x509.NewCertPool()
 			roots.AddCert(root)
 			zone := strings.Repeat("a", 32)
+			if tc.endpoint == tech {
+				t.Setenv("PILOT_TECHNITIUM_URL", tech)
+				zone = "example.org"
+			}
 			path := "/zones/" + zone + "/dns_records"
 			rid := strings.Repeat("b", 32)
 			const record = "_acme-challenge.example.org"
@@ -59,6 +68,22 @@ func TestDNS01Order(t *testing.T) {
 				}
 				switch strings.TrimPrefix(strings.TrimPrefix(r.URL.String(), Cloudflare), ca) {
 
+				case tech + "/api/zones/records/add", tech + "/api/zones/records/delete":
+					if r.Method != "POST" || r.FormValue("domain") != record || r.FormValue("type") != "TXT" || r.FormValue("zone") != zone || r.Header.Get("Authorization") != "Bearer test" {
+						t.Fatal("unexpected Technitium request")
+					}
+					if strings.HasSuffix(r.URL.Path, "/add") {
+						value = r.FormValue("text")
+						if value == "" || r.FormValue("overwrite") != "false" {
+							t.Fatal("invalid challenge")
+						}
+					} else {
+						if value == "" || value != r.FormValue("text") {
+							t.Fatal("wrong TXT cleanup")
+						}
+						deleted = true
+					}
+					body = `{"status":"ok"}`
 				case "/directory":
 					body = `{"newAccount":"https://ca.invalid/register","newOrder":"https://ca.invalid/orders","newNonce":"https://ca.invalid/nonce"}`
 				case "/nonce":
@@ -134,9 +159,12 @@ func TestDNS01Order(t *testing.T) {
 				}
 				return &http.Response{Header: h, StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 			})}
-			order := dnsOrder{client: &acme.Client{Key: key, DirectoryURL: ca + "/directory", HTTPClient: client}, dns: Adapter{Endpoint: Cloudflare, Client: client, Token: "test"}, zone: zone, roots: roots, lookup: func(_ context.Context, server, name string) ([]string, error) {
+			order := dnsOrder{client: &acme.Client{Key: key, DirectoryURL: ca + "/directory", HTTPClient: client}, dns: Adapter{Endpoint: tc.endpoint, Client: client, Token: "test"}, zone: zone, roots: roots, lookup: func(_ context.Context, server, name string) ([]string, error) {
 				if name != record+"." {
 					t.Fatal(name)
+				}
+				if tc.endpoint == tech && server == "" {
+					return []string{value}, nil
 				}
 				switch server {
 				case "one.ns.cloudflare.com.":

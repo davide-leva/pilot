@@ -29,8 +29,8 @@ func (o observer) createDNSPlan(ctx context.Context, p principal, key string, ar
 		}
 		record.Value = ip.String()
 	}
-	if o.vault == nil || !catalog.StaticWritable(providerURL("cloudflare")) {
-		return blocked("Scrittura DNS non abilitata su Cloudflare.")
+	if o.vault == nil || !catalog.StaticWritable(providerURL(dnsProvider())) {
+		return blocked("Scrittura DNS non abilitata sul provider.")
 	}
 	return o.resourceProposal(ctx, p, key, catalog.Mutation{Action: "create", Kind: "records", Item: record}, r)
 }

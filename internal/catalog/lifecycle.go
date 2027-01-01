@@ -60,12 +60,21 @@ func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared
 	p.Item = w
 	var guard any
 	if k == "records" {
-		if !ZoneID.MatchString(zone) || a.Endpoint != Cloudflare {
+		if !ValidDNSZone(a.Endpoint, zone) || isTechnitium(a.Endpoint) && w.Proxied {
 			return zero, ErrUnsupported
 		}
 		p.path = "/zones/" + zone + "/dns_records"
 		if creating {
 			ip, err := netip.ParseAddr(w.Value)
+			if isTechnitium(a.Endpoint) {
+				if w.TTL == 1 {
+					w.TTL = 300
+				}
+				if err == nil {
+					w.Value = ip.String()
+				}
+				p.Item = w
+			}
 			valid := w.RecordType == "A" && err == nil && ip.Is4() || w.RecordType == "AAAA" && err == nil && ip.Is6() && ip.Zone() == "" || w.RecordType == "CNAME" && hostname.MatchString(w.Value) && w.Value != w.Name
 			if !valid || w.TTL != 1 && (w.Proxied || w.TTL < 60 || w.TTL > 86400) {
 				return zero, ErrUnsupported
@@ -77,14 +86,14 @@ func (a Adapter) Prepare(ctx context.Context, zone string, m Mutation) (Prepared
 			}
 			p.body = map[string]any{"name": w.Name, "content": w.Value, "type": w.RecordType, "proxied": w.Proxied, "ttl": w.TTL}
 		} else {
-			if !ZoneID.MatchString(w.Key) {
+			if !isTechnitium(a.Endpoint) && !ZoneID.MatchString(w.Key) {
 				return zero, ErrUnsupported
 			}
 			p.path += "/" + w.Key
 		}
 	} else {
 		collection := map[string]string{"certs": "certificates", "routes": "proxy-hosts", "locations": "proxy-hosts", "redirects": "redirection-hosts", "streams": "streams"}[k]
-		if collection == "" || a.Endpoint == Cloudflare {
+		if collection == "" || dnsEndpoint(a.Endpoint) {
 			return zero, ErrUnsupported
 		}
 		p.path = "/api/nginx/" + collection
@@ -303,7 +312,15 @@ func (a Adapter) Execute(ctx context.Context, zone string, p Prepared) (Snapshot
 	if p.body != nil {
 		payload = p.body
 	}
-	err := a.request(ctx, p.method, p.path, payload, &reply)
+	var err error
+	if p.Kind == "records" && isTechnitium(a.Endpoint) {
+		if p.Action == "create" {
+			return a.createTechnitium(ctx, zone, p.Item)
+		}
+		err = a.writeTechnitium(ctx, zone, "delete", p.Item, "")
+	} else {
+		err = a.request(ctx, p.method, p.path, payload, &reply)
+	}
 	if errors.Is(err, ErrProviderDenied) {
 		return nil, empty, ErrProviderDenied
 	}

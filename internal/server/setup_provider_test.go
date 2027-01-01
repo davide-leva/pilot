@@ -184,3 +184,55 @@ func TestSetupCloudflareByName(t *testing.T) {
 		t.Fatal("zone not saved", err)
 	}
 }
+
+func TestSetupTechnitium(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := t.Context()
+	defer instance.Publish(nil)
+	v, err := secrets.Open(ctx, db, t.TempDir()+"/key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = Bootstrap(ctx, db, "test-password-setup"); err != nil {
+		t.Fatal(err)
+	}
+	h := Router(db, fstest.MapFS{}, nil, nil, v)
+	token := call(t, h, "POST", "login", `{"username":"admin","password":"test-password-setup"}`, "", 200)["token"].(string)
+	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sample" || r.FormValue("zone") != "example.org" {
+			io.WriteString(w, `{"status":"invalid-token"}`)
+			return
+		}
+		io.WriteString(w, `{"status":"ok","response":{"zone":{"name":"example.org","type":"Primary"},"records":[{"name":"app.example.org","type":"A","ttl":300,"rData":{"ipAddress":"10.0.0.1"}}]}}`)
+	}))
+	defer panel.Close()
+	body := `{"kind":"technitium","url":"` + panel.URL + `/","token":"sample","zone":"Example.ORG.","revision":1}`
+	call(t, h, "POST", "setup/provider-check", strings.Replace(body, "sample", "invalid", 1), token, 422)
+	call(t, h, "POST", "setup/provider-check", body, token, 200)
+	instance.Publish(nil)
+	if err = instance.Load(ctx, db); err != nil || dnsProvider() != "technitium" {
+		t.Fatal("provider not persisted", err)
+	}
+	call(t, h, "POST", "providers/technitium/sync", "{}", token, 200)
+	var rev string
+	if err = db.QueryRow("SELECT revision FROM providers WHERE kind='technitium' AND healthy AND snapshot->'records'->0->>'value'='10.0.0.1'").Scan(&rev); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"providers", "resources/records", "reconcile", "providers/technitium"} {
+		method := "GET"
+		if path == "providers/technitium" {
+			method = "DELETE"
+		}
+		req := httptest.NewRequest(method, "/api/"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("If-Match", rev)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "sample") || !strings.Contains(w.Body.String(), rev) && method == "GET" {
+			t.Fatal(path, w.Code, w.Body.String())
+		}
+	}
+	if dnsProvider() != "cloudflare" {
+		t.Fatal("DNS selection not reset")
+	}
+}

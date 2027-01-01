@@ -22,8 +22,8 @@ import (
 var (
 	ErrTXTTimeout = errors.New("Il TXT DNS-01 non è diventato visibile entro due minuti. Controlla la propagazione DNS.")
 	errOrder      = errors.New("Let’s Encrypt non ha completato l’ordine DNS-01. Controlla il dominio, i record CAA e i limiti di emissione.")
-	errTXT        = errors.New("Cloudflare non ha confermato il TXT DNS-01. Controlla la zona e il permesso DNS Edit.")
-	errCleanup    = errors.New("Pulizia TXT DNS-01 non confermata. Controlla _acme-challenge nella zona Cloudflare.")
+	errTXT        = errors.New("Il provider DNS non ha confermato il TXT DNS-01. Controlla zona e permessi.")
+	errCleanup    = errors.New("Pulizia TXT DNS-01 non confermata. Controlla _acme-challenge nella zona DNS.")
 )
 
 type Bundle struct {
@@ -42,7 +42,7 @@ type dnsOrder struct {
 }
 
 func (a Adapter) IssueDNS01(ctx context.Context, account *ecdsa.PrivateKey, zone, domain string) (Bundle, error) {
-	if a.Endpoint != Cloudflare || !ZoneID.MatchString(zone) || account == nil {
+	if !ValidDNSZone(a.Endpoint, zone) || account == nil {
 		return Bundle{}, ErrUnsupported
 	}
 	order := dnsOrder{client: &acme.Client{Key: account, DirectoryURL: acme.LetsEncryptURL}, dns: a, zone: zone, lookup: lookupTXT}
@@ -125,6 +125,9 @@ func (o dnsOrder) issue(ctx context.Context, domain string) (Bundle, error) {
 // A recursive resolver can cache NXDOMAIN for longer than the entire
 // challenge. Ask the zone's assigned Cloudflare servers before using it.
 func (o dnsOrder) nameservers(ctx context.Context) []string {
+	if isTechnitium(o.dns.Endpoint) {
+		return nil
+	}
 	var zone struct {
 		Success bool
 		Result  struct {
@@ -178,26 +181,40 @@ func (o dnsOrder) prove(ctx context.Context, domain, url string, ch *acme.Challe
 		return errOrder
 	}
 	name := "_acme-challenge." + domain
-	path := "/zones/" + o.zone + "/dns_records"
-	var reply dnsReceipt
-	if e = o.dns.request(ctx, "POST", path, map[string]any{"name": name, "type": "TXT", "content": value, "ttl": 60}, &reply); e != nil || !reply.Success || !ZoneID.MatchString(reply.Result.ID) {
-		return errTXT
-	}
-	// Only delete the record ID returned by this creation, including on cancellation.
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		var deleted dnsReceipt
-		for i := 0; i < 2; i++ {
-			e := o.dns.request(cleanup, "DELETE", path+"/"+reply.Result.ID, nil, &deleted)
-			if errors.Is(e, errProviderNotFound) || e == nil && deleted.Success && deleted.Result.ID == reply.Result.ID {
-				return
-			}
+	if isTechnitium(o.dns.Endpoint) {
+		r := Resource{Name: name, RecordType: "TXT", Value: value, TTL: 60, Key: "pilot-" + rand.Text()}
+		if o.dns.writeTechnitium(ctx, o.zone, "add", r, "") != nil {
+			return errTXT
 		}
-		err = errCleanup
-	}()
-	if reply.Result.Name != name || reply.Result.Type != "TXT" || strings.Trim(reply.Result.Content, `"`) != value {
-		return errTXT
+		defer func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if o.dns.writeTechnitium(cleanup, o.zone, "delete", r, "") != nil {
+				err = errCleanup
+			}
+		}()
+	} else {
+		path := "/zones/" + o.zone + "/dns_records"
+		var reply dnsReceipt
+		if e = o.dns.request(ctx, "POST", path, map[string]any{"name": name, "type": "TXT", "content": value, "ttl": 60}, &reply); e != nil || !reply.Success || !ZoneID.MatchString(reply.Result.ID) {
+			return errTXT
+		}
+		// Only delete the record ID returned by this creation, including on cancellation.
+		defer func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			var deleted dnsReceipt
+			for i := 0; i < 2; i++ {
+				e := o.dns.request(cleanup, "DELETE", path+"/"+reply.Result.ID, nil, &deleted)
+				if errors.Is(e, errProviderNotFound) || e == nil && deleted.Success && deleted.Result.ID == reply.Result.ID {
+					return
+				}
+			}
+			err = errCleanup
+		}()
+		if reply.Result.Name != name || reply.Result.Type != "TXT" || strings.Trim(reply.Result.Content, `"`) != value {
+			return errTXT
+		}
 	}
 	wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()

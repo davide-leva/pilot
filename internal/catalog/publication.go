@@ -16,14 +16,14 @@ import (
 // Service publication covers creation and updates to a service's own NPM
 // route. A pinned panel does not enable generic provider writes.
 func PublicationEnabled(endpoint string) bool {
-	if endpoint == "" || !ValidEndpoint(endpoint) || endpoint == Cloudflare {
+	if endpoint == "" || !ValidEndpoint(endpoint) || dnsEndpoint(endpoint) {
 		return false
 	}
 	if pinned := os.Getenv("PILOT_SERVICE_PUBLISH_ORIGIN"); pinned != "" {
 		return endpoint == pinned
 	}
 	_, err := ProxyIP(settings.Get("PILOT_PROXY_IP"))
-	return Writable(endpoint) && Writable(Cloudflare) ||
+	return Writable(endpoint) ||
 		err == nil && endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/")
 }
 
@@ -83,7 +83,7 @@ func (p *Publication) Inspect(dns, proxy Snapshot) error {
 			continue
 		}
 		actual, _ := ProxyIP(d.Value)
-		if p.RecordKey != "" || d.RecordType != p.Type || actual != p.Target || d.Proxied {
+		if d.Custom || p.RecordKey != "" || d.RecordType != p.Type || actual != p.Target || d.Proxied {
 			return errors.New("Record DNS in conflitto. Nessun record verrà sovrascritto.")
 		}
 		p.RecordKey = d.Key
@@ -176,7 +176,7 @@ func (a Adapter) Ensure(ctx context.Context, p Publication, zone string, s Snaps
 		return nil, empty, ErrUnsupported
 	}
 	kind, key := "routes", p.RouteKey
-	if a.Endpoint == Cloudflare {
+	if dnsEndpoint(a.Endpoint) {
 		kind, key = "records", p.RecordKey
 	} else if a.Endpoint != p.Endpoint {
 		return nil, empty, ErrUnsupported
@@ -190,6 +190,9 @@ func (a Adapter) Ensure(ctx context.Context, p Publication, zone string, s Snaps
 		return nil, empty, ErrUnsupported
 	}
 	if kind == "records" {
+		if isTechnitium(a.Endpoint) {
+			return a.createTechnitium(ctx, zone, Resource{Name: p.Domain, RecordType: p.Type, Value: p.Target, TTL: 300})
+		}
 		if !ZoneID.MatchString(zone) {
 			return nil, empty, ErrUnsupported
 		}

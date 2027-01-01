@@ -35,6 +35,19 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 		var snapshot catalog.Snapshot
 		var err error
 		switch in.Kind {
+		case "technitium":
+			adapter.Endpoint = strings.TrimRight(strings.TrimSpace(in.URL), "/")
+			adapter.Token = strings.TrimSpace(in.Token)
+			if strings.HasPrefix(strings.ToLower(adapter.Token), "bearer ") {
+				adapter.Token = strings.TrimSpace(adapter.Token[7:])
+			}
+			zoneNameInput = zoneName(in.Zone)
+			zoneID = zoneNameInput
+			if !catalog.ValidEndpoint(adapter.Endpoint) || adapter.Endpoint == catalog.Cloudflare || adapter.Endpoint == providerURL("npm") || strings.HasSuffix(adapter.Endpoint, "/api") || zoneID == "" || adapter.Token == "" {
+				fail(w, 400, "Controlla URL del pannello Technitium (senza /api), zona e token API.")
+				return
+			}
+			snapshot, err = adapter.Technitium(ctx, zoneID)
 		case "cloudflare":
 			adapter.Token = strings.TrimSpace(in.Token)
 			if adapter.Token == "" {
@@ -63,7 +76,7 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 				}
 			}
 			adapter.Endpoint = strings.TrimRight(strings.TrimSpace(in.URL), "/")
-			if !catalog.ValidEndpoint(adapter.Endpoint) {
+			if !catalog.ValidEndpoint(adapter.Endpoint) || adapter.Endpoint == catalog.TechnitiumURL() {
 				fail(w, 400, "Inserisci l’URL HTTP o HTTPS del pannello Nginx Proxy Manager, senza /api.")
 				return
 			}
@@ -88,6 +101,13 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 				message = "Credenziali respinte"
 			case 403:
 				message = "Permessi insufficienti"
+			}
+			if in.Kind == "technitium" && probe.status == 200 {
+				if err == catalog.ErrProviderDenied {
+					message = "Credenziali respinte"
+				} else {
+					message = "Verifica la zona primaria Technitium e il permesso View del token."
+				}
 			}
 			if in.Kind == "cloudflare" {
 				switch {
@@ -126,6 +146,19 @@ func (a api) connectProvider(v *secrets.Vault) http.HandlerFunc {
 			values["PILOT_NPM_URL"] = adapter.Endpoint
 			if in.ProxyIP != "" {
 				values["PILOT_PROXY_IP"] = in.ProxyIP
+			}
+		} else {
+			var conflict bool
+			if tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT FROM providers WHERE kind<>'npm' AND kind<>$1)", in.Kind).Scan(&conflict) != nil {
+				unavailable(w)
+				return
+			}
+			if conflict {
+				fail(w, 409, "Scollega il provider DNS attuale prima di cambiarlo.")
+				return
+			}
+			if in.Kind == "technitium" {
+				values["PILOT_TECHNITIUM_URL"] = adapter.Endpoint
 			}
 		}
 		ref := "secret://pilot/" + in.Kind

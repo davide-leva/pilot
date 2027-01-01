@@ -98,7 +98,9 @@ func Compare(snapshot Snapshot, bindings []Binding, ready bool) []Comparison {
 			diff("Valore", got.Value, want.Value)
 			diff("TTL", strconv.Itoa(got.TTL), strconv.Itoa(want.TTL))
 			diff("Proxy", yes(got.Proxied), yes(want.Proxied))
-			if got.Name != want.Name || got.RecordType != want.RecordType {
+			if got.Enabled != nil && !*got.Enabled {
+				conflict("Record DNS disabilitato.")
+			} else if got.Name != want.Name || got.RecordType != want.RecordType {
 				conflict("Il record ha cambiato nome o tipo.")
 			}
 		case b.Kind == "locations" || b.Kind == "streams" || b.Kind == "redirects":

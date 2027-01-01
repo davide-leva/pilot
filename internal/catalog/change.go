@@ -26,6 +26,7 @@ type Change struct {
 	Fingerprint      [32]byte   `json:"-"`
 	Certificate      int        `json:"certificate,omitempty"`
 	path, method     string
+	technitiumZone   string
 	fields, previous map[string]any
 	roots            *x509.CertPool
 	network          *networkState
@@ -38,6 +39,9 @@ var ErrUnsupported = errors.New("regola non supportata o in conflitto. Verifica 
 
 func (a Adapter) Read(ctx context.Context, kind, zone string) (Snapshot, error) {
 	if kind == "records" {
+		if isTechnitium(a.Endpoint) {
+			return a.Technitium(ctx, zone)
+		}
 		return a.Cloudflare(ctx, zone)
 	}
 	return a.NPM(ctx)
@@ -66,6 +70,24 @@ func (a Adapter) plan(ctx context.Context, zone string, rule Binding, state Snap
 	c.fields = map[string]any{}
 	switch rule.Kind {
 	case "records":
+		if isTechnitium(a.Endpoint) {
+			for _, r := range state["records"] {
+				if r.Key != want.Key {
+					continue
+				}
+				if r.Custom || r.TTL != want.TTL || want.Proxied || r.Value == want.Value {
+					return c, ErrUnsupported
+				}
+				c.technitiumZone = zone
+				c.previous = map[string]any{"content": r.Value}
+				document = c.previous
+				c.fields["content"] = want.Value
+			}
+			if c.previous == nil {
+				return c, ErrUnsupported
+			}
+			break
+		}
 		if !ZoneID.MatchString(want.Key) || (want.RecordType != "A" && want.RecordType != "AAAA" && want.RecordType != "CNAME") {
 			return c, ErrUnsupported
 		}
@@ -225,6 +247,9 @@ func (a Adapter) plan(ctx context.Context, zone string, rule Binding, state Snap
 func (a Adapter) Apply(ctx context.Context, c Change) error {
 	if len(c.fields) == 0 || !Writable(a.Endpoint) && (c.Comparison.Service != "" || !StaticWritable(a.Endpoint)) {
 		return ErrUnsupported
+	}
+	if c.technitiumZone != "" {
+		return a.updateTechnitium(ctx, c, false)
 	}
 	return a.apply(ctx, c, func() bool { return c.probe(ctx) == nil })
 }
@@ -453,7 +478,7 @@ func (a Adapter) certificate(ctx context.Context, c *Change, domain string, curr
 // ReleaseHealth checks the certificate and always connects to the configured
 // proxy. Neither the repository nor the service chooses the network address.
 func (a Adapter) ReleaseHealth(ctx context.Context, domain, path string) bool {
-	if !Writable(a.Endpoint) || a.Endpoint == Cloudflare {
+	if !Writable(a.Endpoint) || dnsEndpoint(a.Endpoint) {
 		return false
 	}
 	var c Change
@@ -493,7 +518,10 @@ func (a Adapter) Restore(ctx context.Context, c Change) bool {
 		return false
 	}
 	var result struct{ Success bool }
-	if c.method == "PUT" && a.Endpoint != Cloudflare {
+	if c.technitiumZone != "" {
+		return a.updateTechnitium(ctx, c, true) == nil
+	}
+	if c.method == "PUT" && !dnsEndpoint(a.Endpoint) {
 		return a.proxyMatches(ctx, c, c.fields, true) && a.request(ctx, "PUT", c.path, c.previous, &result) == nil && a.proxyMatches(ctx, c, c.previous, true)
 	}
 	if c.method != "PATCH" || a.Endpoint != Cloudflare {

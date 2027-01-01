@@ -62,7 +62,7 @@ func (a api) runProviderPlan(parent context.Context, v *secrets.Vault, user int6
 	}
 	provider := "npm"
 	if in.Kind == "records" {
-		provider = "cloudflare"
+		provider = dnsProvider()
 	} else if !catalog.IngressKind(in.Kind) {
 		return nil, 400, "Risorsa non supportata"
 	}

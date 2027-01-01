@@ -1,3 +1,4 @@
+import { providerNames as providers } from './providers.ts'
 import { tr, locale } from './i18n.ts'
 import React, { useEffect, useState } from 'react'
 import {
@@ -298,7 +299,7 @@ function providerNames(item) {
   const system = integration(item)
   if (system) return [system.name]
   return (item.providers || []).map((kind) =>
-    kind === 'npm' ? 'Nginx Proxy Manager' : 'Cloudflare',
+    providers[kind] ?? kind,
   )
 }
 

@@ -1,3 +1,4 @@
+import { providerNames } from './providers.ts'
 import { tr, locale } from './i18n.ts'
 import { ServiceWizard } from './ServiceWizard'
 import { Picker } from './Picker'
@@ -22,7 +23,7 @@ export const labels = {
   external: tr('External'),
 }
 export const provider = {
-  records: 'Cloudflare',
+  records: 'DNS',
   routes: 'Nginx Proxy Manager',
   certs: 'Nginx Proxy Manager',
 }
@@ -141,7 +142,7 @@ export function PublicationNotice({ proxyIP }) {
   return proxyIP ? (
     <>
       {tr(
-        'Pilot will create the NPM proxy to destination and DNS Cloudflare record to',
+        'Pilot will create the NPM proxy to destination and DNS record to',
       )}{' '}
       <strong>{proxyIP}</strong>.
     </>
@@ -180,7 +181,7 @@ export function PublicationOutcome({ result, close }) {
           <div className="plan">
             <strong>{p.domain}</strong>
             <p>
-              Cloudflare · {p.type} → {p.target} {tr('· DNS only')}
+              {providerNames[p.dns_provider ?? 'cloudflare']} · {p.type} → {p.target} {tr('· DNS only')}
             </p>
             <p>Nginx Proxy Manager → {p.upstream}</p>
             {p.paths?.map((r) => (

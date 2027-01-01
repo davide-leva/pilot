@@ -7,18 +7,20 @@ import (
 	"strings"
 )
 
+func dnsEndpoint(endpoint string) bool { return endpoint == Cloudflare || isTechnitium(endpoint) }
+
 // The destination is instance configuration, never a URL from a plan.
 func Writable(endpoint string) bool {
 	if os.Getenv("PILOT_PROVIDER_WRITES") != "1" {
 		return false
 	}
-	return endpoint == Cloudflare || (endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/") && ValidEndpoint(endpoint) && strings.HasPrefix(endpoint, "https://"))
+	return dnsEndpoint(endpoint) || (endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/") && ValidEndpoint(endpoint) && strings.HasPrefix(endpoint, "https://"))
 }
 
 // Static resources use only the configured provider. Service writes remain
 // separately authorized by Writable.
 func StaticWritable(endpoint string) bool {
-	return endpoint == Cloudflare || (ValidEndpoint(endpoint) && endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/"))
+	return dnsEndpoint(endpoint) || (ValidEndpoint(endpoint) && endpoint == strings.TrimRight(settings.Get("PILOT_NPM_URL"), "/"))
 }
 
 func proxyHost() string {

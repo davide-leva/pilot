@@ -16,7 +16,7 @@ func (a api) reconcile(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.db.QueryContext(r.Context(), `SELECT p.kind,p.revision, coalesce((`+currentProvider+`) AND p.endpoint=CASE WHEN p.kind='npm' THEN $1 ELSE $2 END,false),
  coalesce(p.snapshot,'{}'),coalesce((SELECT json_agg(json_build_object('kind',b.kind,'desired',b.desired,'service',s.name,'upstream',s.upstream,'tls',s.tls,'websocket',s.websocket) ORDER BY b.kind,b.resource)
  FROM resource_bindings b LEFT JOIN services s ON s.id=b.service_id WHERE b.provider=p.kind),'[]')
- FROM providers p ORDER BY p.kind`, providerURL("npm"), catalog.Cloudflare)
+ FROM providers p ORDER BY p.kind`, providerURL("npm"), providerURL(dnsProvider()))
 	if err != nil {
 		unavailable(w)
 		return
@@ -72,7 +72,7 @@ func (a api) editStatic(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	provider := "npm"
 	if in.Kind == "records" {
-		provider = "cloudflare"
+		provider = dnsProvider()
 	}
 	var raw []byte
 	err = tx.QueryRowContext(ctx, `SELECT b.desired FROM resource_bindings b JOIN providers p ON p.kind=b.provider

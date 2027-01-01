@@ -115,9 +115,10 @@ Apri **Infrastruttura → Docker** e scegli un host. Uno stack Compose raggruppa
 
 Supponiamo che Studio risponda su `http://10.0.1.1:8080` e che tu voglia aprirlo dalla rete interna su `https://studio.example.com`. Il DNS deve puntare al proxy `10.0.0.2`. Il proxy inoltra le richieste a Studio. Chi apre il sito deve poter raggiungere quell’IP privato.
 
-**Collega prima i due provider** in **Impostazioni → Provider**.
+**Collega prima NPM e un provider DNS** in **Impostazioni → Provider**.
 
 - **Cloudflare** richiede il nome della zona e un token con i permessi Zone Read, DNS Read e DNS Edit per quella zona.
+- **Technitium DNS Server** è l’alternativa a Cloudflare. Inserisci l’URL del pannello senza `/api`, il nome della zona primaria e un token API con i permessi **View**, **Modify** e **Delete** sulla zona. Preferisci HTTPS. Pilot gestisce i record A, AAAA e CNAME in modalità solo DNS. Lascia intatto il commento `pilot-…` che identifica i record creati da Pilot. Per Let’s Encrypt il TXT di verifica deve essere visibile nel DNS pubblico.
 - **Nginx Proxy Manager (NPM)** richiede l’URL HTTPS del pannello, le credenziali e i permessi per gestire proxy e certificati. In **IP del proxy** inserisci solo l’indirizzo IP. Verifica che NPM raggiunga Studio.
 
 ![Nuovo servizio Studio con dominio, destinazione esterna e TLS attivo](assets/guide/publication-it.png)

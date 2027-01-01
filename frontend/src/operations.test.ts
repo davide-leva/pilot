@@ -155,6 +155,8 @@ test('Live chain uses the saved DNS target, assigned certificate and inventory f
       '192.0.2.15',
     ).map((row) => row.state)
   assert.deepEqual(check(), ['ok', 'ok', 'missing'])
+  data.providers[0].kind = 'technitium'
+  assert.deepEqual(check(), ['ok', 'ok', 'missing'])
   data.certs[0].key = '7/*.example.org'
   data.routes[0].upstream = 'https://other.example.org'
   assert.deepEqual(check(), ['ok', 'changed', 'ok'])

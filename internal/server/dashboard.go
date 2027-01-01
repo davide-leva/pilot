@@ -102,7 +102,7 @@ func validSettings(settings map[string][]json.RawMessage) bool {
 				}
 				switch card {
 				case "providers":
-					if key != "npm" && key != "cloudflare" {
+					if key != "npm" && key != "cloudflare" && key != "technitium" {
 						return false
 					}
 				case "activity":

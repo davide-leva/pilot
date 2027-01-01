@@ -77,7 +77,7 @@ func (a Adapter) uploadBundle(ctx context.Context, id int, b Bundle) error {
 }
 
 func (a Adapter) InstallDNS01(ctx context.Context, domain string, b Bundle, id int, previous string) (int, error) {
-	if a.Endpoint == Cloudflare || (!PublicationEnabled(a.Endpoint) && !StaticWritable(a.Endpoint)) || a.Token == "" || b.Leaf == nil || len(b.Leaf.DNSNames) != 1 || b.Leaf.DNSNames[0] != domain || !b.Leaf.NotAfter.After(time.Now()) {
+	if dnsEndpoint(a.Endpoint) || (!PublicationEnabled(a.Endpoint) && !StaticWritable(a.Endpoint)) || a.Token == "" || b.Leaf == nil || len(b.Leaf.DNSNames) != 1 || b.Leaf.DNSNames[0] != domain || !b.Leaf.NotAfter.After(time.Now()) {
 		return 0, ErrUnsupported
 	}
 	creating := id == 0

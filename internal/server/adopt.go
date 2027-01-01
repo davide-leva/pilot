@@ -17,7 +17,7 @@ func (a api) adoptResource(v *secrets.Vault) http.HandlerFunc {
 		kind := chi.URLParam(r, "kind")
 		provider := "npm"
 		if kind == "records" {
-			provider = "cloudflare"
+			provider = dnsProvider()
 		} else if kind != "certs" && !catalog.IngressKind(kind) {
 			fail(w, 404, "Risorsa non valida")
 			return
@@ -50,7 +50,7 @@ func (a api) adoptResource(v *secrets.Vault) http.HandlerFunc {
    SELECT item FROM jsonb_array_elements($6::jsonb->$4::text) item WHERE item->>'key'=$5
   )
   INSERT INTO resource_bindings(provider,kind,resource,desired)
-  SELECT $1,$4,$5,item FROM live WHERE (SELECT count(*) FROM live)=1 AND (SELECT count(*) FROM previous)=1
+  SELECT $1,$4,$5,item FROM live WHERE ($1<>'technitium' OR NOT coalesce((item->>'custom')::boolean,false)) AND (SELECT count(*) FROM live)=1 AND (SELECT count(*) FROM previous)=1
    AND EXISTS(SELECT FROM previous WHERE previous.item=live.item)
   ON CONFLICT DO NOTHING`, provider, providerURL(provider), in.Revision, kind, in.Key, live.data)
 		if err != nil {

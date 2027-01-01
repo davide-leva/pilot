@@ -281,7 +281,7 @@ func (v *Vault) NotificationToken(ctx context.Context, channel string) ([]byte, 
 // transaction. Never rotate a secret already shared with a provider or stack.
 func (v *Vault) SaveIntegration(ctx context.Context, tx *sql.Tx, user int64, ref, value string) error {
 	switch ref {
-	case "secret://pilot/cloudflare", "secret://pilot/npm", OpenAIRef, "secret://monitor/telegram", "secret://monitor/gotify", "secret://monitor/webhook", GiteaRef:
+	case "secret://pilot/technitium", "secret://pilot/cloudflare", "secret://pilot/npm", OpenAIRef, "secret://monitor/telegram", "secret://monitor/gotify", "secret://monitor/webhook", GiteaRef:
 	default:
 		return ErrDenied
 	}

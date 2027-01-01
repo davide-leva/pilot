@@ -1,3 +1,4 @@
+import { providerNames as providers } from './providers.ts'
 import { tr } from './i18n.ts'
 // Each card stores its own selection. An omitted setting follows the full
 // inventory, while an explicit empty array intentionally selects nothing.
@@ -114,7 +115,7 @@ function describe(source, item) {
     case 'providers':
       return [
         item.kind,
-        item.kind === 'npm' ? 'Nginx Proxy Manager' : 'Cloudflare',
+        providers[item.kind] ?? item.kind,
         item.zone || item.endpoint,
       ]
     case 'inventory':

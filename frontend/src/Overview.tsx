@@ -153,7 +153,7 @@ export function ServiceDependencies({
     details: [
       [tr('Provisional configuration'), r.desired],
       [tr('Detected on the provider'), r.actual],
-      ['Provider', r.kind === 'records' ? 'Cloudflare' : 'Nginx Proxy Manager'],
+      ['Provider', r.kind === 'records' ? 'DNS' : 'Nginx Proxy Manager'],
     ],
     href:
       r.found &&

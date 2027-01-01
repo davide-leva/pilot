@@ -175,7 +175,7 @@ export function Review({
           {!record.proxied && (
             <p>
               {tr(
-                'The value will be visible in the public DNS responses of Cloudflare.',
+                'The value will be visible in DNS responses.',
               )}
             </p>
           )}
