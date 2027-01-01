@@ -15,7 +15,7 @@ import {
   Fingerprint,
 } from 'lucide-react'
 import { Confirm } from './Overview'
-import { removeAgent } from './api'
+import { registrationToken, removeAgent } from './api'
 import './agent-panel.css'
 
 const options = [
@@ -102,11 +102,81 @@ export function HostList({
   )
 }
 
+function RegistrationToken() {
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [rotating, setRotating] = useState(false)
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    let active = true
+    registrationToken().then(
+      (value) => active && setCode(value),
+      (e) => active && setError(e.message),
+    )
+    return () => {
+      active = false
+    }
+  }, [])
+  return (
+    <div className="agent-invite">
+      <strong>{tr('Agent registration token (IaC)')}</strong>
+      <small>
+        {tr('Reusable until rotated. Store it in your IaC secret manager.')}
+      </small>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {code && (
+        <>
+          <code className="agent-token" ref={ref}>
+            {code}
+          </code>
+          <div className="agent-options">
+            <Button
+              type="button"
+              onClick={async () => {
+                const ok = await copyCommand(code, ref.current)
+                setCopied(ok)
+                setError(ok ? '' : tr('Select and copy the command manually.'))
+              }}
+            >
+              <Copy /> {copied ? tr('Token copied') : tr('Copy token')}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setRotating(true)}
+            >
+              {tr('Rotate token')}
+            </Button>
+          </div>
+        </>
+      )}
+      {rotating && (
+        <Confirm
+          title={tr('Rotate token')}
+          description={tr(
+            'Scripts using the old token will stop registering hosts. Connected agents are unaffected.',
+          )}
+          action={tr('Regenerate')}
+          close={() => setRotating(false)}
+          run={async () => {
+            setCode(await registrationToken(true))
+            setCopied(false)
+            setError('')
+            setRotating(false)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
 export function AgentPanel({
   hosts,
   address,
   generate,
   links = false,
+  showToken = true,
   onRemoved,
 }) {
   const [removing, setRemoving] = useState(null)
@@ -123,6 +193,7 @@ export function AgentPanel({
   const open = !linked && (adding || !registered || !!invite)
   return (
     <div className="agent-panel">
+      {showToken && <RegistrationToken />}
       {registered && (
         <HostList hosts={hosts} links={links} onRemove={setRemoving} />
       )}

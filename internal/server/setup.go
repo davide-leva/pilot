@@ -54,6 +54,17 @@ func (a api) setupRoutes(r chi.Router, hub *agents.Hub, v *secrets.Vault) {
 		w.WriteHeader(204)
 	}))
 	if hub != nil {
+		registrationToken := admin(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			token, err := v.AgentRegistrationToken(r.Context(), r.Method == http.MethodPost)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]string{"code": hub.InvitationCode(token)})
+		})
+		r.Get("/agents/registration-token", registrationToken)
+		r.Post("/agents/registration-token", registrationToken)
 		r.Post("/setup/invitations", admin(func(w http.ResponseWriter, r *http.Request) {
 			var in struct{ ID string }
 			if !bodyJSON(w, r, &in) {

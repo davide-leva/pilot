@@ -36,6 +36,16 @@ An agent is the program that reports a host’s metrics to Pilot. [Install the p
 3. Select **Generate command** and run it in Bash on the host. The invitation works once for ten minutes. Keep it and your shell history private.
 4. Wait for **Connected**. **Registered** means the server issued an identity and is waiting for the first report.
 
+For **IaC**, copy the reusable registration token from **Settings → Agent** as admin. Store the entire value in your secret manager and inject it as `PILOT_AGENT_TOKEN`. Run this as root on each new host, with shell tracing disabled. Replace the server address with your own.
+
+```sh
+if [ ! -s /var/lib/pilot-agent/identity.json ]; then
+  printf '%s\n' "${PILOT_AGENT_TOKEN:?}" | /usr/bin/pilot-agent --systemd --server pilot.example.org:8091 --register
+fi
+```
+
+**Rotate token** invalidates the previous value for new registrations. Update your IaC secret after rotation. Existing agents keep their identities. Pilot registers `apps.avel.space` as `apps`. Use distinct short names across domains to avoid ambiguous deployment targets.
+
 **No IP or version?** Run `systemctl status pilot-agent` and `sudo journalctl -u pilot-agent -n 30` on the host. Check the server address before registering again. [Troubleshooting](REFERENCE.md#registered-agent-with-no-ip-or-version)
 
 **Retiring a host?** Verify the host ID before removing the agent. Removal revokes access and preserves history. Stop the local service separately with `sudo systemctl disable --now pilot-agent`. A new registration gets a new identity.

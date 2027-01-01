@@ -154,3 +154,31 @@ func (v *Vault) SealPVE(binding string, token []byte) []byte {
 func (v *Vault) OpenPVE(binding string, sealed []byte) ([]byte, error) {
 	return v.aead.Open(nil, nil, sealed, []byte("pilot/pve/v1:"+binding))
 }
+
+// AgentRegistrationToken keeps the reusable credential outside deployable secrets.
+func (v *Vault) AgentRegistrationToken(ctx context.Context, rotate bool) (string, error) {
+	const domain = "pilot/agent-registration/v1"
+	var sealed []byte
+	if !rotate {
+		err := v.db.QueryRowContext(ctx, "SELECT ciphertext FROM agent_registration_token").Scan(&sealed)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+	}
+	if sealed == nil {
+		token := []byte(rand.Text())
+		digest := sha256.Sum256(token)
+		ciphertext := v.aead.Seal(nil, nil, token, []byte(domain))
+		// Concurrent first reads must all return the same token.
+		err := v.db.QueryRowContext(ctx, `INSERT INTO agent_registration_token AS current_token (digest,ciphertext)
+			VALUES ($1,$2) ON CONFLICT (singleton) DO UPDATE SET
+			digest=CASE WHEN $3 THEN excluded.digest ELSE current_token.digest END,
+			ciphertext=CASE WHEN $3 THEN excluded.ciphertext ELSE current_token.ciphertext END
+			RETURNING ciphertext`, digest[:], ciphertext, rotate).Scan(&sealed)
+		if err != nil {
+			return "", err
+		}
+	}
+	token, err := v.aead.Open(nil, nil, sealed, []byte(domain))
+	return string(token), err
+}

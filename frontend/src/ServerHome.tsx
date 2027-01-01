@@ -44,7 +44,7 @@ export function ServerHome({ address }) {
           <p>
             {tr('Signed in as')} <strong>{account.username}</strong>.
           </p>
-          <AgentList address={address} />
+          <AgentList address={address} admin={account.username === 'admin'} />
         </>
       )}
     </main>
@@ -135,7 +135,7 @@ export function AgentSummary({ rows, failure }) {
   )
 }
 
-function AgentList({ address }) {
+function AgentList({ address, admin }) {
   const { rows, failure, setRows } = useAgentRows(true)
   return (
     <section className="agent-list">
@@ -145,6 +145,7 @@ function AgentList({ address }) {
         <p>{tr('Loading…')}</p>
       ) : (
         <AgentPanel
+          showToken={admin}
           address={address}
           hosts={rows.map((row) => ({
             ...row,

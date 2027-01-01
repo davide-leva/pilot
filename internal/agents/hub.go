@@ -81,7 +81,7 @@ type Invitation struct {
 	Expires time.Time `json:"expires_at"`
 }
 
-func (h *Hub) invitationCode(token string) string {
+func (h *Hub) InvitationCode(token string) string {
 	pin := sha256.Sum256(h.ca.Raw)
 	return base64.RawURLEncoding.EncodeToString(pin[:]) + "." + token
 }
@@ -90,7 +90,7 @@ func (h *Hub) Invite(ctx context.Context) (Invitation, error) {
 	token := rand.Text()
 	digest := sha256.Sum256([]byte(token))
 	var inv Invitation
-	inv.Code = h.invitationCode(token)
+	inv.Code = h.InvitationCode(token)
 	err := h.db.QueryRowContext(ctx, `WITH expired AS (DELETE FROM enrollment_tokens WHERE expires_at<=now())
  INSERT INTO enrollment_tokens VALUES ($1,now()+interval '10 minutes') RETURNING expires_at`, digest[:]).Scan(&inv.Expires)
 	return inv, err
@@ -102,8 +102,11 @@ var denied = status.Error(codes.Unauthenticated, "identità o codice non valido"
 func (h *Hub) Register(ctx context.Context, r *pb.Registration) (*pb.Identity, error) {
 	name := strings.TrimSpace(r.Hostname)
 	csr, err := x509.ParseCertificateRequest(r.CsrDer)
-	if err != nil || csr.CheckSignature() != nil || csr.PublicKeyAlgorithm != x509.Ed25519 || name == "" || len(name) > 255 || strings.ContainsRune(name, 0) {
+	if err != nil || csr.CheckSignature() != nil || csr.PublicKeyAlgorithm != x509.Ed25519 || name == "" || strings.HasPrefix(name, ".") || len(name) > 255 || strings.ContainsRune(name, 0) {
 		return nil, status.Error(codes.InvalidArgument, "richiesta non valida")
+	}
+	if net.ParseIP(name) == nil {
+		name, _, _ = strings.Cut(name, ".")
 	}
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -113,6 +116,10 @@ func (h *Hub) Register(ctx context.Context, r *pb.Registration) (*pb.Identity, e
 	digest := sha256.Sum256([]byte(r.Token))
 	var valid bool
 	err = tx.QueryRowContext(ctx, "DELETE FROM enrollment_tokens WHERE digest=$1 AND expires_at>now() RETURNING true", digest[:]).Scan(&valid)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Hold a shared lock until commit so rotation waits for in-flight enrollments.
+		err = tx.QueryRowContext(ctx, "SELECT true FROM agent_registration_token WHERE digest=$1 FOR SHARE", digest[:]).Scan(&valid)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, denied
 	}
@@ -296,7 +303,7 @@ func (h *Hub) SetupInvite(ctx context.Context, id string) (Invitation, error) {
 	}
 	token := rand.Text()
 	digest := sha256.Sum256([]byte(token))
-	inv.Code = h.invitationCode(token)
+	inv.Code = h.InvitationCode(token)
 	err = tx.QueryRowContext(ctx, `WITH issued AS (INSERT INTO enrollment_tokens VALUES($1,now()+interval '10 minutes') RETURNING expires_at)
  INSERT INTO setup_invites(id,label,digest,expires_at) SELECT $2,$3,$1,expires_at FROM issued RETURNING expires_at`, digest[:], id, "Invito "+id[:6]).Scan(&inv.Expires)
 	if err != nil {

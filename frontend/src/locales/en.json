@@ -1,4 +1,10 @@
 {
+  "Agent registration token (IaC)": "Agent registration token (IaC)",
+  "Reusable until rotated. Store it in your IaC secret manager.": "Reusable until rotated. Store it in your IaC secret manager.",
+  "Copy token": "Copy token",
+  "Token copied": "Token copied",
+  "Rotate token": "Rotate token",
+  "Scripts using the old token will stop registering hosts. Connected agents are unaffected.": "Scripts using the old token will stop registering hosts. Connected agents are unaffected.",
   "Review each imported provider and connect it to save its credentials. Linked providers are skipped.": "Review each imported provider and connect it to save its credentials. Linked providers are skipped.",
   "Check the Pilot Old file format and size (maximum 1 MB).": "Check the Pilot Old file format and size (maximum 1 MB).",
   "Only the catalog changes. DNS, proxy and certificates stay unchanged.": "Only the catalog changes. DNS, proxy and certificates stay unchanged.",

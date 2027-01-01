@@ -17,6 +17,7 @@ async function check() {
     })
     let count = 0,
       lastId
+    let token = 'pin.reusable'
     const removals = []
     const state = {
       step: 3,
@@ -85,6 +86,10 @@ async function check() {
         } else state.settings.address = data.address
         state.revision++
       }
+      if (path === '/api/agents/registration-token') {
+        if (req.method() === 'POST') token = 'pin.rotated'
+        return route.fulfill({ json: { code: token } })
+      }
       if (path.endsWith('/invitations')) {
         lastId = req.postDataJSON().id
         count++
@@ -115,6 +120,7 @@ async function check() {
       })
     const command = page.locator('.agent-command')
     assert.equal(await address.inputValue(), '')
+    await page.getByText('pin.reusable').waitFor()
     await address.fill('pilot.example.org')
     await button('Genera comando').click()
     assert.equal(
@@ -208,6 +214,9 @@ async function check() {
       })
       .waitFor()
     assert.equal(await address.count(), 0)
+    await button('Copia token').click()
+    await button('Token copiato').waitFor()
+    assert.equal(await page.evaluate(() => window.modernCopy), 'pin.reusable')
     assert.equal(await command.count(), 0)
     await page
       .getByText('In attesa della prima connessione dell’agent')
@@ -291,6 +300,10 @@ async function check() {
       })
       .click()
     assert.equal(await address.inputValue(), '127.0.0.1:8091')
+    await page.getByText('pin.reusable').waitFor()
+    await button('Rigenera token').click()
+    await button('Rigenera').click()
+    await page.getByText('pin.rotated').waitFor()
     const repo = page.getByLabel('Repository GitHub pubblico')
     assert.equal(
       await repo.inputValue(),

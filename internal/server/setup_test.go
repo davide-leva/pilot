@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pquerna/otp/totp"
+	"pilot/internal/agents"
 	"pilot/internal/secrets"
 	instance "pilot/internal/settings"
 	"pilot/internal/testdb"
@@ -226,5 +228,41 @@ func TestSetupChatPermissions(t *testing.T) {
 	instance.Publish(map[string]string{"PILOT_AI_MODE": "copilot"})
 	if copilotEnabled() {
 		t.Fatal("read-only server allowed operations")
+	}
+}
+
+func TestAgentRegistrationToken(t *testing.T) {
+	db := testdb.Open(t)
+	v, err := secrets.Open(t.Context(), db, t.TempDir()+"/key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub, rpc, err := agents.New(db, t.TempDir()+"/ca")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rpc.Stop()
+	h := Router(db, fstest.MapFS{}, hub, nil, v)
+	const path = "agents/registration-token"
+	for _, user := range []string{"admin", "viewer"} {
+		hash := sha256.Sum256([]byte(user))
+		_, err := db.Exec(`WITH u AS (INSERT INTO users(username,password_hash) VALUES($1,'test') RETURNING id)
+			INSERT INTO sessions(token_hash,user_id,expires_at) SELECT $2,id,now()+interval '1 hour' FROM u`, user, hash[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, method := range []string{"GET", "POST"} {
+		call(t, h, method, path, "", "", 401)
+		call(t, h, method, path, "", "viewer", 403)
+	}
+	get := func() string { return call(t, h, "GET", path, "", "admin", 200)["code"].(string) }
+	first := get()
+	if !strings.Contains(first, ".") || first != get() {
+		t.Fatal("missing or unstable registration code")
+	}
+	next := call(t, h, "POST", path, "", "admin", 200)["code"].(string)
+	if next == first || get() != next {
+		t.Fatal("rotation failed")
 	}
 }

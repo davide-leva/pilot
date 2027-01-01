@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	pb "pilot/api/proto"
+	"pilot/internal/secrets"
 	"pilot/internal/testdb"
 )
 
@@ -263,5 +264,54 @@ func TestHeartbeatWithoutAssistantAccount(t *testing.T) {
 				return
 			}
 		}
+	}
+}
+
+func TestReusableRegistration(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := t.Context()
+	dir := t.TempDir()
+	vault, err := secrets.Open(ctx, db, dir+"/key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub, rpc, err := New(db, dir+"/ca")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rpc.Stop()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go rpc.Serve(listener)
+	address := listener.Addr().String()
+	code := func(rotate bool) string {
+		token, err := vault.AgentRegistrationToken(ctx, rotate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hub.InvitationCode(token)
+	}
+	first := code(false)
+	for hostname, want := range map[string]string{"apps.avel.space": "apps", "db": "db", "10.0.0.1": "10.0.0.1"} {
+		if code(false) != first {
+			t.Fatal("registration code changed")
+		}
+		_, err := Enroll(ctx, address, first, hostname)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		if err := db.QueryRow("SELECT EXISTS(SELECT FROM hosts WHERE hostname=$1)", want).Scan(&found); err != nil || !found {
+			t.Fatalf("expected %q: %v", want, err)
+		}
+	}
+	next := code(true)
+	if _, err := Enroll(ctx, address, first, "old"); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("old token: %v", err)
+	}
+	if _, err := Enroll(ctx, address, next, "new"); err != nil {
+		t.Fatal(err)
 	}
 }

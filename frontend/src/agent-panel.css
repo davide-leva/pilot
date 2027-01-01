@@ -140,6 +140,7 @@
   background: var(--avel-primary);
   border-color: transparent;
 }
+.agent-invite code.agent-token,
 .agent-invite code.agent-command {
   display: block;
   padding: 14px;

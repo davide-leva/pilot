@@ -20,6 +20,7 @@ async function request(
   body?: object,
   expectList:
     | boolean
+    | 'registrationToken'
     | 'session'
     | 'zip'
     | 'recovery'
@@ -150,6 +151,11 @@ async function request(
     (typeof data?.initial === 'boolean' || Number.isInteger(data?.step))
   )
     return data
+  if (expectList === 'registrationToken') {
+    if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(data?.code))
+      throw Error(tr('Not valid invitation'))
+    return data.code
+  }
   if (expectList === 'session') {
     if (!data?.username || !Date.parse(data.expires_at))
       throw Error(tr('invalid session'))
@@ -717,4 +723,12 @@ export const runPVEPower = (source, vm, action, options) =>
     },
     false,
     source.revision,
+  )
+
+export const registrationToken = (rotate = false): Promise<string> =>
+  request(
+    'agents/registration-token',
+    rotate ? 'POST' : 'GET',
+    undefined,
+    'registrationToken',
   )

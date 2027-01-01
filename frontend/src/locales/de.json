@@ -1,4 +1,10 @@
 {
+  "Agent registration token (IaC)": "Agent-Registrierungstoken (IaC)",
+  "Reusable until rotated. Store it in your IaC secret manager.": "Bis zur Erneuerung wiederverwendbar. Im IaC-Geheimnisspeicher ablegen.",
+  "Copy token": "Token kopieren",
+  "Token copied": "Token kopiert",
+  "Rotate token": "Token erneuern",
+  "Scripts using the old token will stop registering hosts. Connected agents are unaffected.": "Skripte mit dem alten Token können keine Hosts mehr registrieren. Verbundene Agents bleiben aktiv.",
   "Review each imported provider and connect it to save its credentials. Linked providers are skipped.": "Prüfe und verbinde jeden importierten Anbieter, um seine Zugangsdaten zu speichern. Verbundene Anbieter werden übersprungen.",
   "Check the Pilot Old file format and size (maximum 1 MB).": "Prüfe Format und Größe der Pilot Old-Datei (maximal 1 MB).",
   "Only the catalog changes. DNS, proxy and certificates stay unchanged.": "Nur der Katalog wird geändert. DNS, Proxy und Zertifikate bleiben unverändert.",
