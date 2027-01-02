@@ -128,7 +128,7 @@ func Stream(parent context.Context, conn *grpc.ClientConn, console, assistant bo
 	go fileClient(ctx, conn)
 	caps := []string{"heartbeat.v1", "inventory.v1", "network.v1", "docker.control.v1", "docker.update.v1", "logs.v1", "docker.volumes.v1", "files.v1"}
 	if exec.CommandContext(ctx, "docker", "compose", "version").Run() == nil {
-		caps = append(caps, "compose.deploy.v1", "compose.deploy.v2", "compose.deploy.v3")
+		caps = append(caps, "compose.deploy.v1", "compose.deploy.v2", "compose.deploy.v3", "compose.deploy.v4")
 	}
 	var deployment *pb.DeployResult
 	var deployed chan *pb.DeployResult

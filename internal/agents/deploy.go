@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	pb "pilot/api/proto"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,7 +55,7 @@ func (h *Hub) Deploy(ctx context.Context, agent string, c *pb.DeployCommand) err
 		return ctx.Err()
 	}
 }
-func (d *dispatch) exchange(agent string, result *pb.DeployResult, volumes bool) *pb.DeployCommand {
+func (d *dispatch) exchange(agent string, result *pb.DeployResult, capabilities []string) *pb.DeployCommand {
 	d.Lock()
 	defer d.Unlock()
 	p := d.pending[agent]
@@ -71,7 +72,7 @@ func (d *dispatch) exchange(agent string, result *pb.DeployResult, volumes bool)
 		return nil
 	}
 	// An agent can reconnect with an older binary between review and dispatch.
-	if !volumes && usesVolumes(p.command) {
+	if !supportsDeployment(p.command, capabilities) {
 		p.sent = true
 		p.done <- false
 		return nil
@@ -80,16 +81,15 @@ func (d *dispatch) exchange(agent string, result *pb.DeployResult, volumes bool)
 	return proto.Clone(p.command).(*pb.DeployCommand)
 }
 
-func usesVolumes(c *pb.DeployCommand) bool {
-	if len(c.VolumesJson) > 0 {
-		return true
-	}
+func supportsDeployment(c *pb.DeployCommand, caps []string) bool {
+	volumes := len(c.VolumesJson) > 0
 	for _, s := range c.Services {
-		if len(s.GetVolumesJson()) > 0 {
-			return true
+		if s.GetContainerName() != "" && !slices.Contains(caps, "compose.deploy.v4") {
+			return false
 		}
+		volumes = volumes || len(s.GetVolumesJson()) > 0
 	}
-	return false
+	return !volumes || slices.Contains(caps, "compose.deploy.v3")
 }
 
 // Compose interpolates even JSON strings. Treat paths and driver options as
@@ -131,6 +131,7 @@ func renderCompose(c *pb.DeployCommand, template bool) []byte {
 		items = []*pb.DeployService{item}
 	}
 	services := map[string]any{}
+	containers := map[string]bool{}
 	for _, s := range items {
 		if s == nil || !component.MatchString(s.Name) || services[s.Name] != nil || !pinnedImage.MatchString(s.Image) || s.Port < 0 || s.Port > 65535 || s.Publish < 0 || s.Publish > 65535 || s.Publish > 0 && s.Port == 0 {
 			return nil
@@ -143,6 +144,13 @@ func renderCompose(c *pb.DeployCommand, template bool) []byte {
 			vars[key] = env[key]
 		}
 		service := map[string]any{"image": s.Image, "environment": vars}
+		if name := s.ContainerName; name != "" {
+			if !component.MatchString(name) || containers[name] {
+				return nil
+			}
+			containers[name] = true
+			service["container_name"] = name
+		}
 		if s.Publish != 0 {
 			service["ports"] = []string{fmt.Sprintf("%d:%d", s.Publish, s.Port)}
 		}

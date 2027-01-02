@@ -245,7 +245,7 @@ func (h *Hub) Connect(stream grpc.BidiStreamingServer[pb.Heartbeat, pb.Receipt])
 		}
 		ack.Deployment = nil
 		if ack.Command == nil && slices.Contains(beat.Capabilities, "compose.deploy.v1") {
-			ack.Deployment = h.deployments.exchange(ack.AgentId, beat.Deployment, slices.Contains(beat.Capabilities, "compose.deploy.v3"))
+			ack.Deployment = h.deployments.exchange(ack.AgentId, beat.Deployment, beat.Capabilities)
 		}
 		ack.VolumeCommand = h.volumes.exchange(ack.AgentId, beat.VolumeResult, ack.Command == nil && ack.Deployment == nil && slices.Contains(beat.Capabilities, "docker.volumes.v1"))
 		if ctx.Err() != nil {

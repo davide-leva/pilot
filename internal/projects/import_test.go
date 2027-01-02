@@ -188,6 +188,7 @@ deploy:
 `
 	compose := `services:
   homepage:
+    container_name: search
     image: registry.example.org/team/sample
     ports:
       - "${DEPLOY_PORT}:8080"
@@ -221,6 +222,9 @@ func checkPublishedPort(t *testing.T, manifest, compose string) {
 		if _, err := cfg.PublishedPorts(map[string]string{"DEPLOY_PORT": raw}); err == nil {
 			t.Errorf("accepted %q", raw)
 		}
+	}
+	if cfg.DeployCapability() != "compose.deploy.v4" || !strings.Contains(cfg.StackCompose(nil), "container_name: search") {
+		t.Fatal(cfg.StackCompose(nil))
 	}
 	values := map[string]string{"DEPLOY_PORT": "9090"}
 	ports, err := cfg.PublishedPorts(values)

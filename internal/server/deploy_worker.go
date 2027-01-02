@@ -52,7 +52,7 @@ func (x executor) apply(ctx context.Context, id string, c projects.Connector, p 
 			}
 			for name, s := range c.Services {
 				pub, port := s.Binding()
-				item := &pb.DeployService{Name: name, Image: s.Image + "@" + p.Digests[name], Port: int32(port), Publish: int32(pub)}
+				item := &pb.DeployService{Name: name, ContainerName: s.ContainerName, Image: s.Image + "@" + p.Digests[name], Port: int32(port), Publish: int32(pub)}
 				if len(s.Volumes) > 0 {
 					item.VolumesJson, err = json.Marshal(s.Volumes)
 					if err != nil {

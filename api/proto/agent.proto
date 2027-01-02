@@ -164,6 +164,7 @@ message DeployService {
   int32 publish = 4;
   repeated string variables = 5;
   bytes volumes_json = 6;
+  string container_name = 7;
 }
 
 message VolumeCommand {

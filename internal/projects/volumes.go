@@ -22,7 +22,14 @@ func decodeCompose(raw []byte, doc *compose) bool {
 // Compare the JSON representation stored with the import. YAML numbers in
 // long-form options can come back as float64 after the database round trip.
 func (p Policy) matchesCompose(doc compose) bool {
+	containers := map[string]bool{}
 	for _, service := range doc.Services {
+		if name := service.ContainerName; name != "" {
+			if !identifier.MatchString(name) || containers[name] {
+				return false
+			}
+			containers[name] = true
+		}
 		for _, mount := range service.Volumes {
 			switch v := mount.(type) {
 			case string:
@@ -51,6 +58,11 @@ func (p Policy) matchesCompose(doc compose) bool {
 func (p Policy) DeployCapability() string {
 	if !p.Imported {
 		return "compose.deploy.v1"
+	}
+	for _, s := range p.Services {
+		if s.ContainerName != "" {
+			return "compose.deploy.v4"
+		}
 	}
 	if len(p.Volumes) > 0 {
 		return "compose.deploy.v3"

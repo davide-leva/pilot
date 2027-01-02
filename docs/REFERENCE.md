@@ -382,6 +382,8 @@ Switching providers preserves projects, permissions and history. Pilot stops acc
 
 The agent composes all services in one operation. After the success saves `<folder>/<deploy.stack>/compose.yml` with images for digest and placeholder for secret. The example directory is `/docker/bank`. The values are passed into memory. The local file alone is not enough to restart services that require secret. A pre-existing compound without Pilot header blocks writing.
 
+Each service can set a unique literal `container_name` such as `search` with Pilot and pilot-agent v0.1.17 or later. Use up to 48 lowercase letters, digits, underscores or hyphens, starting with a letter or digit.
+
 The format accepts 1 to 32 services with `image` tag-free, optional TCP publication for service in `"8080:80"` and `environment` format with `NAME: ${NAME}` references declared in `secrets` or `variables`. Each image must be produced by the same execution. For private logs all images must use the same log. Only one proxy destination with a published port is supported for HTTPS input. The `services.<service>.volumes` mounts and the `volumes` global section are also supported. The other Compose fields, including customised networks, are excluded.
 
 ### Deployment volumes

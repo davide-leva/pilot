@@ -72,10 +72,11 @@ type manifest struct {
 }
 
 type ServiceSpec struct {
-	Volumes     []any `yaml:"volumes,omitempty" json:"volumes,omitempty"`
-	Image       string
-	Environment map[string]string `yaml:"environment,omitempty"`
-	Ports       []string          `yaml:"ports,omitempty"`
+	ContainerName string `yaml:"container_name,omitempty" json:"container_name,omitempty"`
+	Volumes       []any  `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+	Image         string
+	Environment   map[string]string `yaml:"environment,omitempty"`
+	Ports         []string          `yaml:"ports,omitempty"`
 }
 type compose struct {
 	Services map[string]ServiceSpec
