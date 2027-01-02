@@ -80,7 +80,7 @@ func (a api) saveImport(w http.ResponseWriter, r *http.Request, p projects.Confi
 	}
 	ctx := r.Context()
 	previous, err := a.project(ctx, p.Name)
-	refresh := err == nil && previous.Imported && previous.Origin == p.Origin && previous.Repository.ID == p.RepoID && previous.Repository.Name == p.Repo && previous.Branch == p.Branch && previous.Environment == p.Environment
+	refresh := err == nil && previous.Imported && previous.GitLab == p.GitLab && previous.Origin == p.Origin && previous.Repository.ID == p.RepoID && previous.Repository.Name == p.Repo && previous.Branch == p.Branch && previous.Environment == p.Environment
 	if !refresh && err != sql.ErrNoRows {
 		fail(w, 409, "Nome già usato. Ogni ambiente deve avere un nome univoco.")
 		return
@@ -89,7 +89,7 @@ func (a api) saveImport(w http.ResponseWriter, r *http.Request, p projects.Confi
 		fail(w, 409, "Il registro privato è cambiato. Usa un nuovo nome e credenziali dedicate.")
 		return
 	}
-	// An existing vault token must not be sent to a different Gitea origin.
+	// An existing vault token must not be sent to a different Git origin.
 	var used bool
 	if err := a.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM secrets WHERE split_part(ref,'/',3)=$1)", "git-"+p.Name).Scan(&used); err != nil || used && !refresh {
 		fail(w, 409, "Scegli un nome senza credenziali preesistenti.")
@@ -183,7 +183,7 @@ func sources(ctx context.Context, q projectQuery, c projects.Connector) (map[str
 	rows, err := q.QueryContext(ctx, `SELECT DISTINCT s.id,s.ref,s.version FROM secret_bindings b
  JOIN secrets s ON s.id=b.secret_id JOIN docker_environments d ON d.id=b.env_id JOIN hosts h ON h.id=d.host_id JOIN agents a ON a.host_id=h.id
  WHERE h.hostname=$1 AND d.local_id='local' AND b.stack=$2 AND b.service IN ('',$3)
- AND s.ref NOT IN ('secret://pilot/openai','secret://assistant/openai','secret://pilot/gitea') AND s.ref NOT LIKE 'secret://monitor/%' AND s.ref NOT LIKE 'secret://git-%' AND NOT EXISTS(SELECT 1 FROM providers WHERE secret_id=s.id)
+ AND s.ref NOT IN ('secret://pilot/openai','secret://assistant/openai','secret://pilot/gitea','secret://pilot/gitlab') AND s.ref NOT LIKE 'secret://monitor/%' AND s.ref NOT LIKE 'secret://git-%' AND NOT EXISTS(SELECT 1 FROM providers WHERE secret_id=s.id)
  AND (SELECT count(*) FROM hosts h JOIN agents a ON a.host_id=h.id WHERE h.hostname=$1)=1`, c.Host, c.Stack, service)
 	if err != nil {
 		return nil, err

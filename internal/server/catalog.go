@@ -97,8 +97,8 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 	r.Put("/monitor", admin(func(w http.ResponseWriter, r *http.Request) { a.monitorChange(w, r, v) }))
 	r.Get("/reconcile", admin(a.reconcile))
 	r.Get("/repositories", admin(a.repositories(v)))
-	r.Post("/repositories/pipeline/preview", admin(a.pipeline(false)))
-	r.Post("/repositories/pipeline", admin(a.pipeline(true)))
+	r.Post("/repositories/pipeline/preview", admin(a.pipeline(v, false)))
+	r.Post("/repositories/pipeline", admin(a.pipeline(v, true)))
 	r.Get("/repositories/organizations", admin(a.organizations(v)))
 	r.Get("/projects", admin(a.projectList(v)))
 	r.Post("/repositories/inspect", admin(a.repositoryImport(v, false)))
@@ -113,6 +113,7 @@ func (a api) catalogRoutes(r chi.Router, v *secrets.Vault, engine *operations.En
 	}
 	r.Post("/projects/{project}/webhook", admin(a.registerHook(v)))
 	r.Post("/projects/{project}/check-build", admin(a.checkBuild(v)))
+	r.Post("/projects/{project}/gitlab", a.projectHook(v))
 	r.Post("/projects/{project}/gitea", a.projectHook(v))
 	r.Post("/reconcile/resources/plan", admin(a.lifecycle(v, false)))
 	r.Post("/reconcile/resources/confirm", admin(a.lifecycle(v, true)))

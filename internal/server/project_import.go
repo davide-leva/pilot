@@ -10,6 +10,8 @@ import (
 )
 
 type importRequest struct {
+	Repo        string `json:"repo"`
+	GitLab      *bool  `json:"gitlab"`
 	Automatic   bool   `json:"automatic"`
 	RepoID      int64  `json:"repo_id"`
 	Branch      string `json:"branch"`
@@ -26,27 +28,31 @@ func (a api) repositoryImport(v *secrets.Vault, save bool) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		origin, token, err := a.giteaReader(ctx, v)
+		origin, gitlab, token, err := a.gitReader(ctx, v)
 		defer clear(token)
-		index := repositoryIndex{Origin: origin}
+		index := repositoryIndex{GitLab: gitlab, Origin: origin}
 		if err != nil || index.fetch(ctx, string(token)) != nil {
-			fail(w, 502, "Verifica l’accesso a Gitea.")
+			fail(w, 502, "Verifica l’accesso al provider Git.")
 			return
 		}
-		c := projects.Connector{Origin: origin, Token: string(token)}
+		c := projects.Connector{Policy: projects.Policy{GitLab: gitlab}, Origin: origin, Token: string(token)}
 		for _, item := range index.Items {
 			if item.ID == in.RepoID {
 				c.Repository = projects.Repository{ID: item.ID, Name: item.Name}
 				break
 			}
 		}
+		if in.GitLab != nil && *in.GitLab != gitlab || in.Repo != "" && in.Repo != origin+"/"+c.Repository.Name {
+			fail(w, 409, "Provider cambiato. Aggiorna i repository.")
+			return
+		}
 		if !c.ValidSource() {
-			fail(w, 404, "Repository Gitea HTTPS non disponibile.")
+			fail(w, 404, "Repository Git HTTPS non disponibile.")
 			return
 		}
 		branches, err := c.Branches(ctx)
 		if err != nil {
-			fail(w, 502, "Impossibile leggere i rami da Gitea.")
+			fail(w, 502, "Impossibile leggere i rami dal provider Git.")
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -82,7 +88,7 @@ func (a api) repositoryImport(v *secrets.Vault, save bool) http.HandlerFunc {
 				choices = append(choices, cfg.Policy)
 			}
 			if ctx.Err() != nil {
-				fail(w, 504, "Tempo di lettura Gitea scaduto.")
+				fail(w, 504, "Tempo di lettura Git scaduto.")
 				return
 			}
 			if save || len(choices) == 0 {

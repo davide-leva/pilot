@@ -99,7 +99,7 @@ func (a api) unlinkProject(v *secrets.Vault) http.HandlerFunc {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 			defer cancel()
 			if !a.removeProjectHook(cleanup, v, c, hook, callback) {
-				warning = fmt.Sprintf("Webhook Gitea #%d non rimosso. Controlla i webhook di %s.", hook, c.Repository.Name)
+				warning = fmt.Sprintf("Webhook Git #%d non rimosso. Controlla i webhook di %s.", hook, c.Repository.Name)
 			}
 		}
 		json.NewEncoder(w).Encode(map[string]string{"id": name, "warning": warning})
@@ -107,12 +107,15 @@ func (a api) unlinkProject(v *secrets.Vault) http.HandlerFunc {
 }
 
 func (a api) removeProjectHook(ctx context.Context, v *secrets.Vault, c projects.Connector, id int64, callback string) bool {
-	origin, token, err := a.giteaReader(ctx, v)
+	origin, gitlab, token, err := a.gitReader(ctx, v)
 	defer clear(token)
-	if err != nil || origin != c.Origin || len(token) == 0 || callback == "" {
+	if err != nil || gitlab != c.GitLab || origin != c.Origin || len(token) == 0 || callback == "" {
 		return false
 	}
-	g := giteaAPI{origin: origin, token: string(token), client: giteaClient()}
+	g := gitAPI{gitlab: gitlab, origin: origin, token: string(token), client: gitClient()}
+	if gitlab {
+		return g.removeGitLabHook(ctx, c.Repository, id, callback)
+	}
 	path := "/repos/" + c.Repository.Name
 	var repo projects.Repository
 	if g.call(ctx, "GET", path, nil, &repo) != 200 || repo != c.Repository {

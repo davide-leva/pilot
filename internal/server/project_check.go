@@ -22,16 +22,20 @@ func CheckBuild(ctx context.Context, db *sql.DB, v *secrets.Vault, name string) 
 	if err != nil || !c.Imported || !c.ValidSource() {
 		return nil, errors.New("Progetto importato non disponibile.")
 	}
-	origin, token, err := a.giteaReader(ctx, v)
+	origin, gitlab, token, err := a.gitReader(ctx, v)
 	defer clear(token)
-	if err != nil || origin != c.Origin || len(token) == 0 {
-		return nil, errors.New("Controlla il provider Gitea usato per importare il progetto.")
+	if err != nil || gitlab != c.GitLab || origin != c.Origin || len(token) == 0 {
+		return nil, errors.New("Controlla il provider Git usato per importare il progetto.")
 	}
-	g := giteaAPI{origin: origin, token: string(token), client: giteaClient()}
+	g := gitAPI{gitlab: gitlab, origin: origin, token: string(token), client: gitClient()}
+	if gitlab {
+		c.Token = g.token
+		return checkGitLabBuild(ctx, db, g, c)
+	}
 	path := "/repos/" + c.Repository.Name
 	var repo projects.Repository
 	if g.call(ctx, "GET", path, nil, &repo) != 200 || repo != c.Repository {
-		return nil, errors.New("Gitea non conferma il repository.")
+		return nil, errors.New("Il provider Git non conferma il repository.")
 	}
 	var tasks struct {
 		Runs []struct {

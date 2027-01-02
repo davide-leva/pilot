@@ -1,7 +1,8 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path')
-async function run() {
+async function run(gitlab) {
+  const provider = gitlab ? 'GitLab' : 'Gitea'
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage()
@@ -10,6 +11,7 @@ async function run() {
     await page.addInitScript(() => {
       sessionStorage.setItem('pilot.session', 'test')
     })
+    let saved = false
     let deployment = null
     let registered = false
     let linked = true,
@@ -34,8 +36,31 @@ async function run() {
           json = {
             step: 7,
             hosts: [],
-            settings: {},
+            settings: saved
+              ? { PILOT_GIT_PROVIDER: 'gitlab', PILOT_GITLAB_URL: origin }
+              : { PILOT_GITEA_URL: 'https://old.example.org' },
           }
+          break
+        case '/api/setup/options':
+          assert.equal(req.postDataJSON().section, 'gitlab')
+          assert.equal(req.postDataJSON().token, 'fixture')
+          saved = true
+          json = {
+            step: 7,
+            hosts: [],
+            settings: {
+              PILOT_GIT_PROVIDER: 'gitlab',
+              PILOT_GITLAB_URL: origin,
+            },
+          }
+          break
+        case '/api/repositories/pipeline/preview':
+          assert.equal(req.postDataJSON().GitLab, true)
+          json = { image, workflow: 'build: {}' }
+          break
+        case '/api/repositories/pipeline':
+          assert.equal(req.postDataJSON().Password, undefined)
+          json = { pull: origin + '/team/studio/-/merge_requests/3' }
           break
         case '/api/projects/studio/webhook':
           assert.equal(req.method(), 'POST')
@@ -60,10 +85,13 @@ async function run() {
               origin,
               webhook_incomplete: !registered,
               webhook: {
-                url: 'https://public.example.org/api/projects/studio/gitea',
+                url:
+                  'https://public.example.org/api/projects/studio/' +
+                  provider.toLowerCase(),
                 registered,
               },
               policy: {
+                gitlab,
                 Name: 'studio',
                 Host: 'thinkpad',
                 Stack: 'studio',
@@ -102,9 +130,11 @@ async function run() {
         case '/api/repositories':
           json = {
             origin,
+            gitlab,
             projects: linked
               ? [
                   {
+                    gitlab,
                     id: 'studio',
                     repo: origin + '/team/studio',
                     repo_id: 7,
@@ -126,6 +156,7 @@ async function run() {
           break
         case '/api/repositories/inspect':
           assert.equal(req.postDataJSON().repo_id, 7)
+          assert.equal(req.postDataJSON().gitlab, gitlab)
           json = req.postDataJSON().branch
             ? {
                 sha: 'a'.repeat(40),
@@ -168,6 +199,19 @@ async function run() {
         json,
       })
     })
+    if (gitlab) {
+      await page.goto('https://pilot.test/#/settings/gitea')
+      await page.locator('#setup-token').fill('old-secret')
+      await page.getByLabel('Provider Git').first().click()
+      await page.getByRole('option', { name: 'GitLab' }).click()
+      assert.equal(await page.locator('#setup-token').inputValue(), '')
+      assert.equal(await page.locator('#setup-url').inputValue(), '')
+      await page.locator('#setup-url').fill(origin)
+      await page.locator('#setup-token').fill('fixture')
+      await page.getByRole('button', { name: 'Verifica e collega' }).click()
+      await page.locator('#setup-token').waitFor({ state: 'detached' })
+      assert.ok(saved)
+    }
     await page.goto('https://pilot.test/#/deployment/repositories')
     const button = (name) =>
       page.getByRole('button', {
@@ -175,6 +219,15 @@ async function run() {
         exact: true,
       })
     await button('Scollega').waitFor()
+    if (gitlab) {
+      await button('Pipeline').click()
+      await button('Anteprima workflow').click()
+      await page.getByText('.gitlab-ci.yml', { exact: true }).waitFor()
+      assert.equal(await page.locator('[name=Password]').count(), 0)
+      await button('Crea merge request').click()
+      await page.getByText('Apri la merge request su GitLab').waitFor()
+      await button('Chiudi').click()
+    }
     assert.equal(await button('Configura pipeline').count(), 0)
     assert.equal(await button('Importa').count(), 0)
     await button('Scollega').click()
@@ -204,15 +257,18 @@ async function run() {
     await page.goto('https://pilot.test/#/deployment/projects/studio/overview')
     await page.getByText('Nessuna build registrata').waitFor()
     await page
-      .getByText('https://public.example.org/api/projects/studio/gitea')
+      .getByText(
+        'https://public.example.org/api/projects/studio/' +
+          provider.toLowerCase(),
+      )
       .waitFor()
     await button('Registra webhook').click()
     await button('Sincronizza webhook').waitFor()
     await page.goto('https://pilot.test/#/deployment/projects/studio/secrets')
-    await page.getByText(/Il connettore usa il token/).waitFor()
+    await page.getByText(/Pilot usa il token del provider Git/).waitFor()
     assert.equal(await page.getByText(/secret:\/\/git-studio/).count(), 0)
     await page.goto('https://pilot.test/#/deployment/projects/studio/overview')
-    await button('Verifica build su Gitea').click()
+    await button('Verifica build su ' + provider).click()
     await page.getByText('Esecuzione #32').waitFor()
     await page.getByText(/Nessun deploy avviato/).waitFor()
     assert.equal(checks, 1)
@@ -259,7 +315,9 @@ async function run() {
     await browser.close()
   }
 }
-run().catch((e) => {
-  console.error(e)
-  process.exitCode = 1
-})
+run(false)
+  .then(() => run(true))
+  .catch((e) => {
+    console.error(e)
+    process.exitCode = 1
+  })

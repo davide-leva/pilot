@@ -177,12 +177,12 @@ func (a api) projectList(v *secrets.Vault) http.HandlerFunc {
 				if p.Imported {
 					delete(view, "issue")
 					if authErr != nil {
-						view["issue"] = "Verifica il provider Gitea usato per importare questo repository."
+						view["issue"] = "Verifica il provider Git usato per importare questo repository."
 					}
 				}
 			case sha != "":
 				if !c.Commit(ctx, sha) {
-					view["issue"] = "Gitea non conferma il repository e il commit."
+					view["issue"] = "Il provider Git non conferma il repository e il commit."
 				} else {
 					if c.Imported && view["settings"].(projectSettings).Automatic {
 						view["issue"] = c.InspectUpdate(ctx, sha)

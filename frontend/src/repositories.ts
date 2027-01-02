@@ -2,7 +2,9 @@ export function repositoriesOf(projects, index) {
   const rows = new Map()
   for (const item of index?.items || []) {
     const repo = index.origin + '/' + item.full_name
-    rows.set(repo, {
+    rows.set(JSON.stringify([repo, item.id, !!index.gitlab]), {
+      gitlab: !!index.gitlab,
+      available: true,
       repo,
       repo_id: item.id,
       branch: item.default_branch,
@@ -12,11 +14,14 @@ export function repositoriesOf(projects, index) {
   }
   for (const p of projects) {
     const repo = p.repo.replace(/\.git$/, '')
-    let key = repo
-    if (rows.has(key) && rows.get(key).repo_id !== p.repo_id)
-      key += '#' + p.repo_id
+    const key = JSON.stringify([repo, p.repo_id, !!p.gitlab])
     if (!rows.has(key))
-      rows.set(key, { repo, repo_id: p.repo_id, projects: [] })
+      rows.set(key, {
+        gitlab: !!p.gitlab,
+        repo,
+        repo_id: p.repo_id,
+        projects: [],
+      })
     rows.get(key).projects.push(p)
   }
   return [...rows.values()].sort((a, b) => a.repo.localeCompare(b.repo))

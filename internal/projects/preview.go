@@ -13,6 +13,7 @@ import (
 
 // Policy records the imported snapshot. Deployment grants are scoped separately.
 type Policy struct {
+	GitLab                                              bool                      `json:"gitlab,omitempty"`
 	Volumes                                             map[string]map[string]any `json:"volumes,omitempty"`
 	Services                                            map[string]ServiceSpec    `json:"services,omitempty"`
 	Imported                                            bool                      `json:"imported,omitempty"`

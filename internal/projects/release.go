@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -56,8 +55,12 @@ func Signed(body []byte, signature string, key []byte) bool {
 
 func (c Connector) Accept(e Event) bool {
 	r := e.Run
+	matches := e.Workflow.Path == ".gitea/workflows/"+c.Workflow+".yml" && r.Path == c.Workflow+".yml@refs/heads/"+c.Branch
+	if c.GitLab {
+		matches = e.Workflow.Path == ".gitlab-ci.yml" && r.Path == c.Workflow && (r.Conclusion != "success" || r.Attempt > 0)
+	}
 	return e.Action == "completed" && e.Repository == c.Repository && r.Repository == c.Repository &&
-		e.Workflow.Path == ".gitea/workflows/"+c.Workflow+".yml" && r.Path == c.Workflow+".yml@refs/heads/"+c.Branch &&
+		matches &&
 		r.ID > 0 && r.Attempt >= 0 && r.Event == "push" && r.Status == "completed" && r.Conclusion != "" &&
 		r.Branch == c.Branch && commitPattern.MatchString(r.SHA)
 }
@@ -70,10 +73,13 @@ func limited(reader io.Reader, max int64) []byte {
 	return data
 }
 
-// Never follow provider-controlled URLs or forward credentials to a redirect.
-// Gitea may redirect the archive to a signed /zip/raw route on its public
-// origin. Only the query is needed on our configured internal origin.
 func fetch(ctx context.Context, endpoint, auth string, archive bool) []byte {
+	return fetchData(ctx, endpoint, auth, archive, false)
+}
+
+// Gitea may redirect archives to a signed /zip/raw route on its public origin.
+// Only the query is needed on our configured internal origin.
+func fetchData(ctx context.Context, endpoint, auth string, archive, allowCDN bool) []byte {
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
@@ -90,6 +96,13 @@ func fetch(ctx context.Context, endpoint, auth string, archive bool) []byte {
 		return nil
 	}
 	defer res.Body.Close()
+	if allowCDN && (res.StatusCode == 302 || res.StatusCode == 307) {
+		loc, err := res.Location()
+		if err != nil {
+			return nil
+		}
+		return fetchCDN(ctx, loc)
+	}
 	if archive && res.StatusCode == 302 {
 		loc, err := res.Location()
 		if err != nil || loc.Path != req.URL.Path+"/raw" || loc.Query().Get("sig") == "" {
@@ -107,6 +120,9 @@ func (c Connector) git(ctx context.Context, path string) []byte {
 }
 
 func (c Connector) File(ctx context.Context, sha, path string) []byte {
+	if c.GitLab {
+		return c.gitLabFile(ctx, sha, path)
+	}
 	var f struct{ Type, Path, Encoding, Content string }
 	if !commitPattern.MatchString(sha) || json.Unmarshal(c.git(ctx, "/contents/"+path+"?ref="+sha), &f) != nil || f.Path != path || f.Type != "file" || f.Encoding != "base64" || len(f.Content) > 90000 {
 		return nil
@@ -125,6 +141,10 @@ type receipt struct {
 }
 
 func (c Connector) artifact(ctx context.Context, r Run) (map[string]string, string) {
+	if c.GitLab {
+		raw := fetchData(ctx, fmt.Sprintf("%s/api/v4/projects/%d/jobs/%d/artifacts/release.json", c.Origin, c.Repository.ID, r.Attempt), "Bearer "+c.Token, false, true)
+		return c.readReceipt(raw, r)
+	}
 	var list struct {
 		Total     int `json:"total_count"`
 		Artifacts []struct {
@@ -162,8 +182,11 @@ func (c Connector) artifact(ctx context.Context, r Run) (map[string]string, stri
 		return nil, "Impossibile aprire release.json."
 	}
 	defer file.Close()
+	return c.readReceipt(limited(file, 65536), r)
+}
+func (c Connector) readReceipt(raw []byte, r Run) (map[string]string, string) {
 	var b receipt
-	if json.Unmarshal(limited(file, 65536), &b) != nil || b.RunID != r.ID || b.SHA != r.SHA {
+	if len(raw) > 65536 || json.Unmarshal(raw, &b) != nil || b.RunID != r.ID || b.SHA != r.SHA {
 		return nil, "Verifica run_id e sha in release.json."
 	}
 	pins := c.receiptPins(b)
@@ -211,8 +234,11 @@ func (c Connector) verifyImage(ctx context.Context, sha, digest string) bool {
 	raw := fetch(ctx, registry+"/manifests/"+digest, auth, false)
 	// Gitea also challenges anonymous readers of public packages. Request only
 	// pull access on the same origin, trying anonymous access first.
-	if raw == nil && auth == "" && c.Imported && c.Origin == "https://"+host {
+	if raw == nil && auth == "" && c.Imported && ((!c.GitLab && c.Origin == "https://"+host) || (c.GitLab && c.gitLabRegistry(ctx))) {
 		endpoint := c.Origin + "/v2/token?service=container_registry&scope=" + url.QueryEscape("repository:"+path+":pull")
+		if c.GitLab {
+			endpoint = c.Origin + "/jwt/auth?service=container_registry&scope=" + url.QueryEscape("repository:"+path+":pull")
+		}
 		pull := func(login string) ([]byte, string) {
 			var grant struct {
 				Token  string
@@ -232,10 +258,20 @@ func (c Connector) verifyImage(ctx context.Context, sha, digest string) bool {
 		}
 		raw, auth = pull("")
 		if raw == nil && c.RegistryPrivate && c.Token != "" {
-			// Only the configured Gitea origin can receive the provider token.
+			// Only the configured Git origin can receive the provider token.
 			// The manifest and blobs receive a registry bearer scoped to this package.
-			var user struct{ Login string }
-			if json.Unmarshal(fetch(ctx, c.Origin+"/api/v1/user", "token "+c.Token, false), &user) == nil && user.Login != "" {
+			var user struct{ Login, Username string }
+			endpoint, authHeader := c.Origin+"/api/v1/user", "token "+c.Token
+			if c.GitLab {
+				endpoint, authHeader = c.Origin+"/api/v4/user", "Bearer "+c.Token
+			}
+			if json.Unmarshal(fetch(ctx, endpoint, authHeader, false), &user) == nil {
+				if c.GitLab {
+					user.Login = user.Username
+				}
+				if user.Login == "" {
+					return false
+				}
 				raw, auth = pull("Basic " + base64.StdEncoding.EncodeToString([]byte(user.Login+":"+c.Token)))
 			}
 		}
@@ -263,7 +299,7 @@ func (c Connector) verifyImage(ctx context.Context, sha, digest string) bool {
 			return false
 		}
 	}
-	config := fetch(ctx, registry+"/blobs/"+manifest.Config.Digest, auth, false)
+	config := fetchData(ctx, registry+"/blobs/"+manifest.Config.Digest, auth, false, c.GitLab)
 	var img struct {
 		Config struct{ Labels map[string]string }
 	}
@@ -282,13 +318,11 @@ func (c Connector) Verify(ctx context.Context, e Event) Result {
 }
 func (c Connector) VerifyBuild(ctx context.Context, e Event, follow bool) Result {
 	r := e.Run
-	var actual Run
-	if !c.Accept(e) || !c.Commit(ctx, r.SHA) ||
-		json.Unmarshal(c.git(ctx, "/actions/runs/"+strconv.FormatInt(r.ID, 10)), &actual) != nil || actual != r {
-		return Result{Status: "blocked", Issue: "Gitea non conferma l’esecuzione e il commit indicati."}
+	if !c.Accept(e) || !c.Commit(ctx, r.SHA) || !c.confirmedRun(ctx, r) {
+		return Result{Status: "blocked", Issue: "Il provider Git non conferma l’esecuzione e il commit indicati."}
 	}
-	if r.Conclusion == "cancelled" {
-		return Result{Status: "failed", Issue: "Gitea ha annullato la build. La release precedente resta invariata."}
+	if r.Conclusion == "cancelled" || r.Conclusion == "canceled" {
+		return Result{Status: "failed", Issue: "Il provider Git ha annullato la build. La release precedente resta invariata."}
 	}
 	if r.Conclusion != "success" {
 		return Result{Status: "failed", Issue: "Il workflow si è concluso senza successo. La release precedente resta invariata."}
@@ -348,6 +382,11 @@ func (c Connector) inspect(ctx context.Context, sha string, config []byte) strin
 }
 
 func (c Connector) Commit(ctx context.Context, sha string) bool {
+	if c.GitLab {
+		var p GitLabProject
+		var commit struct{ ID string }
+		return commitPattern.MatchString(sha) && json.Unmarshal(c.gitLab(ctx, ""), &p) == nil && p.Matches(c.Repository) && json.Unmarshal(c.gitLab(ctx, "/repository/commits/"+sha), &commit) == nil && commit.ID == sha
+	}
 	var repo Repository
 	var commit struct{ SHA string }
 	return commitPattern.MatchString(sha) && json.Unmarshal(c.git(ctx, ""), &repo) == nil && repo == c.Repository && json.Unmarshal(c.git(ctx, "/git/commits/"+sha), &commit) == nil && commit.SHA == sha

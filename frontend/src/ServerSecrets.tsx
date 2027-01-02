@@ -285,6 +285,7 @@ export function SecretEditor({
 }
 
 const systemSecrets = {
+  'secret://pilot/gitlab': { name: 'GitLab', href: '#/settings/gitlab' },
   'secret://pilot/gitea': { name: 'Gitea', href: '#/settings/gitea' },
   'secret://pilot/openai': { name: 'OpenAI', href: '#/settings/assistant' },
 }

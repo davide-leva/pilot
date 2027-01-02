@@ -29,6 +29,7 @@ var workflowTemplate = template.Must(template.New("pipeline").Funcs(template.Fun
 }).Parse(pipelineSource))
 
 type pipelineInput struct {
+	GitLab                                                                        bool
 	Origin, Repo, Branch, Workflow, Runner, Dockerfile, Context, Platform, Checks string
 	RepoID                                                                        int64
 	Org, Package, User, Password, OTP, AdminToken                                 string
@@ -44,25 +45,33 @@ var pipelineSlug = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
 var pipelinePath = regexp.MustCompile(`^([a-zA-Z0-9_.][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_.][a-zA-Z0-9_.-]*$`)
 var packageSlug = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*$`)
 
+var pipelineTests = map[string]string{"none": "", "go": "go test ./...", "npm": "npm ci && npm test", "make": "make test"}
+
+func (p pipelineInput) buildOptions() (string, bool) {
+	test, ok := pipelineTests[p.Checks]
+	if !ok || !packageSlug.MatchString(p.Package) || !pipelineSlug.MatchString(p.Workflow) || (p.Platform != "linux/amd64" && p.Platform != "linux/arm64") || p.Dockerfile == "." {
+		return "", false
+	}
+	for _, path := range []string{p.Context, p.Dockerfile} {
+		if !pipelinePath.MatchString(path) || strings.Contains(path, "..") {
+			return "", false
+		}
+	}
+	return test, true
+}
+
 func (p pipelineInput) render(secret string) (string, string, error) {
 	invalid := errors.New("Verifica nomi, percorsi relativi, architettura e organizzazione.")
 	u, err := url.Parse(p.Origin)
 	owner, repo, ok := strings.Cut(p.Repo, "/")
-	tests := map[string]string{"none": "", "go": "go test ./...", "npm": "npm ci && npm test", "make": "make test"}
-	test, known := tests[p.Checks]
+	test, known := p.buildOptions()
 	if err != nil || !secureEndpoint(p.Origin) || p.Origin != "https://"+u.Host || !ok || p.RepoID <= 0 || !known ||
-		(p.Platform != "linux/amd64" && p.Platform != "linux/arm64") ||
 		(p.CreateOrg && p.Visibility != "private" && p.Visibility != "public") ||
-		!packageSlug.MatchString(strings.ToLower(p.Org)) || !packageSlug.MatchString(p.Package) {
+		!packageSlug.MatchString(strings.ToLower(p.Org)) {
 		return "", "", invalid
 	}
 	for _, name := range []string{owner, repo, p.Branch, p.Workflow, p.Runner, p.User, p.Org, p.Package} {
 		if !pipelineSlug.MatchString(name) || strings.Contains(name, "..") {
-			return "", "", invalid
-		}
-	}
-	for _, path := range []string{p.Context, p.Dockerfile} {
-		if !pipelinePath.MatchString(path) || strings.Contains(path, "..") || p.Dockerfile == "." {
 			return "", "", invalid
 		}
 	}
@@ -76,22 +85,27 @@ func (p pipelineInput) render(secret string) (string, string, error) {
 	return b.String(), image, err
 }
 
-type giteaAPI struct {
+type gitAPI struct {
+	gitlab                             bool
 	origin, token, user, password, otp string
 	client                             *http.Client
 }
 
-func (g giteaAPI) call(ctx context.Context, method, path string, body, out any) int {
+func (g gitAPI) call(ctx context.Context, method, path string, body, out any) int {
 	var data []byte
 	if body != nil {
 		data, _ = json.Marshal(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, g.origin+"/api/v1"+path, bytes.NewReader(data))
+	base, auth := "/api/v1", "token "
+	if g.gitlab {
+		base, auth = "/api/v4", "Bearer "
+	}
+	req, err := http.NewRequestWithContext(ctx, method, g.origin+base+path, bytes.NewReader(data))
 	if err != nil {
 		return 0
 	}
 	if g.token != "" {
-		req.Header.Set("Authorization", "token "+g.token)
+		req.Header.Set("Authorization", auth+g.token)
 	} else {
 		req.SetBasicAuth(g.user, g.password)
 		if g.otp != "" {
@@ -110,7 +124,7 @@ func (g giteaAPI) call(ctx context.Context, method, path string, body, out any) 
 	return res.StatusCode
 }
 
-func giteaClient() *http.Client {
+func gitClient() *http.Client {
 	return &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
@@ -118,22 +132,32 @@ func (a api) organizations(v *secrets.Vault) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		origin, token, err := a.giteaReader(ctx, v)
+		origin, gitlab, token, err := a.gitReader(ctx, v)
 		defer clear(token)
 		if err != nil || !secureEndpoint(origin) || len(token) == 0 {
 			unavailable(w)
 			return
 		}
-		g := giteaAPI{origin: origin, token: string(token), client: giteaClient()}
+		g := gitAPI{gitlab: gitlab, origin: origin, token: string(token), client: gitClient()}
 		names := []string{}
 		for page := 1; page <= 20; page++ {
-			var items []struct{ Username, Name string }
-			if g.call(ctx, "GET", "/user/orgs?limit=50&page="+strconv.Itoa(page), nil, &items) != 200 {
-				fail(w, 502, "Per elencare le organizzazioni serve read:organization. Puoi inserire il nome manualmente.")
+			var items []struct {
+				Username, Name string
+				FullPath       string `json:"full_path"`
+			}
+			route := "/user/orgs?limit=50&page="
+			if gitlab {
+				route = "/groups?per_page=50&page="
+			}
+			if g.call(ctx, "GET", route+strconv.Itoa(page), nil, &items) != 200 {
+				fail(w, 502, "Verifica i permessi di lettura delle organizzazioni. Puoi inserire il nome manualmente.")
 				return
 			}
 			for _, item := range items {
 				name := item.Username
+				if gitlab {
+					name = item.FullPath
+				}
 				if name == "" {
 					name = item.Name
 				}
@@ -150,7 +174,7 @@ func (a api) organizations(v *secrets.Vault) http.HandlerFunc {
 	}
 }
 
-func (a api) pipeline(apply bool) http.HandlerFunc {
+func (a api) pipeline(v *secrets.Vault, apply bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var p pipelineInput
 		if !bodyJSON(w, r, &p) {
@@ -159,9 +183,19 @@ func (a api) pipeline(apply bool) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 		defer cancel()
-		var origin string
-		if a.db.QueryRowContext(ctx, "SELECT COALESCE(settings->>'PILOT_GITEA_URL','') FROM pilot_setup").Scan(&origin) != nil || origin != p.Origin {
+		origin, gitlab, token, err := a.gitReader(ctx, v)
+		defer clear(token)
+		if err != nil || origin != p.Origin || gitlab != p.GitLab || origin == "" {
 			fail(w, 409, "Provider cambiato. Aggiorna i repository.")
+			return
+		}
+		if gitlab {
+			result, err := p.gitLabPipeline(ctx, gitAPI{origin: origin, gitlab: true, token: string(token), client: gitClient()}, apply)
+			if err != nil {
+				fail(w, 422, err.Error())
+				return
+			}
+			json.NewEncoder(w).Encode(result)
 			return
 		}
 		suffix := strings.ToUpper(rand.Text()[:12])
@@ -183,7 +217,7 @@ func (a api) pipeline(apply bool) http.HandlerFunc {
 			fail(w, 400, "Inserisci la password Gitea per creare il token.")
 			return
 		}
-		result, err := p.publish(ctx, giteaClient(), key, workflow)
+		result, err := p.publish(ctx, gitClient(), key, workflow)
 		if err != nil {
 			fail(w, 502, err.Error())
 			return
@@ -193,7 +227,7 @@ func (a api) pipeline(apply bool) http.HandlerFunc {
 }
 
 func (p pipelineInput) publish(ctx context.Context, client *http.Client, key, workflow string) (map[string]string, error) {
-	publisher := giteaAPI{origin: p.Origin, user: p.User, password: p.Password, otp: p.OTP, client: client}
+	publisher := gitAPI{origin: p.Origin, user: p.User, password: p.Password, otp: p.OTP, client: client}
 	admin := publisher
 	admin.token = p.AdminToken
 	repo := "/repos/" + p.Repo

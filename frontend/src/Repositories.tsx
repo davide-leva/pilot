@@ -9,6 +9,7 @@ export function Repositories({
   projects,
   index,
   connect,
+  pipeline = null,
   disconnect,
   refresh,
   busy,
@@ -50,14 +51,13 @@ export function Repositories({
       </div>
       {index?.origin === '' && (
         <p>
-          {tr(
-            'Configure Gitea with URL and token reading to see also available repositories.',
-          )}
+          {tr('Configure a Git provider in Settings to list repositories.')}
         </p>
       )}
       {index?.partial && (
         <p>
-          {tr('Partial Gitea list. The first')} {index.items.length} repository.
+          {tr('Partial list. Showing the first')} {index.items.length}{' '}
+          repository.
         </p>
       )}
       {busy && <p role="status">{tr('Repository update…')}</p>}
@@ -69,12 +69,16 @@ export function Repositories({
         </p>
       )}
       {rows.map((row) => (
-        <div className="repository-row" key={row.repo + '#' + row.repo_id}>
+        <div
+          className="repository-row"
+          key={JSON.stringify([row.repo, row.repo_id, row.gitlab])}
+        >
           <div>
             <strong>
               <BookMarked size={16} /> {row.repo.replace(/^https?:\/\//, '')}
             </strong>
             <small>
+              {index && (row.gitlab ? 'GitLab · ' : 'Gitea · ')}
               {row.repo_id && 'ID ' + row.repo_id}
               {row.private != null &&
                 (row.private ? ' ' + tr('· Private') : ' ' + tr('· Public'))}
@@ -101,6 +105,16 @@ export function Repositories({
                 )}
               </div>
             ))}
+            {pipeline && row.available && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => pipeline(row)}
+              >
+                Pipeline
+              </Button>
+            )}
             {!row.projects.length &&
               (row.repo.startsWith('https://') ? (
                 <Button

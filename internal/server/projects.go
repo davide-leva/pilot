@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -15,7 +17,13 @@ import (
 
 func (a api) workflow(w http.ResponseWriter, r *http.Request, c projects.Connector, key []byte) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil || !projects.Signed(data, r.Header.Get("X-Gitea-Signature"), key) {
+	valid := false
+	if c.GitLab {
+		valid = len(key) >= 32 && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Gitlab-Token")), key) == 1
+	} else {
+		valid = projects.Signed(data, r.Header.Get("X-Gitea-Signature"), key)
+	}
+	if err != nil || !valid {
 		fail(w, 403, "Firma non valida")
 		return
 	}
@@ -25,6 +33,12 @@ func (a api) workflow(w http.ResponseWriter, r *http.Request, c projects.Connect
 			return
 		}
 	}
+	if c.GitLab {
+		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		defer cancel()
+		a.gitLabWorkflow(w, r.WithContext(ctx), c, data)
+		return
+	}
 	if r.Header.Get("X-Gitea-Event") == "push" {
 		var push struct {
 			Ref, After string
@@ -32,17 +46,27 @@ func (a api) workflow(w http.ResponseWriter, r *http.Request, c projects.Connect
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 		defer cancel()
-		if json.Unmarshal(data, &push) != nil || push.Repository != c.Repository || push.Ref != "refs/heads/"+c.Branch || !c.Commit(ctx, push.After) {
+		if json.Unmarshal(data, &push) != nil || push.Repository != c.Repository || push.Ref != "refs/heads/"+c.Branch {
 			fail(w, 409, "Push non verificato")
 			return
 		}
-		if _, err = a.db.ExecContext(ctx, "INSERT INTO project_pushes(project,origin,repo_id,branch,sha) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", c.Name, c.Origin, c.Repository.ID, c.Branch, push.After); err != nil {
-			unavailable(w)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		a.recordPush(w, ctx, c, push.After)
 		return
 	}
+	a.giteaWorkflow(w, r, c, data)
+}
+func (a api) recordPush(w http.ResponseWriter, ctx context.Context, c projects.Connector, sha string) {
+	if !c.Commit(ctx, sha) {
+		fail(w, 409, "Push non verificato")
+		return
+	}
+	if _, err := a.db.ExecContext(ctx, "INSERT INTO project_pushes(project,origin,repo_id,branch,sha) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", c.Name, c.Origin, c.Repository.ID, c.Branch, sha); err != nil {
+		unavailable(w)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+func (a api) giteaWorkflow(w http.ResponseWriter, r *http.Request, c projects.Connector, data []byte) {
 	var e projects.Event
 	if r.Header.Get("X-Gitea-Event") != "workflow_run" || json.Unmarshal(data, &e) != nil || e.Repository != c.Repository {
 		fail(w, 400, "Evento inatteso")
@@ -87,7 +111,7 @@ func (a api) recordBuild(ctx context.Context, c projects.Connector, e projects.E
 }
 
 // Verification can overlap a previous release changing the active Compose.
-// Serialize just the database write with activation, never the Gitea requests.
+// Serialize just the database write with activation, never the Git provider requests.
 func (a api) storeBuild(ctx context.Context, c projects.Connector, run projects.Run, result projects.Result, grants projectSettings) error {
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -167,9 +191,9 @@ func (a api) builds(ctx context.Context, c projects.Connector) (json.RawMessage,
 func (a api) configuredProject(ctx context.Context, v *secrets.Vault, p projects.Configuration) (projects.Connector, error) {
 	c := projects.Connector{Policy: p.Policy, Repository: projects.Repository{ID: p.RepoID, Name: p.Repo}, Origin: p.Origin}
 	if p.Imported {
-		origin, token, err := a.giteaReader(ctx, v)
+		origin, gitlab, token, err := a.gitReader(ctx, v)
 		defer clear(token)
-		if err != nil || origin != p.Origin || !c.ValidSource() || len(token) == 0 {
+		if err != nil || gitlab != c.GitLab || origin != p.Origin || !c.ValidSource() || len(token) == 0 {
 			return c, secrets.ErrDenied
 		}
 		c.Token = string(token)
@@ -197,7 +221,7 @@ func (a api) projectHook(v *secrets.Vault) http.HandlerFunc {
 			return
 		}
 		for _, p := range configs {
-			if p.Name != chi.URLParam(r, "project") {
+			if p.Name != chi.URLParam(r, "project") || p.GitLab != strings.HasSuffix(r.URL.Path, "/gitlab") {
 				continue
 			}
 			c, err := a.configuredProject(r.Context(), v, p)

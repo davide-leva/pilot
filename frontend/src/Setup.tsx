@@ -48,10 +48,16 @@ const providers = {
   cloudflare: 'Cloudflare',
   technitium: 'Technitium DNS Server',
   npm: 'Nginx Proxy Manager',
-  gitea: 'Gitea',
+  gitea: 'Gitea / GitLab',
   router: 'Router',
   pve: 'Proxmox VE',
 }
+const gitName = (config) =>
+  config.PILOT_GIT_PROVIDER === 'gitlab' ? 'GitLab' : 'Gitea'
+const gitURL = (config) =>
+  config.PILOT_GIT_PROVIDER === 'gitlab'
+    ? config.PILOT_GITLAB_URL
+    : config.PILOT_GITEA_URL
 const channels = {
   Telegram: 'PILOT_TELEGRAM_CHAT_ID',
   Gotify: 'PILOT_GOTIFY_URL',
@@ -427,6 +433,7 @@ function Providers(props) {
   const stale = pve.error || pve.sources?.some((source) => source.stale)
   const [active, pick] = useState(() => {
     const target = location.hash.split('/')[2]
+    if (props.editing && target === 'gitlab') return 'gitea'
     return props.editing && Object.hasOwn(providers, target) ? target : null
   })
   return (
@@ -473,7 +480,7 @@ function Providers(props) {
             : kind === 'router'
               ? props.state.router
               : kind === 'gitea'
-                ? props.config.PILOT_GITEA_URL
+                ? gitURL(props.config)
                 : item?.status === 'ready'
         const expanded = active === kind
         const Icon = {
@@ -494,7 +501,11 @@ function Providers(props) {
             >
               {kind === 'router' ? <RouterIcon router={connected} /> : <Icon />}
               <span>
-                <strong>{title}</strong>
+                <strong>
+                  {kind === 'gitea' && connected
+                    ? gitName(props.config)
+                    : title}
+                </strong>
                 <small>
                   {kind === 'npm' && item?.secret_id
                     ? tr('Proxy IP ·') +
@@ -580,6 +591,12 @@ function ProviderForm({
   reload,
   close,
 }) {
+  const [git, setGit] = useState(() => {
+    const target = location.hash.split('/')[2]
+    return target === 'gitlab' || target === 'gitea'
+      ? target
+      : config.PILOT_GIT_PROVIDER || 'gitea'
+  })
   const [disconnect, confirmDisconnect] = useState(false)
   const dns = kind === 'technitium' || kind === 'cloudflare'
   const [domain, setDomain] = useState(item?.domain_scope ?? true)
@@ -590,7 +607,7 @@ function ProviderForm({
     e.preventDefault()
     const data = values(e)
     run(async () => {
-      if (kind === 'gitea') await save({ section: kind, ...data })
+      if (kind === 'gitea') await save({ section: git, ...data })
       else {
         const result = await writeSetup('provider-check', {
           kind,
@@ -772,24 +789,54 @@ function ProviderForm({
           </>
         ) : (
           <>
-            <Field
-              label={tr('Gitea URL')}
-              name="url"
-              type="url"
-              defaultValue={config.PILOT_GITEA_URL || ''}
-              placeholder="https://git.example.com"
+            <Choice
+              label={tr('Git provider')}
+              choices={{ gitea: 'Gitea', gitlab: 'GitLab' }}
+              value={git}
+              select={setGit}
             />
-            <Field
-              label={tr('Gitea provider token')}
-              name="token"
-              type="password"
-              autoComplete="off"
-            />
-            <small>
-              {tr(
-                'Pilot uses this token for repositories, Actions and webhooks. To record webhooks, write:repository and repository management permissions are required. For private images on Gitea, read:user and read:package are also available.',
+            <React.Fragment key={git}>
+              <Field
+                label={git === 'gitlab' ? 'GitLab URL' : tr('Gitea URL')}
+                name="url"
+                type="url"
+                defaultValue={
+                  (git === 'gitlab'
+                    ? config.PILOT_GITLAB_URL
+                    : config.PILOT_GITEA_URL) || ''
+                }
+                placeholder={
+                  git === 'gitlab'
+                    ? 'https://gitlab.com'
+                    : 'https://git.example.com'
+                }
+              />
+              <Field
+                label={
+                  git === 'gitlab' ? 'GitLab token' : tr('Gitea provider token')
+                }
+                name="token"
+                type="password"
+                autoComplete="off"
+              />
+              <small>
+                {git === 'gitlab'
+                  ? tr(
+                      'Use an API token with api scope and Maintainer access for webhooks. Add read_registry for private images.',
+                    )
+                  : tr(
+                      'Pilot uses this token for repositories, Actions and webhooks. To record webhooks, write:repository and repository management permissions are required. For private images on Gitea, read:user and read:package are also available.',
+                    )}
+              </small>
+            </React.Fragment>
+            {gitURL(config) &&
+              git !== (config.PILOT_GIT_PROVIDER || 'gitea') && (
+                <Alert tone="warning">
+                  {tr(
+                    'Switching pauses Git synchronization for projects from the previous provider. Their settings and history are kept.',
+                  )}
+                </Alert>
               )}
-            </small>
           </>
         )}
         <Button type="submit">
@@ -843,8 +890,8 @@ function ProviderList({ items, config, router }) {
         </span>
       </div>
       <div className="setup-row">
-        <strong>Gitea</strong>
-        <span>{config.PILOT_GITEA_URL || tr('Not configured')}</span>
+        <strong>{gitName(config)}</strong>
+        <span>{gitURL(config) || tr('Not configured')}</span>
       </div>
     </div>
   )

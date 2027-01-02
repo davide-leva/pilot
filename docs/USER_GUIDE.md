@@ -11,7 +11,7 @@ Start with one Linux host. Once it appears in **Overview**, you can explore its 
 | Explore infrastructure | [Hosts and files](#inventory) · [Network](#network) · [Proxmox VE](#proxmox-ve) · [Docker](#docker) |
 | Make a service available | [Publication](#publish-a-service) · [DNS, proxies and certificates](#resources) |
 | Investigate an incident | [Dependencies](#dependencies) · [Monitoring](#monitoring) · [Activity and logs](#activity) |
-| Ship a release | [Secrets](#secrets) · [Gitea and deployments](#projects) |
+| Ship a release | [Secrets](#secrets) · [Git and deployments](#projects) |
 | Administer Pilot | [Assistant and MCP](#assistant-and-mcp) · [Backup and restore](#backup) |
 
 ## Initial setup
@@ -203,13 +203,13 @@ Link the secret to the destination stack or service and the required environment
 
 ## Projects
 
-Connect Gitea under **Settings → Provider**. Gitea Actions builds the images. Pilot checks the build and deploys it to the authorized host.
+Choose **Gitea** or **GitLab** in **Settings → Provider**. Open the current provider to switch. Pilot keeps imported projects and their history associated with the original provider. See [GitLab setup](REFERENCE.md#gitlab) for tokens, webhooks and CI jobs.
 
 ![Repository view with the Studio project linked to the main branch and production environment](assets/guide/pipeline-en.png)
 
 1. **Prepare the repository.** Add [pilot.yml](examples/bank/.pilot/production/pilot.yml) and [compose.yml](examples/bank/.pilot/production/compose.yml) under `.pilot/production/`. Check the host, stack and volume paths. Only authorize trusted repositories because mounted directories can expose host files.
 2. **Import.** In **Deployment → Repository**, search by name, choose Import, branch and environment. Clear automatic deployment for a manual first release. Import alone leaves containers untouched.
-3. **Connect builds.** Open **Projects**, choose the project and register its webhook. **Check build on Gitea** looks for a verified release without starting deployment. If none appears, check the branch and [release artifact](REFERENCE.md#recover-a-build-from-gitea).
+3. **Connect builds.** Open **Projects**, choose the project and register its webhook. **Check build on GitLab** or **Check build on Gitea** looks for a verified release without starting deployment. If none appears, check the branch and [release artifact](REFERENCE.md#recover-a-build-from-gitea).
 
 ![Studio project summary with build check, permissions, secrets and deployment plan](assets/guide/project-en.png)
 

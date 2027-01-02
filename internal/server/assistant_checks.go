@@ -14,9 +14,9 @@ import (
 var chatChecks = []readTool{
 	{"service_check", "services:read", "Esegue ora una verifica del servizio pubblicato per ID. public HTTP del dominio, origin HTTP del backend, dns risoluzione, proxy TCP, tls certificato. Nessun URL arbitrario.", "#/services", ""},
 	{"port_lookup", "network:read", "Controlla una porta TCP o UDP su un host per ID. Confronta socket e mapping Docker. Non riserva la porta.", "#/network", ""},
-	{"gitea_repositories", "projects:read", "Elenca repository Gitea accessibili o seleziona per ID numerico.", "#/deployment/repositories", ""},
-	{"gitea_branches", "projects:read", "Rami e commit del repository Gitea per ID numerico.", "#/deployment/repositories", ""},
-	{"pilot_validate", "projects:read", "Controlla .pilot sul ramo di un repository per ID Gitea. Riporta ambienti validi e non validi senza eseguire il deploy.", "#/deployment/repositories", ""},
+	{"gitea_repositories", "projects:read", "Elenca repository Git accessibili o seleziona per ID numerico.", "#/deployment/repositories", ""},
+	{"gitea_branches", "projects:read", "Rami e commit del repository Git per ID numerico.", "#/deployment/repositories", ""},
+	{"pilot_validate", "projects:read", "Controlla .pilot sul ramo di un repository per ID Git. Riporta ambienti validi e non validi senza eseguire il deploy.", "#/deployment/repositories", ""},
 }
 
 func (o observer) readCheck(ctx context.Context, p principal, key string, args object, r *observation) error {
@@ -90,9 +90,9 @@ func (o observer) readRepository(ctx context.Context, id int64, args object, r *
 	}
 	step, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	origin, token, err := o.giteaReader(step, o.vault)
+	origin, gitlab, token, err := o.gitReader(step, o.vault)
 	defer clear(token)
-	index := repositoryIndex{Origin: origin}
+	index := repositoryIndex{GitLab: gitlab, Origin: origin}
 	if err != nil || index.fetch(step, string(token)) != nil {
 		return missingRead
 	}
@@ -106,7 +106,7 @@ func (o observer) readRepository(ctx context.Context, id int64, args object, r *
 			r.Items = append(r.Items, object{"resource": key, "name": repo.Name, "default_branch": repo.Branch, "private": repo.Private})
 			continue
 		}
-		c := projects.Connector{Origin: origin, Token: string(token), Repository: projects.Repository{ID: id, Name: repo.Name}}
+		c := projects.Connector{Policy: projects.Policy{GitLab: gitlab}, Origin: origin, Token: string(token), Repository: projects.Repository{ID: id, Name: repo.Name}}
 		if !c.ValidSource() {
 			return badRead
 		}

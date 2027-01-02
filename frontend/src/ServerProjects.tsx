@@ -32,6 +32,7 @@ import { ManifestTabs, ProjectNav, ProjectIndex, sections } from './Projects'
 import { projectLink } from './projects'
 import { asProject, injectionPlan } from './projectServer'
 import { SecretEditor, ServerSecrets } from './ServerSecrets'
+import { Pipeline } from './Pipeline'
 import { Repositories } from './Repositories'
 import { Picker } from './Picker'
 import { Confirm } from './Overview'
@@ -106,7 +107,7 @@ export function ServerDeployment({
             <h1>{tr('Deployment')}</h1>
             <p>
               {tr(
-                'Gitea Actions prepares images. Pilot verifies releases, resources and secret.',
+                'Your CI pipeline builds images. Pilot verifies releases, resources and secrets.',
               )}
             </p>
           </div>
@@ -145,6 +146,7 @@ function ServerRepositories() {
   const [index, setIndex] = useState(null)
   const [busy, wait] = useState(true)
   const [error, fail] = useState('')
+  const [pipeline, setPipeline] = useState(null)
   const [selected, select] = useState(null)
   const [removing, setRemoving] = useState(null)
   const [result, setResult] = useState(null)
@@ -205,7 +207,17 @@ function ServerRepositories() {
             </p>
           </Confirm>
         )}
-        {selected ? (
+        {pipeline ? (
+          <Pipeline
+            row={pipeline}
+            origin={index.origin}
+            close={() => setPipeline(null)}
+            connect={(row) => {
+              setPipeline(null)
+              select(row)
+            }}
+          />
+        ) : selected ? (
           <Add
             repository={selected}
             cancel={() => select(null)}
@@ -219,6 +231,7 @@ function ServerRepositories() {
             index={index}
             busy={busy}
             refresh={reload}
+            pipeline={setPipeline}
             connect={select}
             disconnect={setRemoving}
           />
@@ -322,7 +335,7 @@ function ServerProjects({ projectId, section }) {
                 badge={badge}
               />
               {!rows.length && (
-                <p>{tr('Connect the first Gitea repository to start.')}</p>
+                <p>{tr('Connect a Git repository to get started.')}</p>
               )}
             </>
           ))}
@@ -371,7 +384,9 @@ function DeployMounts({ policy }) {
 type ProjectSource = {
   repo_id: number
   branch?: string
-  policy?: { Branch?: string }
+  repo?: string
+  gitlab?: boolean
+  policy?: { Branch?: string; gitlab?: boolean }
 }
 function Add({
   created,
@@ -387,6 +402,11 @@ function Add({
   const source = repository || base
   const [automatic, setAutomatic] = useState(true)
   const repo_id = source.repo_id
+  const identity = {
+    repo_id,
+    repo: source.repo,
+    gitlab: !!(source.gitlab || source.policy?.gitlab),
+  }
   const [branches, setBranches] = useState([])
   const [branch, setBranch] = useState('')
   const [preview, setPreview] = useState(null)
@@ -396,7 +416,7 @@ function Add({
   const choice = preview?.choices.find((p) => p.environment === environment)
   useEffect(() => {
     let live = true
-    inspectRepository({ repo_id })
+    inspectRepository(identity)
       .then(({ branches }) => {
         if (!live) return
         if (!branches?.length) throw Error(tr('No branch available.'))
@@ -422,7 +442,7 @@ function Add({
     wait(true)
     fail('')
     setPreview(null)
-    inspectRepository({ repo_id, branch })
+    inspectRepository({ ...identity, branch })
       .then((data) => {
         if (live) {
           setPreview(data)
@@ -446,7 +466,7 @@ function Add({
     fail('')
     try {
       const result = await createProject({
-        repo_id,
+        ...identity,
         branch,
         environment,
         sha: preview.sha,
@@ -463,7 +483,7 @@ function Add({
       <h2>{tr('Import project')}</h2>
       <p>
         {tr(
-          'Pilot reads the configuration from the repository and records the webhook with the token of the Gitea provider.',
+          'Pilot reads the repository configuration and registers a webhook using the Git provider token.',
         )}{' '}
         <a
           className="host-link"
@@ -657,14 +677,12 @@ function Detail({ p, section, reload }) {
       else if (result.artifacts_http !== 200 || result.tasks_http !== 200)
         fail(
           tr(
-            'Gitea does not allow reading of executions or artifacts. Check the token of the provider.',
+            'Check the Git provider token and permissions to read builds and artifacts.',
           ),
         )
       else if (result.status === 'success')
         fail(
-          tr(
-            'The job managed. No pilot-release artifact valid for this workflow on the commit',
-          ) +
+          tr('No valid release artifact for commit') +
             ' ' +
             short(result.sha) +
             '.',
@@ -672,7 +690,7 @@ function Detail({ p, section, reload }) {
       else
         report(
           result.status
-            ? tr('Status on Gitea ·') + ' ' + result.status
+            ? tr('Status') + ' ·' + ' ' + result.status
             : tr('No build push found for') +
                 ' ' +
                 short(result.sha) +
@@ -791,7 +809,9 @@ function Detail({ p, section, reload }) {
             <div className="mg-buttons">
               <Button variant="secondary" disabled={busy} onClick={checkBuild}>
                 <RefreshCw />
-                {tr('Check build on Gitea')}
+                {policy.gitlab
+                  ? tr('Check build on GitLab')
+                  : tr('Check build on Gitea')}
               </Button>
               <small>
                 {tr('Check the latest commit')} {p.branch}{' '}
@@ -804,7 +824,7 @@ function Detail({ p, section, reload }) {
             <div>
               <small>
                 <GitCommitHorizontal />
-                {tr('Gitea Actions')}
+                {policy.gitlab ? 'GitLab CI/CD' : tr('Gitea Actions')}
               </small>
               <strong>
                 {p.builds[0]
@@ -1079,9 +1099,12 @@ function Detail({ p, section, reload }) {
                 <Webhook p={p} reload={reload} />
               ) : (
                 <>
-                  <h3>{tr('Gitea webhook')}</h3>
+                  <h3>
+                    {p.policy.gitlab ? 'Webhook GitLab' : tr('Gitea webhook')}
+                  </h3>
                   <code>
-                    {location.origin}/api/projects/{p.id}/gitea
+                    {location.origin}/api/projects/{p.id}/
+                    {p.policy.gitlab ? 'gitlab' : 'gitea'}
                   </code>
                 </>
               )}
@@ -1156,7 +1179,7 @@ function Detail({ p, section, reload }) {
               )}
             </details>
           ))}
-          <h3>{tr('Gitea build')}</h3>
+          <h3>{p.policy.gitlab ? 'GitLab CI/CD' : tr('Gitea build')}</h3>
           {p.builds.map((x) => (
             <div className="project-ref" key={x.key}>
               <strong>
@@ -1201,7 +1224,7 @@ function Webhook({ p, reload }) {
   }
   return (
     <div className="project-hook">
-      <h3>{tr('Gitea webhook')}</h3>
+      <h3>{p.policy.gitlab ? 'Webhook GitLab' : tr('Gitea webhook')}</h3>
       <Badge tone={hook.registered ? 'success' : 'warning'}>
         {hook.registered ? tr('Registered') : tr('To register')}
       </Badge>
@@ -1213,7 +1236,7 @@ function Webhook({ p, reload }) {
       {hook.local && (
         <Alert tone="warning">
           {tr(
-            'Pilot’s public URL points to this computer. A remote Gitea server cannot reach it.',
+            'Pilot’s public URL points to this computer. Remote Git servers cannot reach it.',
           )}
         </Alert>
       )}
@@ -1327,7 +1350,7 @@ function ProjectSecrets({ p, reload, save, busy, children }) {
       {p.policy.imported && (
         <p>
           {tr(
-            'The connector uses the token of the provider Gitea. Pilot manages the signature of the webhook.',
+            'Pilot uses the Git provider token and manages webhook authentication.',
           )}
         </p>
       )}
@@ -1336,7 +1359,7 @@ function ProjectSecrets({ p, reload, save, busy, children }) {
           <h3>{tr('Connector credentials')}</h3>
           <p>
             {tr(
-              'The webhook key requires at least 32 bytes. Gitea token must have read access to the repository and Actions.',
+              'The webhook key requires at least 32 bytes. The Git token needs read access to the repository and builds.',
             )}
           </p>
           {['hook', 'reader', 'registry'].map((kind) => {

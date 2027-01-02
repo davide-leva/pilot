@@ -1,0 +1,24 @@
+'{{.Workflow}}':
+  stage: build
+{{if .Runner}}  tags: ['{{.Runner}}']
+{{end}}  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "{{.Branch}}"'
+  script:
+    - |
+      set -eu
+{{if .Test}}      {{.Test}}
+{{end}}      export DOCKER_CONFIG="$(mktemp -d)"
+      trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+      printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+      image="$CI_REGISTRY_IMAGE/{{.Package}}"
+      docker buildx build --push --platform {{.Platform}} --provenance=false --sbom=false \
+        --label "org.opencontainers.image.revision=$CI_COMMIT_SHA" \
+        --metadata-file "$DOCKER_CONFIG/result.json" -f '{{.Dockerfile}}' \
+        -t "$image:$CI_COMMIT_SHA"{{if .Latest}} -t "$image:latest"{{end}} '{{.Context}}'
+      digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$DOCKER_CONFIG/result.json")"
+      jq -n --argjson run_id "$CI_PIPELINE_ID" --arg sha "$CI_COMMIT_SHA" \
+        --arg image "$image" --arg digest "$digest" \
+        '{run_id:$run_id,sha:$sha,image:$image,digest:$digest}' > release.json
+  artifacts:
+    name: pilot-release
+    paths: [release.json]

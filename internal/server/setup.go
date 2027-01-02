@@ -190,8 +190,14 @@ func (in setupOptions) changes() (map[string]string, error) {
 			return nil, errors.New("Usa un indirizzo nella forma host:porta")
 		}
 		return map[string]string{"address": in.Address}, nil
-	case "npm", "gitea":
-		if !catalog.ValidEndpoint(in.URL) || in.Section == "gitea" && !secureEndpoint(in.URL) {
+	case "gitlab", "gitea":
+		u, err := url.Parse(strings.TrimRight(in.URL, "/"))
+		if err != nil || !secureEndpoint(in.URL) || u.String() != u.Scheme+"://"+u.Host {
+			return nil, invalid
+		}
+		return map[string]string{"PILOT_GIT_PROVIDER": in.Section, "PILOT_" + strings.ToUpper(in.Section) + "_URL": u.String()}, nil
+	case "npm":
+		if !catalog.ValidEndpoint(in.URL) {
 			return nil, invalid
 		}
 		return map[string]string{"PILOT_" + strings.ToUpper(in.Section) + "_URL": strings.TrimRight(in.URL, "/")}, nil
@@ -269,7 +275,7 @@ func (a api) options(v *secrets.Vault) http.HandlerFunc {
 			// Older setup forms saved a read-only override on every provider change.
 			delete(values, "PILOT_AI_MODE")
 		}
-		syncHooks := in.Section == "gitea" || in.Section == "instance" && values["url"] != changes["url"]
+		syncHooks := in.Section == "gitlab" || in.Section == "gitea" || in.Section == "instance" && values["url"] != changes["url"]
 		for key, val := range changes {
 			values[key] = val
 		}
@@ -290,6 +296,8 @@ func (a api) options(v *secrets.Vault) http.HandlerFunc {
 			ref = "secret://monitor/" + strings.ToLower(in.Channel)
 		case in.Section == "assistant" && in.Provider == "openai":
 			ref = secrets.OpenAIRef
+		case in.Section == "gitlab":
+			ref = secrets.GitLabRef
 		case in.Section == "gitea":
 			ref = secrets.GiteaRef
 		}
@@ -325,6 +333,9 @@ func (a api) options(v *secrets.Vault) http.HandlerFunc {
 func checkIntegration(ctx context.Context, in setupOptions) error {
 	var endpoint, auth string
 	switch {
+	case in.Section == "gitlab":
+		endpoint = strings.TrimRight(in.URL, "/") + "/api/v4/user"
+		auth = "Bearer " + in.Token
 	case in.Section == "gitea":
 		endpoint = strings.TrimRight(in.URL, "/") + "/api/v1/user/repos?limit=1"
 		auth = "token " + in.Token
@@ -362,6 +373,16 @@ func checkIntegration(ctx context.Context, in setupOptions) error {
 		return errors.New("Verifica fallita. Controlla indirizzo e modello.")
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(nil, res.Body, 2<<20))
+	if in.Section == "gitlab" {
+		var user struct {
+			ID       int64
+			Username string
+		}
+		if dec.Decode(&user) == nil && user.ID > 0 && user.Username != "" {
+			return nil
+		}
+		return errors.New("Account GitLab non disponibile")
+	}
 	if in.Section == "gitea" {
 		var repos []json.RawMessage
 		if dec.Decode(&repos) == nil && repos != nil {

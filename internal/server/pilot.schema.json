@@ -24,7 +24,7 @@
             "required": ["event", "workflow", "branch"],
             "properties": {
               "event": {"const": "build.success"},
-              "workflow": {"type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$", "description": "Workflow filename in .gitea/workflows without the .yml extension."},
+              "workflow": {"type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}$", "description": "GitLab CI job name or Gitea workflow filename without the .yml extension."},
               "branch": {"type": "string", "maxLength": 240, "pattern": "^(?!.*[.][.])[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100}(/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,100})*$"}
             }
           }

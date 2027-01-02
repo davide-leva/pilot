@@ -11,7 +11,7 @@ Inizia con un solo host Linux. Quando compare in **Panoramica**, puoi esplorare 
 | Esplorare l’infrastruttura | [Host e file](#host) · [Rete](#rete) · [Proxmox VE](#proxmox-ve) · [Docker](#docker) |
 | Rendere disponibile un servizio | [Pubblicazione](#pubblicazione) · [DNS, proxy e certificati](#risorse) |
 | Capire cosa non funziona | [Dipendenze](#dipendenze) · [Monitoraggio](#monitoraggio) · [Attività e log](#attività) |
-| Rilasciare una versione | [Secret](#secret) · [Gitea e deployment](#progetti) |
+| Rilasciare una versione | [Secret](#secret) · [Git e deployment](#progetti) |
 | Amministrare Pilot | [Assistente e MCP](#assistente-e-mcp) · [Backup e ripristino](#backup) |
 
 ## Primo accesso
@@ -193,13 +193,17 @@ Collega il secret allo stack o al servizio di destinazione e alla variabile d’
 
 ## Progetti
 
-Collega Gitea in **Impostazioni → Provider**. Gitea Actions prepara le immagini. Pilot verifica la build e la distribuisce sull’host autorizzato.
+In **Impostazioni → Provider**, apri la sezione Git e scegli **Gitea** o **GitLab**. Se hai già configurato Gitea, apri la scheda Gitea per cambiare provider. Pilot conserva progetti e cronologia del provider precedente e sospende la ricezione delle sue build. Per riattivarlo, selezionalo e verifica di nuovo le credenziali.
+
+Per GitLab inserisci l’URL HTTPS dell’istanza, ad esempio `https://gitlab.com`, e un token con ambito `api`. Per gestire i webhook servono i permessi di Maintainer sul progetto e un URL pubblico HTTPS di Pilot raggiungibile da GitLab. Per le immagini private abilita `read_registry`, imposta `private_registry: true` in `pilot.yml` e configura l’accesso Docker sull’host.
+
+In **Deployment → Repository → Pipeline** puoi proporre una merge request con `.gitlab-ci.yml`. Se il file esiste, integra il job dell’anteprima nel file esistente. Nel campo `workflow` del trigger indica il nome del job, ad esempio `build`. Il job deve pubblicare `release.json` alla radice degli artefatti. Vedi [configurazione GitLab](REFERENCE.md#gitlab).
 
 ![Repository con il progetto Studio collegato al ramo main e all’ambiente di produzione](assets/guide/pipeline-it.png)
 
 1. **Prepara il repository.** Aggiungi [pilot.yml](examples/bank/.pilot/production/pilot.yml) e [compose.yml](examples/bank/.pilot/production/compose.yml) in `.pilot/production/`. Controlla host, stack e percorsi dei volumi. Autorizza solo repository fidati perché le cartelle montate possono esporre file dell’host.
 2. **Importa.** In **Deployment → Repository**, cerca per nome, premi **Importa** e scegli ramo e ambiente. Deseleziona il deploy automatico per gestire manualmente il primo rilascio. La sola importazione lascia invariati i container.
-3. **Collega le build.** Apri **Progetti**, scegli il progetto e registra il webhook. **Verifica build su Gitea** cerca una versione verificata senza avviare il deploy. Se non ne trovi, controlla il ramo e [l’artefatto della build](REFERENCE.md#recover-a-build-from-gitea).
+3. **Collega le build.** Apri **Progetti**, scegli il progetto e registra il webhook. **Verifica build su GitLab** o **Verifica build su Gitea** cerca una versione verificata senza avviare il deploy. Se non ne trovi, controlla il ramo e [l’artefatto della build](REFERENCE.md#recover-a-build-from-gitea).
 
 ![Riepilogo di Studio con verifica della build, autorizzazioni, secret e piano di deploy](assets/guide/project-it.png)
 

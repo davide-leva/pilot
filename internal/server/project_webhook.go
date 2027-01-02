@@ -41,20 +41,24 @@ type remoteHook struct {
 }
 
 func hookBinding(c projects.Connector) string {
+	if c.GitLab {
+		return fmt.Sprintf("gitlab/%s/%d/%s", c.Origin, c.Repository.ID, c.Name)
+	}
 	return fmt.Sprintf("%s/%d/%s", c.Origin, c.Repository.ID, c.Name)
 }
 
 func (a api) hookState(ctx context.Context, c projects.Connector) (hookState, error) {
 	var s hookState
 	var base, origin, previous string
+	var gitlab bool
 	var id sql.NullInt64
-	err := a.db.QueryRowContext(ctx, `SELECT coalesce(settings->>'url',''),coalesce(settings->>'PILOT_GITEA_URL',''),h.hook_id,coalesce(h.callback,''),coalesce(h.issue,''),h.received_at
- FROM pilot_setup LEFT JOIN project_webhooks h ON h.project=$1`, c.Name).Scan(&base, &origin, &id, &previous, &s.Issue, &s.Received)
+	err := a.db.QueryRowContext(ctx, `SELECT coalesce(settings->>'url',''),`+gitSettings+`,h.hook_id,coalesce(h.callback,''),coalesce(h.issue,''),h.received_at
+ FROM pilot_setup LEFT JOIN project_webhooks h ON h.project=$1`, c.Name).Scan(&base, &gitlab, &origin, &id, &previous, &s.Issue, &s.Received)
 	if err != nil {
 		return s, err
 	}
-	if origin != c.Origin {
-		s.Issue = "Il provider Gitea configurato non corrisponde al repository."
+	if gitlab != c.GitLab || origin != c.Origin {
+		s.Issue = "Il provider Git configurato non corrisponde al repository."
 		return s, nil
 	}
 	if !catalog.ValidEndpoint(base) {
@@ -63,7 +67,15 @@ func (a api) hookState(ctx context.Context, c projects.Connector) (hookState, er
 	}
 	u, _ := url.Parse(base)
 	s.Local = strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback()
-	s.URL = strings.TrimRight(base, "/") + "/api/projects/" + c.Name + "/gitea"
+	provider := "gitea"
+	if c.GitLab {
+		if u.Scheme != "https" {
+			s.Issue = "Configura un URL pubblico HTTPS per i webhook GitLab."
+			return s, nil
+		}
+		provider = "gitlab"
+	}
+	s.URL = strings.TrimRight(base, "/") + "/api/projects/" + c.Name + "/" + provider
 	if previous != s.URL {
 		s.Received = nil
 	}
@@ -90,19 +102,22 @@ func hookProblem(code int) error {
 	case 422:
 		return errors.New("Gitea ha rifiutato il webhook. Controlla l’URL pubblico e gli eventi supportati.")
 	}
-	return errors.New("Registrazione del webhook non confermata da Gitea. Riprova.")
+	return errors.New("Registrazione del webhook non confermata dal provider Git. Riprova.")
 }
 
 // Retry an interrupted creation by matching the exact callback, never by
 // repository alone. After a URL change only move the recorded Pilot hook.
-func ensureHook(ctx context.Context, g giteaAPI, repo projects.Repository, callback, previous string, id int64, key []byte) (int64, error) {
+func ensureHook(ctx context.Context, g gitAPI, repo projects.Repository, callback, previous string, id int64, key []byte) (int64, error) {
+	if g.gitlab {
+		return ensureGitLabHook(ctx, g, repo, callback, previous, id, key)
+	}
 	path := "/repos/" + repo.Name
 	var current projects.Repository
 	if code := g.call(ctx, "GET", path, nil, &current); code != 200 {
 		return 0, hookProblem(code)
 	}
 	if current != repo {
-		return 0, errors.New("L’identità del repository Gitea è cambiata.")
+		return 0, errors.New("L’identità del repository Git è cambiata.")
 	}
 	path += "/hooks"
 	var match int64
@@ -159,10 +174,10 @@ func (a api) syncHook(ctx context.Context, v *secrets.Vault, name string) (hookS
 	if err != nil || state.URL == "" {
 		return state, err
 	}
-	origin, token, err := a.giteaReader(ctx, v)
+	origin, gitlab, token, err := a.gitReader(ctx, v)
 	defer clear(token)
-	if err != nil || origin != c.Origin || len(token) == 0 {
-		return hookState{}, errors.New("Verifica il provider Gitea.")
+	if err != nil || gitlab != c.GitLab || origin != c.Origin || len(token) == 0 {
+		return hookState{}, errors.New("Verifica il provider Git.")
 	}
 	// Persist the key before contacting Gitea so retries can reuse it.
 	sealed := v.SealGiteaHook(hookBinding(c), []byte(rand.Text()+rand.Text()))
@@ -179,7 +194,7 @@ func (a api) syncHook(ctx context.Context, v *secrets.Vault, name string) (hookS
 	if err = a.db.QueryRowContext(ctx, "SELECT coalesce(hook_id,0),callback FROM project_webhooks WHERE project=$1", name).Scan(&id, &previous); err != nil {
 		return hookState{}, err
 	}
-	g := giteaAPI{origin: origin, token: string(token), client: giteaClient()}
+	g := gitAPI{gitlab: gitlab, origin: origin, token: string(token), client: gitClient()}
 	saved, problem := ensureHook(ctx, g, c.Repository, state.URL, previous, id, key)
 	if problem != nil {
 		state.Registered = false

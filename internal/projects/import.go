@@ -20,7 +20,13 @@ func (c Connector) Branches(ctx context.Context) ([]Branch, error) {
 	var all []Branch
 	for page := 1; page <= 20; page++ {
 		var batch []Branch
-		if json.Unmarshal(c.git(ctx, fmt.Sprintf("/branches?limit=50&page=%d", page)), &batch) != nil || batch == nil {
+		var data []byte
+		if c.GitLab {
+			data = c.gitLab(ctx, fmt.Sprintf("/repository/branches?per_page=50&page=%d", page))
+		} else {
+			data = c.git(ctx, fmt.Sprintf("/branches?limit=50&page=%d", page))
+		}
+		if json.Unmarshal(data, &batch) != nil || batch == nil {
 			return nil, invalidConfig
 		}
 		for _, b := range batch {
@@ -49,12 +55,26 @@ func validBranch(name string) bool {
 
 func (c Connector) Environments(ctx context.Context, sha string) ([]string, error) {
 	var entries []struct{ Type, Name string }
-	if !commitPattern.MatchString(sha) || json.Unmarshal(c.git(ctx, "/contents/.pilot?ref="+sha), &entries) != nil {
+	if !commitPattern.MatchString(sha) {
+		return nil, invalidConfig
+	}
+	if c.GitLab {
+		for page := 1; page <= 20; page++ {
+			var batch []struct{ Type, Name string }
+			if json.Unmarshal(c.gitLab(ctx, fmt.Sprintf("/repository/tree?path=.pilot&ref=%s&per_page=100&page=%d", sha, page)), &batch) != nil {
+				return nil, invalidConfig
+			}
+			entries = append(entries, batch...)
+			if len(batch) < 100 {
+				break
+			}
+		}
+	} else if json.Unmarshal(c.git(ctx, "/contents/.pilot?ref="+sha), &entries) != nil {
 		return nil, invalidConfig
 	}
 	var names []string
 	for _, e := range entries {
-		if e.Type == "dir" && identifier.MatchString(e.Name) {
+		if (e.Type == "dir" || c.GitLab && e.Type == "tree") && identifier.MatchString(e.Name) {
 			names = append(names, e.Name)
 		}
 	}
@@ -74,7 +94,7 @@ func (c Connector) readImport(ctx context.Context, b Branch, env string) (Config
 	if !identifier.MatchString(env) {
 		return empty, nil, invalidConfig
 	}
-	p := Policy{Imported: true, Environment: env, Branch: b.Name}
+	p := Policy{GitLab: c.GitLab, Imported: true, Environment: env, Branch: b.Name}
 	read := func(name string) []byte { return c.File(ctx, b.Commit.ID, p.Directory()+name+".yml") }
 	raw, stack := read("pilot"), read("compose")
 	var m manifest
@@ -179,15 +199,27 @@ func (c Connector) readImport(ctx context.Context, b Branch, env string) (Config
 	return cfg, raw, nil
 }
 
+func validRepoName(name string, gitlab bool) bool {
+	parts := strings.Split(name, "/")
+	if len(parts) < 2 || (!gitlab && len(parts) != 2) {
+		return false
+	}
+	for _, part := range parts {
+		if !slug.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}
+
 func (c Connector) ValidSource() bool {
-	owner, repo, ok := strings.Cut(c.Repository.Name, "/")
-	return ok && slug.MatchString(owner) && slug.MatchString(repo) && strings.HasPrefix(c.Origin, "https://")
+	return validRepoName(c.Repository.Name, c.GitLab) && strings.HasPrefix(c.Origin, "https://")
 }
 
 // Follows accepts changes inside the authorized deployment boundary.
 // Credentials and infrastructure permissions cannot be expanded by a push.
 func (p Policy) Follows(old Policy) bool {
-	return old.Imported && p.Imported && old.Name == p.Name && old.Environment == p.Environment &&
+	return old.GitLab == p.GitLab && old.Imported && p.Imported && old.Name == p.Name && old.Environment == p.Environment &&
 		old.Branch == p.Branch && old.Workflow == p.Workflow && old.Stack == p.Stack && old.Host == p.Host &&
 		old.Domain == p.Domain && old.Provider == p.Provider && maps.Equal(old.Secrets, p.Secrets) &&
 		old.RegistryPrivate == p.RegistryPrivate && (!p.RegistryPrivate || strings.Split(old.Image, "/")[0] == strings.Split(p.Image, "/")[0])

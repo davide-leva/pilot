@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Configuration binds a reviewed policy to its Gitea origin and repository ID.
+// Configuration binds a reviewed policy to its Git origin and repository ID.
 type Configuration struct {
 	Policy
 	Origin          string
@@ -40,17 +40,17 @@ func Configurations(raw string) ([]Configuration, error) {
 	}
 	names := map[string]bool{}
 	for _, c := range configs {
-		owner, repo, ok := strings.Cut(c.Repo, "/")
+
 		u, err := url.Parse(c.Origin)
 		validOrigin := err == nil && u.Scheme == "https" && u.Hostname() != "" && c.Origin == "https://"+u.Host
-		validRepo := ok && slug.MatchString(owner) && slug.MatchString(repo) && c.RepoID > 0 && slug.MatchString(c.Workflow) && validBranch(c.Branch)
+		validRepo := validRepoName(c.Repo, c.GitLab) && c.RepoID > 0 && slug.MatchString(c.Workflow) && validBranch(c.Branch)
 		validTarget := (c.Environment == "" || identifier.MatchString(c.Environment)) && identifier.MatchString(c.Name) && !names[c.Name] && slug.MatchString(c.Host) && identifier.MatchString(c.Stack) && identifier.MatchString(c.Service) && imageName.MatchString(c.Image)
 		if !validOrigin || !validRepo || !validTarget || !c.validResources() {
 			return nil, invalidConfig
 		}
 		names[c.Name] = true
 		for variable, ref := range c.Secrets {
-			if !variableName.MatchString(variable) || !secretName.MatchString(ref) || ref == "secret://pilot/gitea" || ref == "secret://pilot/openai" || ref == "secret://assistant/openai" || strings.HasPrefix(ref, "secret://monitor/") || strings.HasPrefix(ref, "secret://git-") {
+			if !variableName.MatchString(variable) || !secretName.MatchString(ref) || ref == "secret://pilot/gitlab" || ref == "secret://pilot/gitea" || ref == "secret://pilot/openai" || ref == "secret://assistant/openai" || strings.HasPrefix(ref, "secret://monitor/") || strings.HasPrefix(ref, "secret://git-") {
 				return nil, invalidConfig
 			}
 		}

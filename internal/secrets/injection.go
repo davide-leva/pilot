@@ -31,7 +31,7 @@ func (v *Vault) WithEnvironment(ctx context.Context, tx *sql.Tx, pins map[string
 	}()
 	for _, name := range names {
 		p := pins[name]
-		if !variablePattern.MatchString(name) || !refPattern.MatchString(p.Ref) || p.Ref == GiteaRef || p.Ref == OpenAIRef || p.Ref == legacyOpenAIRef || strings.HasPrefix(p.Ref, "secret://monitor/") || strings.HasPrefix(p.Ref, "secret://git-") || p.ID == "" || p.Version < 1 {
+		if !variablePattern.MatchString(name) || !refPattern.MatchString(p.Ref) || p.Ref == GiteaRef || p.Ref == GitLabRef || p.Ref == OpenAIRef || p.Ref == legacyOpenAIRef || strings.HasPrefix(p.Ref, "secret://monitor/") || strings.HasPrefix(p.Ref, "secret://git-") || p.ID == "" || p.Version < 1 {
 			return ErrInvalid
 		}
 		var sealed []byte
