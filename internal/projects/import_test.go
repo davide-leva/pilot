@@ -148,3 +148,24 @@ volumes:
 		t.Fatal("preview changed mounts", stored.StackCompose(nil))
 	}
 }
+
+func TestVariableDeclarations(t *testing.T) {
+	p := Policy{Name: "app", Host: "apps", Stack: "app", Service: "web", Branch: "main", Workflow: "build", Image: "registry.example.org/org/app", Secrets: map[string]string{"KEY": "secret://app/key"}, Variables: map[string]Variable{"TZ": {}, "LOG_LEVEL": {Label: "Livello di log"}}}
+	files := p.Files()
+	check := func() string { return p.Check([]byte(files["pilot.yml"]), []byte(files["compose.yml"])) }
+	if issue := check(); issue != "" || !strings.Contains(files["compose.yml"], "${TZ}") {
+		t.Fatal(issue, files)
+	}
+	files["compose.yml"] = strings.ReplaceAll(files["compose.yml"], "${TZ}", "UTC")
+	if check() == "" {
+		t.Fatal("inline value accepted")
+	}
+	for _, key := range []string{"KEY", "bad-name"} {
+		p.Variables[key] = Variable{}
+		files = p.Files()
+		if check() == "" {
+			t.Fatal("invalid variable accepted", key)
+		}
+		delete(p.Variables, key)
+	}
+}

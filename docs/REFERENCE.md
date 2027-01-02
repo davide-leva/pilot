@@ -382,7 +382,7 @@ Switching providers preserves projects, permissions and history. Pilot stops acc
 
 The agent composes all services in one operation. After the success saves `<folder>/<deploy.stack>/compose.yml` with images for digest and placeholder for secret. The example directory is `/docker/bank`. The values are passed into memory. The local file alone is not enough to restart services that require secret. A pre-existing compound without Pilot header blocks writing.
 
-The format accepts 1 to 32 services with `image` tag-free, optional TCP publication for service in `"8080:80"` and `environment` format with `NAME: ${NAME}` references declared in `secrets`. Each image must be produced by the same execution. For private logs all images must use the same log. Only one proxy destination with a published port is supported for HTTPS input. The `services.<service>.volumes` mounts and the `volumes` global section are also supported. The other Compose fields, including customised networks, are excluded.
+The format accepts 1 to 32 services with `image` tag-free, optional TCP publication for service in `"8080:80"` and `environment` format with `NAME: ${NAME}` references declared in `secrets` or `variables`. Each image must be produced by the same execution. For private logs all images must use the same log. Only one proxy destination with a published port is supported for HTTPS input. The `services.<service>.volumes` mounts and the `volumes` global section are also supported. The other Compose fields, including customised networks, are excluded.
 
 ### Deployment volumes
 
@@ -422,6 +422,29 @@ For monorepe, the workflow must produce a single `pilot-release` artifact contai
   ]
 }
 ```
+
+### Deployment variables
+
+Declare non-sensitive inputs alongside secrets in `.pilot/<environment>/pilot.yml`. The optional `label` changes the field title in Pilot. Without it, the title is the environment variable name.
+
+```yaml
+variables:
+  LOG_LEVEL: {label: Log level}
+  TZ: {}
+secrets:
+  DATABASE_URL: secret://bank/database-url
+```
+
+Reference each name in the `environment` of one or more services in the corresponding `compose.yml`.
+
+```yaml
+environment:
+  LOG_LEVEL: ${LOG_LEVEL}
+  TZ: ${TZ}
+  DATABASE_URL: ${DATABASE_URL}
+```
+
+Pilot stores plain values in the project settings for that environment. All declared inputs require a non-empty value. Use Secrets for confidential data. Changing a value invalidates pending plans and takes effect on the next deployment. After adding or removing variable names, import the updated environment to review the change. Values for unchanged names carry over.
 
 ### Recover a build from Gitea
 

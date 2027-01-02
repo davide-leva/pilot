@@ -1,4 +1,10 @@
 {
+  "Deployment variables": "Deployment-Variablen",
+  "Missing variables": "Fehlende Variablen",
+  "Save deployment variables first.": "Speichere zuerst die Deployment-Variablen.",
+  "Save variables": "Variablen speichern",
+  "Variables saved.": "Variablen gespeichert.",
+  "These values are visible and reused for future deployments of this environment. Store credentials in Secrets.": "Diese Werte sind sichtbar und werden für künftige Deployments dieser Umgebung verwendet. Speichere Zugangsdaten in Secrets.",
   "Git branches": "Git-Zweige",
   "Open merge request on GitLab": "Merge Request auf GitLab öffnen",
   "GitLab job name": "GitLab-Jobname",

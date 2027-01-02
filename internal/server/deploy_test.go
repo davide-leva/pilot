@@ -133,7 +133,9 @@ func TestAutomaticComposeChange(t *testing.T) {
 	cfg.Imported = true
 	cfg.Environment = "prod"
 	cfg.Secrets = nil
-	cfg.Services = map[string]projects.ServiceSpec{"studio": {Image: cfg.Image}}
+	cfg.Variables = map[string]projects.Variable{"MODE": {Label: "Mode"}}
+	env := map[string]string{"MODE": "${MODE}"}
+	cfg.Services = map[string]projects.ServiceSpec{"studio": {Image: cfg.Image, Environment: env}}
 	raw, _ := json.Marshal(cfg)
 	if _, err = db.Exec("INSERT INTO project_configs(name,config) VALUES('studio',$1)", raw); err != nil {
 		t.Fatal(err)
@@ -148,10 +150,10 @@ func TestAutomaticComposeChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO project_settings(scope,project,allowed,automatic) VALUES($1,'studio',true,true)", scopeOf(c)); err != nil {
+	if _, err = db.Exec(`INSERT INTO project_settings(scope,project,allowed,automatic,variable_values) VALUES($1,'studio',true,true,'{"MODE":"prod"}')`, scopeOf(c)); err != nil {
 		t.Fatal(err)
 	}
-	cfg.Services["studio"] = projects.ServiceSpec{Image: c.Image, Volumes: []any{"./data:/data"}}
+	cfg.Services["studio"] = projects.ServiceSpec{Image: c.Image, Environment: env, Volumes: []any{"./data:/data"}}
 	digest := "sha256:" + strings.Repeat("b", 64)
 	delivery := func(run int64, policy projects.Policy) {
 		t.Helper()
@@ -169,7 +171,7 @@ func TestAutomaticComposeChange(t *testing.T) {
 		t.Fatal(updated, err)
 	}
 	grants, err := settings(ctx, db, updated)
-	if err != nil || !grants.Automatic || !grants.Allowed {
+	if err != nil || !grants.Automatic || !grants.Allowed || grants.Values["MODE"] != "prod" {
 		t.Fatal(grants, err)
 	}
 	// A second delivery started verification before the first activation.

@@ -103,6 +103,7 @@ func (c Connector) readImport(ctx context.Context, b Branch, env string) (Config
 		return empty, nil, invalidConfig
 	}
 	p.Name, p.Stack, p.Host, p.Workflow, p.Secrets = m.Name, m.Deploy.Stack, m.Deploy.Host, m.Deploy.Triggers[0].Workflow, m.Secrets
+	p.Variables = m.Variables
 	p.RegistryPrivate = m.PrivateRegistry
 	p.Services = doc.Services
 	p.Volumes = doc.Volumes
@@ -121,14 +122,14 @@ func (c Connector) readImport(ctx context.Context, b Branch, env string) (Config
 			ports[pub] = true
 		}
 		for key, value := range s.Environment {
-			if p.Secrets[key] == "" || value != "${"+key+"}" {
+			if !p.Declares(key) || value != "${"+key+"}" {
 				return empty, nil, invalidConfig
 			}
 			used[key] = true
 		}
 		names = append(names, name)
 	}
-	if len(used) != len(p.Secrets) {
+	if len(used) != len(p.Secrets)+len(p.Variables) {
 		return empty, nil, invalidConfig
 	}
 	sort.Strings(names)
@@ -219,6 +220,14 @@ func (c Connector) ValidSource() bool {
 // Follows accepts changes inside the authorized deployment boundary.
 // Credentials and infrastructure permissions cannot be expanded by a push.
 func (p Policy) Follows(old Policy) bool {
+	if len(old.Variables) != len(p.Variables) {
+		return false
+	}
+	for key := range old.Variables {
+		if _, ok := p.Variables[key]; !ok {
+			return false
+		}
+	}
 	return old.GitLab == p.GitLab && old.Imported && p.Imported && old.Name == p.Name && old.Environment == p.Environment &&
 		old.Branch == p.Branch && old.Workflow == p.Workflow && old.Stack == p.Stack && old.Host == p.Host &&
 		old.Domain == p.Domain && old.Provider == p.Provider && maps.Equal(old.Secrets, p.Secrets) &&

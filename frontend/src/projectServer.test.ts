@@ -117,3 +117,26 @@ test('Deployment health path stays on the approved HTTPS origin', () => {
   ])
     assert.throws(() => projectInput({ ...values, health }))
 })
+
+test('Plain variables must be complete and stay out of the release plan', () => {
+  const build = {
+    compose: 'services: {}',
+    status: 'verified',
+    current_policy: true,
+  }
+  const data = {
+    policy: {
+      Name: 'studio',
+      variables: { TZ: {}, LOG_LEVEL: { label: 'Livello di log' } },
+    },
+    settings: { allowed: true, revision: 2 },
+    pins: {},
+    builds: [build],
+    variable_values: { TZ: 'Europe/Rome', LOG_LEVEL: '' },
+  }
+  assert.equal(injectionPlan(asProject(data), build), null)
+  data.variable_values.LOG_LEVEL = 'info'
+  const plan = injectionPlan(asProject(data), build)
+  assert.equal(plan.revision, 2)
+  assert.doesNotMatch(JSON.stringify(plan), /Europe|info/)
+})

@@ -12,6 +12,8 @@ async function run(gitlab) {
       sessionStorage.setItem('pilot.session', 'test')
     })
     let saved = false
+    let variableValues = {},
+      revision = 1
     let deployment = null
     let registered = false
     let linked = true,
@@ -90,7 +92,9 @@ async function run(gitlab) {
                   provider.toLowerCase(),
                 registered,
               },
+              variable_values: variableValues,
               policy: {
+                variables: { TZ: {}, LOG_LEVEL: { label: 'Livello di log' } },
                 gitlab,
                 Name: 'studio',
                 Host: 'thinkpad',
@@ -118,7 +122,8 @@ async function run(gitlab) {
                   ]
                 : [],
               settings: {
-                allowed: false,
+                revision,
+                allowed: true,
               },
               blockers: [],
               pins: {},
@@ -186,6 +191,18 @@ async function run(gitlab) {
               }
           break
         case '/api/projects/studio':
+          if (req.method() === 'PUT') {
+            const data = req.postDataJSON()
+            assert.equal(data.revision, revision)
+            assert.deepEqual(data.variables, {
+              TZ: 'Europe/Rome',
+              LOG_LEVEL: 'info',
+            })
+            variableValues = data.variables
+            revision++
+            json = { id: 'projects' }
+            break
+          }
           assert.equal(req.method(), 'DELETE')
           assert.equal(req.headers()['if-match'], 'fixture-scope')
           writes++
@@ -256,6 +273,17 @@ async function run(gitlab) {
     assert.equal(writes, 1)
     await page.goto('https://pilot.test/#/deployment/projects/studio/overview')
     await page.getByText('Nessuna build registrata').waitFor()
+    const level = page.getByLabel('Livello di log', { exact: true })
+    const tz = page.getByLabel('TZ', { exact: true })
+    const saveVariables = button('Salva variabili')
+    await level.fill('info')
+    assert.ok(await saveVariables.isDisabled())
+    await tz.fill('Europe/Rome')
+    await saveVariables.click()
+    await page.getByText('Variabili salvate.').waitFor()
+    await page.reload()
+    assert.equal(await level.inputValue(), 'info')
+    assert.equal(await tz.inputValue(), 'Europe/Rome')
     await page
       .getByText(
         'https://public.example.org/api/projects/studio/' +
@@ -272,6 +300,13 @@ async function run(gitlab) {
     await page.getByText('Esecuzione #32').waitFor()
     await page.getByText(/Nessun deploy avviato/).waitFor()
     assert.equal(checks, 1)
+    assert.equal(await level.inputValue(), 'info')
+    const deploy = button('Verifica e distribuisci')
+    assert.ok(await deploy.isEnabled())
+    await level.fill('debug')
+    assert.ok(await deploy.isDisabled())
+    await button('Annulla').click()
+    assert.equal(await level.inputValue(), 'info')
     const result = page.locator('.deployment-result')
     assert.equal(await result.count(), 0)
     deployment = {

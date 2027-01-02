@@ -19,10 +19,11 @@ import (
 )
 
 type projectSettings struct {
-	Revision  int64 `json:"revision"`
-	Allowed   bool  `json:"allowed"`
-	Resources bool  `json:"resources"`
-	Automatic bool  `json:"automatic"`
+	Values    map[string]string `json:"-"`
+	Revision  int64             `json:"revision"`
+	Allowed   bool              `json:"allowed"`
+	Resources bool              `json:"resources"`
+	Automatic bool              `json:"automatic"`
 }
 type projectQuery interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -134,6 +135,17 @@ func (a api) saveImport(w http.ResponseWriter, r *http.Request, p projects.Confi
 			unavailable(w)
 			return
 		}
+		if len(previous.Variables) > 0 || len(next.Variables) > 0 {
+			// Carry only inputs still declared by the same imported environment.
+			fields, _ := json.Marshal(next.Variables)
+			if _, err = tx.ExecContext(ctx, `INSERT INTO project_settings(scope,project,variable_values)
+   SELECT $2,$3,coalesce(jsonb_object_agg(key,value),'{}') FROM project_settings s, jsonb_each(s.variable_values)
+   WHERE s.scope=$1 AND $4::jsonb ? key
+   ON CONFLICT(scope) DO UPDATE SET variable_values=excluded.variable_values`, scopeOf(previous), scopeOf(next), p.Name, fields); err != nil {
+				unavailable(w)
+				return
+			}
+		}
 		if _, err = tx.ExecContext(ctx, "UPDATE project_configs SET config=$2 WHERE name=$1", p.Name, raw); err != nil {
 			unavailable(w)
 			return
@@ -166,7 +178,11 @@ func (a api) saveImport(w http.ResponseWriter, r *http.Request, p projects.Confi
 }
 func settings(ctx context.Context, q projectQuery, c projects.Connector) (projectSettings, error) {
 	var s projectSettings
-	err := q.QueryRowContext(ctx, "SELECT revision,allowed,resources,automatic FROM project_settings WHERE scope=$1", scopeOf(c)).Scan(&s.Revision, &s.Allowed, &s.Resources, &s.Automatic)
+	var raw []byte
+	err := q.QueryRowContext(ctx, "SELECT revision,allowed,resources,automatic,variable_values FROM project_settings WHERE scope=$1", scopeOf(c)).Scan(&s.Revision, &s.Allowed, &s.Resources, &s.Automatic, &raw)
+	if err == nil {
+		err = json.Unmarshal(raw, &s.Values)
+	}
 	if err == sql.ErrNoRows {
 		err = nil
 	}
@@ -226,8 +242,9 @@ func projectPins(ctx context.Context, q projectQuery, c projects.Connector, choi
 func (a api) projectEdit(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		projectSettings
-		Variable string
-		SecretID string `json:"secret_id"`
+		Variables map[string]string `json:"variables"`
+		Variable  string
+		SecretID  string `json:"secret_id"`
 	}
 	if !bodyJSON(w, r, &in) {
 		fail(w, 400, "Richiesta non valida.")
@@ -256,7 +273,20 @@ func (a api) projectEdit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Il progetto è cambiato. Aggiorna la pagina.")
 		return
 	}
-	if in.Variable != "" {
+	if in.Variables != nil {
+		if in.Variable != "" || in.SecretID != "" || len(c.Variables) == 0 || len(in.Variables) != len(c.Variables) {
+			fail(w, 400, "Variabili non valide.")
+			return
+		}
+		for key, value := range in.Variables {
+			if _, ok := c.Variables[key]; !ok || strings.TrimSpace(value) == "" || strings.ContainsAny(value, "\x00\r\n") {
+				fail(w, 400, "Compila tutte le variabili dichiarate.")
+				return
+			}
+		}
+		data, _ := json.Marshal(in.Variables)
+		_, err = tx.ExecContext(ctx, "UPDATE project_settings SET variable_values=$2 WHERE scope=$1", scope, data)
+	} else if in.Variable != "" {
 		if _, ok := c.Secrets[in.Variable]; !ok {
 			fail(w, 400, "Variabile non autorizzata.")
 			return
@@ -285,7 +315,11 @@ func (a api) projectEdit(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	finishCatalog(w, r, tx, "Project permissions · "+c.Name+" "+in.Variable, "projects")
+	message := "Project permissions · " + c.Name + " " + in.Variable
+	if in.Variables != nil {
+		message = "Project variables · " + c.Name
+	}
+	finishCatalog(w, r, tx, message, "projects")
 }
 
 type injectionPlan struct {
@@ -326,7 +360,16 @@ func (a api) withReleaseEnvironment(ctx context.Context, v *secrets.Vault, c pro
 	if err != nil || !maps.Equal(pins, plan.Pins) {
 		return secrets.ErrStale
 	}
-	if err = v.WithEnvironment(ctx, tx, pins, consume); err != nil {
+	if err = v.WithEnvironment(ctx, tx, pins, func(env [][]byte) error {
+		for key := range c.Variables {
+			value := s.Values[key]
+			if value == "" {
+				return secrets.ErrInvalid
+			}
+			env = append(env, []byte(key+"="+value))
+		}
+		return consume(env)
+	}); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -345,12 +388,12 @@ func (a api) verifyInjection(v *secrets.Vault) http.HandlerFunc {
 			return
 		}
 		err = a.withReleaseEnvironment(r.Context(), v, c, plan, func(env [][]byte) error {
-			if len(env) != len(c.Secrets) {
+			if len(env) != len(c.Secrets)+len(c.Variables) {
 				return secrets.ErrInvalid
 			}
 			for _, entry := range env {
 				key, _, ok := bytes.Cut(entry, []byte("="))
-				if !ok || c.Secrets[string(key)] == "" {
+				if !ok || !c.Declares(string(key)) {
 					return secrets.ErrInvalid
 				}
 			}
@@ -360,6 +403,6 @@ func (a api) verifyInjection(v *secrets.Vault) http.HandlerFunc {
 			secretError(w, err)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"verified": true, "count": len(c.Secrets)})
+		json.NewEncoder(w).Encode(map[string]any{"verified": true, "count": len(c.Secrets) + len(c.Variables)})
 	}
 }

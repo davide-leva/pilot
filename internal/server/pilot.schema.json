@@ -45,6 +45,14 @@
       },
       "dependencies": {"rollback": ["healthcheck"]}
     },
+    "variables": {
+      "type": "object", "propertyNames": {"pattern": "^[A-Z_][A-Z0-9_]{0,127}$"},
+      "description": "Plain environment variables entered in Pilot. Use secrets for credentials.",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "properties": {"label": {"type": "string", "maxLength": 120, "description": "Optional label in the deployment form."}}
+      }
+    },
     "secrets": {
       "type": "object", "propertyNames": {"pattern": "^[A-Z_][A-Z0-9_]{0,127}$"},
       "additionalProperties": {"type": "string", "pattern": "^secret://[a-z0-9][a-z0-9_-]{0,47}/[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,126}$"}

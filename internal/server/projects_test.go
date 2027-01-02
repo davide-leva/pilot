@@ -428,6 +428,12 @@ func TestImportFromRepository(t *testing.T) {
 				http.NotFound(w, r)
 				return
 			}
+			if strings.HasSuffix(path, "/pilot.yml") {
+				data = append(data, []byte("\nvariables:\n  LOG_LEVEL: {label: Livello di log}\n  TZ: {}\n")...)
+			}
+			if strings.HasSuffix(path, "/compose.yml") {
+				data = bytes.Replace(data, []byte("    environment:"), []byte("    environment:\n      TZ: ${TZ}\n      LOG_LEVEL: ${LOG_LEVEL}"), 1)
+			}
 			if sha[0] == 'b' {
 				data = bytes.ReplaceAll(data, []byte("thinkpad"), []byte("other"))
 			}
@@ -495,7 +501,14 @@ func TestImportFromRepository(t *testing.T) {
 	}
 
 	call(t, router, "POST", "projects", before, token, 409)
-	call(t, router, "PUT", "projects/bank", `{"allowed":true,"revision":1}`, token, 200)
+	if imported.Variables["LOG_LEVEL"].Label != "Livello di log" || len(imported.Variables) != 2 {
+		t.Fatal(imported.Variables)
+	}
+	call(t, router, "PUT", "projects/bank", `{"revision":1,"variables":{"DATABASE_URL":"oops","TZ":"UTC"}}`, token, 400)
+	call(t, router, "PUT", "projects/bank", `{"revision":1,"variables":{"LOG_LEVEL":"","TZ":"UTC"}}`, token, 400)
+	call(t, router, "PUT", "projects/bank", `{"revision":1,"variables":{"LOG_LEVEL":"info","TZ":"Europe/Rome"}}`, token, 200)
+	call(t, router, "PUT", "projects/bank", `{"allowed":true,"revision":1}`, token, 409)
+	call(t, router, "PUT", "projects/bank", `{"allowed":true,"revision":2}`, token, 200)
 	sha = strings.Repeat("b", 40)
 	call(t, router, "POST", "projects", before, token, 409)
 	call(t, router, "POST", "projects", body(), token, 200)
@@ -520,11 +533,11 @@ func TestImportFromRepository(t *testing.T) {
 	if err != nil || len(c.Services) != 2 || c.Host != "other" {
 		t.Fatal(c, err)
 	}
-	if grants, err := settings(ctx, db, c); err != nil || grants.Allowed {
+	if grants, err := settings(ctx, db, c); err != nil || grants.Allowed || grants.Values["LOG_LEVEL"] != "info" || grants.Values["TZ"] != "Europe/Rome" {
 		t.Fatal("unexpected grants")
 	}
 	// Even with automatic deployment enabled, manual recovery is idempotent and never schedules a deployment.
-	call(t, router, "PUT", "projects/bank", `{"allowed":true,"automatic":true}`, token, 200)
+	call(t, router, "PUT", "projects/bank", `{"revision":1,"allowed":true,"automatic":true}`, token, 200)
 	digest := "sha256:" + strings.Repeat("c", 64)
 	result := projects.Result{Status: "verified", Digest: digest, Digests: map[string]string{"backend": digest, "frontend": digest}}
 	run := projects.Run{ID: 40, Attempt: 1, SHA: sha}
@@ -536,6 +549,34 @@ func TestImportFromRepository(t *testing.T) {
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM project_builds WHERE project='bank' AND auto_revision IS NULL AND status='verified'").Scan(&count); err != nil || count != 1 {
 		t.Fatal(err, count)
+	}
+	if _, err := v.Apply(ctx, 1, "", "create", secrets.Change{Ref: "secret://bank/database-url", Value: "private"}); err != nil {
+		t.Fatal(err)
+	}
+	a := api{db: db}
+	view, err := a.projectView(ctx, c)
+	if err != nil || view["variable_values"].(map[string]string)["TZ"] != "Europe/Rome" {
+		t.Fatal(err)
+	}
+	plan := injectionPlan{Run: 40, Attempt: 1, SHA: run.SHA, Digest: digest, Revision: 2, Pins: view["pins"].(map[string]secrets.Pin)}
+	for range 2 {
+		err = a.withReleaseEnvironment(ctx, v, c, plan, func(env [][]byte) error {
+			values := map[string]bool{}
+			for _, pair := range env {
+				values[string(pair)] = true
+			}
+			if len(values) != 3 || !values["DATABASE_URL=private"] || !values["TZ=Europe/Rome"] || !values["LOG_LEVEL=info"] {
+				t.Fatal("missing variable or secret")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	call(t, router, "PUT", "projects/bank", `{"revision":2,"variables":{"LOG_LEVEL":"debug","TZ":"UTC"}}`, token, 200)
+	if err = a.withReleaseEnvironment(ctx, v, c, plan, func([][]byte) error { return nil }); err != secrets.ErrStale {
+		t.Fatal("stale plan accepted", err)
 	}
 	run.SHA = strings.Repeat("f", 40)
 	if (api{db: db}).saveCheckedBuild(ctx, c, run, result) == nil {

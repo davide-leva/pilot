@@ -33,6 +33,11 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	for variable := range c.Variables {
+		if grants.Values[variable] == "" {
+			blockers = append(blockers, "Missing variable for "+variable+".")
+		}
+	}
 	for variable, pin := range pins {
 		if pin.Version == 0 {
 			blockers = append(blockers, "Missing secret for "+variable+".")
@@ -126,7 +131,7 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"deployments": history, "files": c.Files(), "settings": grants, "choices": choices, "pins": pins, "origin": c.Origin, "repo": c.Repository.Name, "repo_id": c.Repository.ID, "policy": c.Policy, "versions": versions, "builds": builds, "blockers": blockers, "observed_image": image, "inventory_known": hosts == 1 && fresh && instances <= 1}, nil
+	return map[string]any{"variable_values": grants.Values, "deployments": history, "files": c.Files(), "settings": grants, "choices": choices, "pins": pins, "origin": c.Origin, "repo": c.Repository.Name, "repo_id": c.Repository.ID, "policy": c.Policy, "versions": versions, "builds": builds, "blockers": blockers, "observed_image": image, "inventory_known": hosts == 1 && fresh && instances <= 1}, nil
 }
 
 func (a api) projectList(v *secrets.Vault) http.HandlerFunc {

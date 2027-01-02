@@ -212,6 +212,29 @@ In **Deployment → Repository → Pipeline** puoi proporre una merge request co
 
 Il ritorno a una versione precedente richiede un rilascio compatibile e funzionante. I dati dei volumi restano invariati. Fai un backup prima di migrazioni irreversibili. [Requisiti del deploy](REFERENCE.md#deploy-a-verified-build)
 
+### Variabili di deploy
+
+Per chiedere valori non sensibili a chi esegue il deploy, aggiungi questa sezione a `.pilot/production/pilot.yml`.
+
+```yaml
+variables:
+  LOG_LEVEL:
+    label: Livello di log
+  TZ: {}
+```
+
+Nel servizio interessato di `.pilot/production/compose.yml` usa i nomi delle variabili.
+
+```yaml
+environment:
+  LOG_LEVEL: ${LOG_LEVEL}
+  TZ: ${TZ}
+```
+
+Importa o aggiorna l’ambiente. In **Deployment → Progetti → Riepilogo → Variabili di deploy** trovi i campi **Livello di log** e **TZ**. Se manca la label, Pilot mostra il nome della variabile. Inserisci per esempio `info` e `Europe/Rome`, poi premi **Salva variabili**. Pilot riutilizza i valori per i deploy manuali e automatici di quell’ambiente. Il salvataggio non riavvia i container. Per applicare subito la modifica, ridistribuisci la versione corrente.
+
+Compila tutti i campi prima del deploy. I valori sono visibili in chiaro. Per password e token usa `secrets`. Ogni nome può comparire in una sola delle due sezioni.
+
 ## Assistente e MCP
 
 Se disponibile, attiva l’assistente in **Impostazioni → Assistente**. Scegli tra risposte guidate locali, Ollama e OpenAI. Prima di collegare un modello verifica i limiti di utilizzo e la destinazione dei dati. [Configurazione del server](REFERENCE.md#chat)

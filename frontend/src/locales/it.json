@@ -1,4 +1,10 @@
 {
+  "Deployment variables": "Variabili di deploy",
+  "Missing variables": "Variabili mancanti",
+  "Save deployment variables first.": "Salva prima le variabili di deploy.",
+  "Save variables": "Salva variabili",
+  "Variables saved.": "Variabili salvate.",
+  "These values are visible and reused for future deployments of this environment. Store credentials in Secrets.": "I valori sono visibili e verranno riutilizzati nei prossimi deploy di questo ambiente. Per le credenziali usa Secrets.",
   "Git branches": "Rami Git",
   "Open merge request on GitLab": "Apri la merge request su GitLab",
   "GitLab job name": "Nome del job GitLab",

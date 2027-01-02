@@ -151,15 +151,16 @@ func activateBuild(ctx context.Context, tx *sql.Tx, old, next projects.Connector
 		return sql.ErrNoRows
 	}
 	var resources bool
+	var values []byte
 	err := tx.QueryRowContext(ctx, `UPDATE project_settings SET automatic=false,allowed=false,revision=revision+1
- WHERE scope=$1 AND revision=$2 AND allowed AND automatic RETURNING resources`, before, i.Revision).Scan(&resources)
+ WHERE scope=$1 AND revision=$2 AND allowed AND automatic RETURNING resources,variable_values`, before, i.Revision).Scan(&resources, &values)
 	if err != nil {
 		return err
 	}
 	var revision int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO project_settings(scope,project,allowed,automatic,resources,revision) VALUES($1,$2,true,true,$3,$4)
- ON CONFLICT(scope) DO UPDATE SET project=excluded.project,allowed=true,automatic=true,resources=excluded.resources,
- revision=greatest(project_settings.revision+1,excluded.revision) RETURNING revision`, after, old.Name, resources, i.Revision+1).Scan(&revision)
+	err = tx.QueryRowContext(ctx, `INSERT INTO project_settings(scope,project,allowed,automatic,resources,revision,variable_values) VALUES($1,$2,true,true,$3,$4,$5)
+ ON CONFLICT(scope) DO UPDATE SET project=excluded.project,allowed=true,automatic=true,resources=excluded.resources,variable_values=excluded.variable_values,
+ revision=greatest(project_settings.revision+1,excluded.revision) RETURNING revision`, after, old.Name, resources, i.Revision+1, values).Scan(&revision)
 	if err != nil {
 		return err
 	}

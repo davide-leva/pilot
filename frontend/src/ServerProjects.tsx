@@ -68,13 +68,15 @@ function badge(p) {
     ? p.webhook_incomplete
       ? tr('Webhook to configure')
       : tr('Waiting for build')
-    : !p.builds[0].compose
-      ? status(p.builds[0])
-      : p.missing.length
-        ? tr('Missing Secrets')
-        : !injectionPlan(p, p.builds[0]) || p.blockers.length
-          ? tr('Deploy not available')
-          : tr('Ready to deploy')
+    : p.missingVariables.length
+      ? tr('Missing variables')
+      : !p.builds[0].compose
+        ? status(p.builds[0])
+        : p.missing.length
+          ? tr('Missing Secrets')
+          : !injectionPlan(p, p.builds[0]) || p.blockers.length
+            ? tr('Deploy not available')
+            : tr('Ready to deploy')
   return (
     <Badge
       tone={
@@ -535,6 +537,14 @@ function Add({
           <p>
             {tr('Services ·')} {Object.keys(choice.services).join(', ')}
           </p>
+          {choice.variables && (
+            <p>
+              {tr('Deployment variables')} ·{' '}
+              {Object.keys(choice.variables)
+                .map((name) => choice.variables[name].label?.trim() || name)
+                .join(', ')}
+            </p>
+          )}
           <DeployMounts policy={choice} />
           <small>
             .pilot/{environment}/ · {short(preview.sha)}
@@ -704,7 +714,15 @@ function Detail({ p, section, reload }) {
       wait(false)
     }
   }
-  const plan = injectionPlan(p, b)
+  const [draft, setDraft] = useState<Record<string, string> | null>(null)
+  const [saved, setSaved] = useState(false)
+  const values = draft ?? p.variable_values ?? {}
+  const dirty = p.variableNames.some(
+    (name) => (values[name] ?? '') !== (p.variable_values?.[name] ?? ''),
+  )
+  const complete = p.variableNames.every((name) => values[name]?.trim())
+  const count = p.refs.length + p.variableNames.length
+  const plan = dirty ? null : injectionPlan(p, b)
   async function prepare() {
     wait(true)
     fail('')
@@ -725,6 +743,10 @@ function Detail({ p, section, reload }) {
     try {
       await editProject(p.id, { revision: p.settings.revision, ...fields })
       await reload()
+      if (fields.variables) {
+        setDraft(null)
+        setSaved(true)
+      }
     } catch (e) {
       fail(e.message)
     } finally {
@@ -746,7 +768,7 @@ function Detail({ p, section, reload }) {
   }
   const injection = (
     <>
-      {!!p.refs.length && (
+      {!!count && (
         <>
           <Button variant="secondary" disabled={!plan || busy} onClick={verify}>
             <KeyRound />
@@ -755,9 +777,7 @@ function Detail({ p, section, reload }) {
           {verified === signature && plan ? (
             <Alert tone="success">
               {tr('Pilot has verified')}{' '}
-              {p.refs.length === 1
-                ? tr('a variable')
-                : p.refs.length + (' ' + tr('variables'))}{' '}
+              {count === 1 ? tr('a variable') : count + (' ' + tr('variables'))}{' '}
               {tr('for the release #')}
               {b.number}
               {tr('. No containers were changed.')}
@@ -773,6 +793,10 @@ function Detail({ p, section, reload }) {
             <p>
               {!b?.compose ? (
                 tr('Select a verified release.')
+              ) : p.missingVariables.length || dirty ? (
+                <a className="host-link" href={projectLink(p, 'overview')}>
+                  {tr('Save deployment variables first.')}
+                </a>
               ) : p.missing.length ? (
                 tab === 'secrets' ? (
                   tr('Create or connect missing secret.')
@@ -871,6 +895,67 @@ function Detail({ p, section, reload }) {
           </div>
           <div className="project-columns">
             <section>
+              {!!p.variableNames.length && (
+                <form
+                  className="deployment-variables"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (!busy && complete && dirty) save({ variables: values })
+                  }}
+                >
+                  <h3>{tr('Deployment variables')}</h3>
+                  <small>
+                    {tr(
+                      'These values are visible and reused for future deployments of this environment. Store credentials in Secrets.',
+                    )}
+                  </small>
+                  {p.variableNames.map((name) => {
+                    const label = policy.variables[name].label?.trim() || name
+                    return (
+                      <label key={name}>
+                        <span>
+                          {label}
+                          {label !== name && <code>{name}</code>}
+                        </span>
+                        <input
+                          className="avel-input"
+                          aria-label={label}
+                          required
+                          autoComplete="off"
+                          spellCheck={false}
+                          disabled={busy}
+                          value={values[name] ?? ''}
+                          onChange={(event) => {
+                            setDraft({ ...values, [name]: event.target.value })
+                            setSaved(false)
+                          }}
+                        />
+                      </label>
+                    )
+                  })}
+                  <div className="mg-buttons">
+                    <Button
+                      type="submit"
+                      disabled={busy || !complete || !dirty}
+                    >
+                      {tr('Save variables')}
+                    </Button>
+                    {dirty && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => setDraft(null)}
+                      >
+                        {tr('Cancel')}
+                      </Button>
+                    )}
+                    {saved && (
+                      <small role="status">{tr('Variables saved.')}</small>
+                    )}
+                  </div>
+                </form>
+              )}
               <h3>{tr('Deployment plan')}</h3>
               {latest?.state === 'healthy' && sameRelease(latest, b) && (
                 <p>
@@ -983,7 +1068,7 @@ function Detail({ p, section, reload }) {
                 {p.blockers
                   .filter(
                     (reason) =>
-                      !/^(Missing secret for|Manca il secret per) /.test(
+                      !/^(Missing variable for|Missing secret for|Manca il secret per) /.test(
                         reason,
                       ),
                   )

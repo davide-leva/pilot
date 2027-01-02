@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Configuration binds a reviewed policy to its Git origin and repository ID.
@@ -45,7 +46,7 @@ func Configurations(raw string) ([]Configuration, error) {
 		validOrigin := err == nil && u.Scheme == "https" && u.Hostname() != "" && c.Origin == "https://"+u.Host
 		validRepo := validRepoName(c.Repo, c.GitLab) && c.RepoID > 0 && slug.MatchString(c.Workflow) && validBranch(c.Branch)
 		validTarget := (c.Environment == "" || identifier.MatchString(c.Environment)) && identifier.MatchString(c.Name) && !names[c.Name] && slug.MatchString(c.Host) && identifier.MatchString(c.Stack) && identifier.MatchString(c.Service) && imageName.MatchString(c.Image)
-		if !validOrigin || !validRepo || !validTarget || !c.validResources() {
+		if !validOrigin || !validRepo || !validTarget || !c.validResources() || !c.validVariables() {
 			return nil, invalidConfig
 		}
 		names[c.Name] = true
@@ -56,6 +57,20 @@ func Configurations(raw string) ([]Configuration, error) {
 		}
 	}
 	return configs, nil
+}
+
+func (p Policy) Declares(name string) bool {
+	_, ok := p.Variables[name]
+	return ok || p.Secrets[name] != ""
+}
+
+func (p Policy) validVariables() bool {
+	for key, field := range p.Variables {
+		if _, collision := p.Secrets[key]; collision || !variableName.MatchString(key) || utf8.RuneCountInString(field.Label) > 120 || strings.ContainsAny(field.Label, "\r\n\x00") {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Configuration) validResources() bool {

@@ -13,6 +13,7 @@ import (
 
 // Policy records the imported snapshot. Deployment grants are scoped separately.
 type Policy struct {
+	Variables                                           map[string]Variable       `json:"variables,omitempty"`
 	GitLab                                              bool                      `json:"gitlab,omitempty"`
 	Volumes                                             map[string]map[string]any `json:"volumes,omitempty"`
 	Services                                            map[string]ServiceSpec    `json:"services,omitempty"`
@@ -43,7 +44,13 @@ func (p Policy) Directory() string {
 	return ".pilot/targets/" + p.Environment + "/"
 }
 
+// Variable describes a plain input. Its value belongs to the project settings.
+type Variable struct {
+	Label string `yaml:"label,omitempty" json:"label,omitempty"`
+}
+
 type manifest struct {
+	Variables       map[string]Variable
 	PrivateRegistry bool `yaml:"private_registry"`
 	Version         int
 	Name            string
@@ -133,6 +140,9 @@ func (p Policy) Check(config, stack []byte) string {
 	if t.Event != "build.success" || t.Workflow != p.Workflow || t.Branch != p.Branch {
 		return "Il workflow o il ramo non corrispondono alla regola di Pilot."
 	}
+	if !maps.Equal(m.Variables, p.Variables) || !p.validVariables() {
+		return "Le variabili non corrispondono al manifest autorizzato."
+	}
 	if !maps.Equal(m.Secrets, p.Secrets) {
 		return "Il riferimento al secret non è autorizzato."
 	}
@@ -159,11 +169,11 @@ func (p Policy) Check(config, stack []byte) string {
 	if !ok || len(s.Volumes) > 0 || s.Image != p.Image {
 		return "Il servizio o l’immagine non sono autorizzati."
 	}
-	if len(s.Environment) != len(p.Secrets) {
+	if len(s.Environment) != len(p.Secrets)+len(p.Variables) {
 		return "Il numero di variabili non corrisponde al manifest."
 	}
-	for name := range p.Secrets {
-		if s.Environment[name] != "${"+name+"}" {
+	for name := range s.Environment {
+		if !p.Declares(name) || s.Environment[name] != "${"+name+"}" {
 			return "Le variabili del servizio non corrispondono ai riferimenti autorizzati."
 		}
 	}
@@ -239,6 +249,9 @@ func (p Policy) compose(image string) string {
 	for name := range p.Secrets {
 		env[name] = "${" + name + "}"
 	}
+	for name := range p.Variables {
+		env[name] = "${" + name + "}"
+	}
 	service := map[string]any{"image": image}
 	if len(env) > 0 {
 		service["environment"] = env
@@ -267,6 +280,9 @@ func (p Policy) Files() map[string]string {
 	root := object{"version": 1, "name": p.Name, "deploy": deploy}
 	if p.RegistryPrivate {
 		root["private_registry"] = true
+	}
+	if len(p.Variables) > 0 {
+		root["variables"] = p.Variables
 	}
 	if len(p.Secrets) > 0 {
 		root["secrets"] = p.Secrets

@@ -112,6 +112,10 @@ export function projectInput(values) {
 export function asProject(data) {
   const p = data.policy
   const refs = Object.keys(p.Secrets || {})
+  const variableNames = Object.keys(p.variables || {}).sort()
+  const missingVariables = variableNames.filter(
+    (name) => !data.variable_values?.[name]?.trim(),
+  )
   const missing = refs.filter((k) => !data.pins[k]?.version)
   return {
     ...data,
@@ -123,6 +127,8 @@ export function asProject(data) {
     host: { name: p.Host },
     refs,
     missing,
+    variableNames,
+    missingVariables,
     builds: data.builds.map((b) => ({
       ...b,
       number: b.run_id,
@@ -137,6 +143,7 @@ export function injectionPlan(p, b) {
     !b.current_policy ||
     b.status !== 'verified' ||
     p.missing.length ||
+    p.missingVariables.length ||
     !p.settings.allowed ||
     (p.policy.Domain && !p.settings.resources)
   )

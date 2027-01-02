@@ -218,6 +218,10 @@ Choose **Gitea** or **GitLab** in **Settings → Provider**. Open the current pr
 
 Rollback depends on a compatible healthy release. It does not restore volume data. Back up data before irreversible migrations. [Deployment requirements](REFERENCE.md#deploy-a-verified-build)
 
+### Deployment variables
+
+Declare plain inputs in `.pilot/production/pilot.yml` and reference them in the service’s Compose environment. See the [manifest example](REFERENCE.md#deployment-variables). Import or update the environment, then open **Deployment → Projects → Summary → Deployment variables**. Complete the fields and choose **Save variables**. The next manual or automatic deployment uses the saved values. Redeploy the current release to apply changes immediately. Keep credentials in **Secrets**.
+
 ## Assistant and MCP
 
 Enable the assistant in **Settings → Assistant** if available. Choose guided local answers, Ollama or OpenAI. Check usage limits and where data goes before connecting a model. [Server configuration](REFERENCE.md#chat)
