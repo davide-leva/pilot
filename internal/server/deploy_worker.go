@@ -37,6 +37,7 @@ func (x executor) apply(ctx context.Context, id string, c projects.Connector, p 
 			return err
 		}
 		defer end()
+		c.Policy = c.WithPublishedPorts(p.PublishedPorts)
 		cmd := &pb.DeployCommand{Id: id, Stack: c.Stack, Service: c.Service, Image: p.Target, Port: int32(c.Port), Publish: int32(c.Publish), Environment: env, Expires: time.Now().Add(90 * time.Second).Unix()}
 		if c.Imported {
 			if c.StackCompose(p.Digests) == "" || p.Digests == nil {
@@ -126,7 +127,7 @@ func rollbackReason(c projects.Connector, p releasePlan, previous *releasePlan) 
 		return "Automatic rollback is disabled."
 	case previous == nil:
 		return "No healthy release to restore."
-	case previous.Agent != p.Agent || previous.HostID != p.HostID || previous.Target != p.Before || previous.Scope != p.Scope:
+	case !reflect.DeepEqual(previous.PublishedPorts, p.PublishedPorts) || previous.Agent != p.Agent || previous.HostID != p.HostID || previous.Target != p.Before || previous.Scope != p.Scope:
 		return "The target has changed since the last healthy release."
 	}
 	return ""

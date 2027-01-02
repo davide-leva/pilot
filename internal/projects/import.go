@@ -108,7 +108,7 @@ func (c Connector) readImport(ctx context.Context, b Branch, env string) (Config
 	p.Services = doc.Services
 	p.Volumes = doc.Volumes
 	var names []string
-	ports := map[int]bool{}
+	ports := map[string]bool{}
 	used := map[string]bool{}
 	for name, s := range doc.Services {
 		if !identifier.MatchString(name) || !imageName.MatchString(s.Image) || len(s.Ports) > 1 {
@@ -116,10 +116,20 @@ func (c Connector) readImport(ctx context.Context, b Branch, env string) (Config
 		}
 		if len(s.Ports) > 0 {
 			pub, port := s.Binding()
-			if pub < 1 || pub > 65535 || port < 1 || port > 65535 || ports[pub] || s.Ports[0] != fmt.Sprintf("%d:%d", pub, port) {
+			host := fmt.Sprint(pub)
+			if key := s.portVariable(); key != "" {
+				if _, ok := p.Variables[key]; !ok {
+					return empty, nil, invalidConfig
+				}
+				used[key] = true
+				host = "${" + key + "}"
+			} else if pub < 1 || pub > 65535 {
 				return empty, nil, invalidConfig
 			}
-			ports[pub] = true
+			if port < 1 || port > 65535 || ports[host] || s.Ports[0] != fmt.Sprintf("%s:%d", host, port) {
+				return empty, nil, invalidConfig
+			}
+			ports[host] = true
 		}
 		for key, value := range s.Environment {
 			if !p.Declares(key) || value != "${"+key+"}" {

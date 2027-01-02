@@ -169,3 +169,74 @@ func TestVariableDeclarations(t *testing.T) {
 		delete(p.Variables, key)
 	}
 }
+
+func TestImportPublishedPort(t *testing.T) {
+	manifest := `version: 1
+name: sample
+private_registry: true
+variables:
+  DEPLOY_PORT:
+    label: Porta di deploy
+deploy:
+  host: thinkpad
+  stack: sample
+  compose: compose.yml
+  triggers:
+    - event: build.success
+      workflow: build-image
+      branch: master
+`
+	compose := `services:
+  homepage:
+    image: registry.example.org/team/sample
+    ports:
+      - "${DEPLOY_PORT}:8080"
+`
+	checkPublishedPort(t, manifest, compose)
+}
+
+func checkPublishedPort(t *testing.T, manifest, compose string) {
+	fixture := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v4/projects/7/repository/files/.pilot/production/pilot.yml/raw":
+			fmt.Fprint(w, manifest)
+		case "/api/v4/projects/7/repository/files/.pilot/production/compose.yml/raw":
+			fmt.Fprint(w, compose)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer fixture.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = fixture.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+	c := Connector{Origin: fixture.URL, Policy: Policy{GitLab: true}, Repository: Repository{ID: 7, Name: "team/sample"}}
+	branch := Branch{Name: "master"}
+	branch.Commit.ID = strings.Repeat("a", 40)
+	cfg, err := c.Import(t.Context(), branch, "production")
+	if err != nil || cfg.Variables["DEPLOY_PORT"].Label != "Porta di deploy" {
+		t.Fatal(cfg, err)
+	}
+	for _, raw := range []string{"", "0", "65536", "1:80", "-1", "09090"} {
+		if _, err := cfg.PublishedPorts(map[string]string{"DEPLOY_PORT": raw}); err == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+	values := map[string]string{"DEPLOY_PORT": "9090"}
+	ports, err := cfg.PublishedPorts(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := cfg.WithPublishedPorts(ports)
+	if resolved.Publish != 9090 || resolved.Port != 8080 || !strings.Contains(resolved.StackCompose(nil), "9090:8080") || cfg.Services["homepage"].Ports[0] != "${DEPLOY_PORT}:8080" {
+		t.Fatal(resolved.StackCompose(nil))
+	}
+	cfg.Services["other"] = ServiceSpec{Ports: []string{"9090:80"}}
+	if _, err := cfg.PublishedPorts(values); err == nil {
+		t.Fatal("port collision accepted")
+	}
+	compose = strings.ReplaceAll(compose, "DEPLOY_PORT", "UNKNOWN")
+	if _, err := c.Import(t.Context(), branch, "production"); err == nil {
+		t.Fatal("undeclared port accepted")
+	}
+}

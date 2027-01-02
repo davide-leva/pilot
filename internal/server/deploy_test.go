@@ -133,9 +133,10 @@ func TestAutomaticComposeChange(t *testing.T) {
 	cfg.Imported = true
 	cfg.Environment = "prod"
 	cfg.Secrets = nil
-	cfg.Variables = map[string]projects.Variable{"MODE": {Label: "Mode"}}
+	cfg.Variables = map[string]projects.Variable{"MODE": {Label: "Mode"}, "DEPLOY_PORT": {}}
+	ports := []string{"${DEPLOY_PORT}:8080"}
 	env := map[string]string{"MODE": "${MODE}"}
-	cfg.Services = map[string]projects.ServiceSpec{"studio": {Image: cfg.Image, Environment: env}}
+	cfg.Services = map[string]projects.ServiceSpec{"studio": {Image: cfg.Image, Ports: ports, Environment: env}}
 	raw, _ := json.Marshal(cfg)
 	if _, err = db.Exec("INSERT INTO project_configs(name,config) VALUES('studio',$1)", raw); err != nil {
 		t.Fatal(err)
@@ -146,14 +147,15 @@ func TestAutomaticComposeChange(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO hosts(hostname) VALUES('test-agent');
  INSERT INTO agents(id,host_id,certificate_hash,last_seen,capabilities) VALUES('agent',1,'hash',now(),ARRAY['compose.deploy.v3']);
+ INSERT INTO host_samples(host_id,collected_at,address,metrics) VALUES(1,now(),'192.0.2.1','{"network":{"listeners_available":true,"listeners":[]}}');
  INSERT INTO docker_environments(host_id,local_id,available,collected_at,containers) VALUES(1,'local',true,now(),'[]')`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`INSERT INTO project_settings(scope,project,allowed,automatic,variable_values) VALUES($1,'studio',true,true,'{"MODE":"prod"}')`, scopeOf(c)); err != nil {
+	if _, err = db.Exec(`INSERT INTO project_settings(scope,project,allowed,automatic,variable_values) VALUES($1,'studio',true,true,'{"MODE":"prod","DEPLOY_PORT":"9080"}')`, scopeOf(c)); err != nil {
 		t.Fatal(err)
 	}
-	cfg.Services["studio"] = projects.ServiceSpec{Image: c.Image, Environment: env, Volumes: []any{"./data:/data"}}
+	cfg.Services["studio"] = projects.ServiceSpec{Image: c.Image, Ports: ports, Environment: env, Volumes: []any{"./data:/data"}}
 	digest := "sha256:" + strings.Repeat("b", 64)
 	delivery := func(run int64, policy projects.Policy) {
 		t.Helper()
@@ -183,7 +185,7 @@ func TestAutomaticComposeChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state, msg string
-	if err = db.QueryRow("SELECT state,message FROM deployments WHERE project='studio' AND plan->>'run_id'='6'").Scan(&state, &msg); err != nil || state != "queued" {
+	if err = db.QueryRow("SELECT state,message FROM deployments WHERE project='studio' AND plan->>'run_id'='6' AND plan->'published_ports'->>'studio'='9080'").Scan(&state, &msg); err != nil || state != "queued" {
 		t.Fatal(err, state, msg)
 	}
 	if err = x.schedule(ctx, e); !errors.Is(err, sql.ErrNoRows) {

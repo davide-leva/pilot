@@ -231,6 +231,8 @@ environment:
   TZ: ${TZ}
 ```
 
+Per scegliere la porta dell’host dalla UI, aggiungi `DEPLOY_PORT: {label: Porta di deploy}` sotto `variables` e usa `ports: ["${DEPLOY_PORT}:8080"]` nel servizio Compose. Inserisci una porta libera da 1 a 65535. La porta interna resta `8080`.
+
 Importa o aggiorna l’ambiente. In **Deployment → Progetti → Riepilogo → Variabili di deploy** trovi i campi **Livello di log** e **TZ**. Se manca la label, Pilot mostra il nome della variabile. Inserisci per esempio `info` e `Europe/Rome`, poi premi **Salva variabili**. Pilot riutilizza i valori per i deploy manuali e automatici di quell’ambiente. Il salvataggio non riavvia i container. Per applicare subito la modifica, ridistribuisci la versione corrente.
 
 Compila tutti i campi prima del deploy. I valori sono visibili in chiaro. Per password e token usa `secrets`. Ogni nome può comparire in una sola delle due sezioni.

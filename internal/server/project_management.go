@@ -284,6 +284,10 @@ func (a api) projectEdit(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if _, err := c.PublishedPorts(in.Variables); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
 		data, _ := json.Marshal(in.Variables)
 		_, err = tx.ExecContext(ctx, "UPDATE project_settings SET variable_values=$2 WHERE scope=$1", scope, data)
 	} else if in.Variable != "" {
@@ -359,6 +363,9 @@ func (a api) withReleaseEnvironment(ctx context.Context, v *secrets.Vault, c pro
 	pins, err := projectPins(ctx, tx, c, choices)
 	if err != nil || !maps.Equal(pins, plan.Pins) {
 		return secrets.ErrStale
+	}
+	if _, err = c.PublishedPorts(s.Values); err != nil {
+		return secrets.ErrInvalid
 	}
 	if err = v.WithEnvironment(ctx, tx, pins, func(env [][]byte) error {
 		for key := range c.Variables {

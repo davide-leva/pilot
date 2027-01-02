@@ -435,7 +435,7 @@ secrets:
   DATABASE_URL: secret://bank/database-url
 ```
 
-Reference each name in the `environment` of one or more services in the corresponding `compose.yml`.
+Reference names in the service’s `environment` in the corresponding `compose.yml`. A plain variable can also set the host port with `ports: ["${DEPLOY_PORT}:8080"]`. Declare `DEPLOY_PORT` under `variables` and enter a unique port from 1 to 65535. The container port stays fixed.
 
 ```yaml
 environment:

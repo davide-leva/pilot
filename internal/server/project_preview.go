@@ -15,13 +15,18 @@ import (
 // The preview deliberately reads metadata only. In particular it cannot
 // decrypt any of the application's variables, even on a verified release.
 func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]any, error) {
-	builds, err := a.builds(ctx, c)
-	if err != nil {
-		return nil, err
-	}
 	blockers := []string{}
 	versions := map[string]int64{}
 	grants, err := settings(ctx, a.db, c)
+	if err != nil {
+		return nil, err
+	}
+	ports, portErr := c.PublishedPorts(grants.Values)
+	if portErr != nil {
+		blockers = append(blockers, portErr.Error())
+	}
+	resolved := c.WithPublishedPorts(ports)
+	builds, err := a.builds(ctx, c, resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +52,7 @@ func (a api) projectView(ctx context.Context, c projects.Connector) (map[string]
 	var hosts, instances int
 	var fresh, conflict, listeners bool
 	var image string
-	services := c.Services
+	services := resolved.Services
 	if len(services) == 0 {
 		services = map[string]projects.ServiceSpec{c.Service: {}}
 	}

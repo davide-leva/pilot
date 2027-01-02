@@ -109,6 +109,7 @@ func (x executor) resources(ctx context.Context, c projects.Connector) (releaseR
 	return r, nil
 }
 func (x executor) reconcileRelease(ctx context.Context, c projects.Connector, p releasePlan) (releaseResources, bool) {
+	c.Policy = c.WithPublishedPorts(p.PublishedPorts)
 	r, err := x.resources(ctx, c)
 	if err != nil || !reflect.DeepEqual(r.steps, p.Resources) {
 		return r, false

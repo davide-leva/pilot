@@ -14,7 +14,8 @@ import (
 )
 
 type releasePlan struct {
-	Digests map[string]string `json:"digests,omitempty"`
+	PublishedPorts map[string]int    `json:"published_ports,omitempty"`
+	Digests        map[string]string `json:"digests,omitempty"`
 	injectionPlan
 	Irreversible bool           `json:"irreversible"`
 	Resources    []resourceStep `json:"resources"`
@@ -62,6 +63,11 @@ func (a executor) review(ctx context.Context, c projects.Connector, i injectionP
 	if err != nil {
 		return p, stalePlan
 	}
+	p.PublishedPorts, err = c.PublishedPorts(grants.Values)
+	if err != nil {
+		return p, err
+	}
+	c.Policy = c.WithPublishedPorts(p.PublishedPorts)
 	r, err := a.resources(ctx, c)
 	p.Resources = r.steps
 	return p, err

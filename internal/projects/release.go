@@ -142,7 +142,11 @@ type receipt struct {
 
 func (c Connector) artifact(ctx context.Context, r Run) (map[string]string, string) {
 	if c.GitLab {
-		raw := fetchData(ctx, fmt.Sprintf("%s/api/v4/projects/%d/jobs/%d/artifacts/release.json", c.Origin, c.Repository.ID, r.Attempt), "Bearer "+c.Token, false, true)
+		base := fmt.Sprintf("%s/api/v4/projects/%d/jobs/%d/artifacts/", c.Origin, c.Repository.ID, r.Attempt)
+		raw := fetchData(ctx, base+"release.json", "Bearer "+c.Token, false, true)
+		if raw == nil {
+			raw = fetchData(ctx, base+"pilot-artifact/release.json", "Bearer "+c.Token, false, true)
+		}
 		return c.readReceipt(raw, r)
 	}
 	var list struct {

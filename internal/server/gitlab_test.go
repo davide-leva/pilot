@@ -99,6 +99,8 @@ func TestGitLabIntegration(t *testing.T) {
 		case "/pipelines/15/jobs":
 			fmt.Fprintf(w, `[{"id":99,"ref":"main","name":"build","status":"success","pipeline":{"id":15},"commit":{"id":"%s"}}]`, sha)
 		case "/jobs/99/artifacts/release.json":
+			http.NotFound(w, r)
+		case "/jobs/99/artifacts/pilot-artifact/release.json":
 			fmt.Fprintf(w, `{"run_id":15,"sha":"%s","image":"%s","digest":"%s"}`, sha, image, hash(manifest))
 		case "/jwt/auth":
 			if auth == "" {

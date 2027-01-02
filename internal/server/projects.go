@@ -155,7 +155,7 @@ func (a api) storeBuild(ctx context.Context, c projects.Connector, run projects.
 	return tx.Commit()
 }
 
-func (a api) builds(ctx context.Context, c projects.Connector) (json.RawMessage, error) {
+func (a api) builds(ctx context.Context, c projects.Connector, resolved projects.Policy) (json.RawMessage, error) {
 	policy, err := json.Marshal(c.Policy)
 	if err != nil {
 		return nil, err
@@ -178,7 +178,7 @@ func (a api) builds(ctx context.Context, c projects.Connector) (json.RawMessage,
 				pins := map[string]string{}
 				raw, _ := json.Marshal(row["digests"])
 				if json.Unmarshal(raw, &pins) == nil {
-					row["compose"] = c.StackCompose(pins)
+					row["compose"] = resolved.StackCompose(pins)
 				}
 			} else {
 				row["compose"] = c.ResolvedCompose(digest)
